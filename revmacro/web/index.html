@@ -36,7 +36,7 @@
           <span class="nav-dot"></span>AI Gather &amp; Curves
         </button>
         <button type="button" class="nav-item" data-tab="patterns" id="nav-btn-patterns">
-          <span class="nav-dot"></span>Pattern Lab
+          <span class="nav-dot"></span>Pattern &amp; Script Executor
         </button>
         <button type="button" class="nav-item" data-tab="map" id="nav-btn-map">
           <span class="nav-dot"></span>Map Pathfinder
@@ -230,8 +230,8 @@
         </div>
       </section>
 
-      <!-- TAB 3: PATTERN LAB -->
-      <section class="tab-panel" id="tab-patterns" aria-label="Haste-Compensated Pattern Lab">
+      <!-- TAB 3: PATTERN & SCRIPT EXECUTOR -->
+      <section class="tab-panel" id="tab-patterns" aria-label="Pattern and Live Script Executor">
         <div class="two-col">
           <div class="surface">
             <div class="card-head">
@@ -250,8 +250,12 @@
 
           <div class="surface">
             <div class="card-head">
-              <h2>Pattern Parameters &amp; Safe Python DSL</h2>
-              <button type="button" class="btn btn-primary" id="btn-preview-pattern">Preview Path</button>
+              <h2>Pattern Parameters &amp; Script Executor</h2>
+              <div class="inline-controls">
+                <button type="button" class="btn" id="btn-preview-pattern">Preview Path</button>
+                <button type="button" class="btn btn-primary" id="btn-execute-pattern">Execute Live in Macro</button>
+                <button type="button" class="btn btn-subtle" id="btn-clear-custom-pattern">Revert</button>
+              </div>
             </div>
             <div class="control-grid">
               <label for="pattern-select">Built-in Pattern
@@ -275,10 +279,19 @@
                 <input type="checkbox" id="pattern-invert" switch>
               </label>
             </div>
-            <label for="pattern-dsl" class="block-label">Optional AST-Safe Custom Python Script
+            <label for="executor-template-select" class="block-label">Quick Script Preset
+              <select id="executor-template-select">
+                <option value="">Custom / Blank</option>
+                <option value="pine_box">Pine Box Sweep</option>
+                <option value="precise_hold">Precise Micro-Hold</option>
+                <option value="triangulate_star">Triangulate Star</option>
+                <option value="corner_drift">Corner Drift Reset</option>
+              </select>
+            </label>
+            <label for="pattern-dsl" class="block-label">AST-Safe Live Macro Script (Python DSL)
               <textarea id="pattern-dsl" rows="6" spellcheck="false" placeholder="# Allowed: move(dir, studs), turn(steps), wait(s), anchor(), range, sin, cos&#10;for i in range(3):&#10;    move('d', 12)&#10;    move('w', 10)&#10;    move('a', 12)&#10;    move('s', 10)&#10;    anchor()"></textarea>
             </label>
-            <p class="helper-text" id="pattern-dsl-status">Leave empty to preview the selected built-in pattern.</p>
+            <p class="helper-text" id="pattern-dsl-status">Select a preset or write an AST-safe script, then click Preview Path or Execute Live in Macro.</p>
           </div>
         </div>
       </section>

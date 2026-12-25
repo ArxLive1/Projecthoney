@@ -7,6 +7,7 @@ import pytest
 from revmacro.navigation.pathfinder import NoResetPathfinder
 from revmacro.patterns.engine import (
     REFERENCE_SPEED,
+    PatternEngine,
     compile_custom_python_pattern,
     preview_pattern_path,
     scale_duration_for_speed,
@@ -63,3 +64,19 @@ def test_pathfinder_routes_no_reset_and_enforces_bee_gates():
 
     r_locked = pf.find_route("Hive", "Field:Pepper", bee_count=15)
     assert r_locked["found"] is False
+
+
+def test_pattern_engine_custom_script_guard_and_revert():
+    eng = PatternEngine("e_lol", {"size": 1.0, "reps": 1})
+    orig_len = len(eng.steps)
+    count = eng.load_custom_script("move('w', 10)\nmove('d', 10)\nanchor()", label="custom")
+    assert count == 3
+    assert eng.custom_active is True
+    # configure() must not clobber active custom script
+    eng.configure("super_cat", {"size": 1.2, "reps": 2})
+    assert eng.custom_active is True
+    assert len(eng.steps) == 3
+    # clear_custom() restores built-in pattern
+    eng.clear_custom()
+    assert eng.custom_active is False
+    assert len(eng.steps) == orig_len

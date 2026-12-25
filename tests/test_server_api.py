@@ -40,6 +40,23 @@ def test_api_endpoints_and_arx_credits():
         r_bad_dsl = client.post("/api/patterns/preview", json={"custom_script": "import os"})
         assert r_bad_dsl.status_code == 400
 
+        r_exec_bad = client.post("/api/patterns/execute", json={"script": "import os"})
+        assert r_exec_bad.status_code == 400
+
+        r_exec = client.post(
+            "/api/patterns/execute",
+            json={"script": "for i in range(2):\n    move('d', 10)\n    anchor()", "start_macro": False},
+        )
+        assert r_exec.status_code == 200
+        ex = r_exec.json()
+        assert ex["executed"] is True
+        assert ex["custom_active"] is True
+        assert ex["step_count"] == 4
+
+        r_clear = client.post("/api/patterns/clear_custom")
+        assert r_clear.status_code == 200
+        assert r_clear.json()["custom_active"] is False
+
         r_route = client.post("/api/map/route", json={"start_node": "Field:Pine Tree", "goal_node": "Field:Pepper", "bee_count": 50})
         assert r_route.status_code == 200
         assert r_route.json()["found"] is True
@@ -63,3 +80,18 @@ def test_api_endpoints_and_arx_credits():
             msg = ws.receive_json()
             assert "active_field" in msg
             assert "hud" in msg
+
+
+def test_compiled_launcher_self_test():
+    import json
+    import subprocess
+    from pathlib import Path
+
+    bin_path = Path(__file__).resolve().parent.parent / "dist" / "OpenRevolutionMacro-linux-amd64"
+    if not bin_path.is_file():
+        return
+    out = subprocess.check_output([str(bin_path), "--self-test"], text=True)
+    data = json.loads(out)
+    assert data["status"] == "ok"
+    assert data["credits"] == "ARX"
+    assert data["embedded_files"] >= 35

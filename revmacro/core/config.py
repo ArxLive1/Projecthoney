@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from pathlib import Path
@@ -11,7 +12,8 @@ from revmacro.core.models import HiveProfile
 from revmacro.core.security import LocalSecretVault
 from revmacro.gather.presets import default_profiles, ensure_default_profile_files
 
-DEFAULT_PROFILES_DIR = Path(__file__).resolve().parent.parent.parent / "profiles"
+_ENV_PROFILES = os.environ.get("REVMACRO_PROFILES_DIR", "").strip()
+DEFAULT_PROFILES_DIR = Path(_ENV_PROFILES) if _ENV_PROFILES else (Path(__file__).resolve().parent.parent.parent / "profiles")
 
 
 class ProfileStore:

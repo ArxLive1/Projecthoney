@@ -40,7 +40,24 @@ Created to offer an inspectable, customizable, and higher-precision alternative 
 
 ## Quick Start
 
-### Headless / Physics Simulator Mode (Linux, macOS, Windows)
+### Option 1: Download Standalone Executable (`OpenRevolutionMacro.exe`)
+
+Grab the ready-to-run standalone launcher for your OS from **[GitHub Releases](https://github.com/ArxLive1/open-revolution-macro/releases/latest)**:
+
+- **Windows (x64):** `OpenRevolutionMacro.exe` — double-click to launch (requires Python 3.11+ on `PATH`; auto-bootstraps once and opens the Studio UI). Pass `--desktop` for native window + `mss`/`pynput` desktop capture.
+- **macOS (Apple Silicon / Intel):** `OpenRevolutionMacro-macos-arm64` / `OpenRevolutionMacro-macos-amd64`
+- **Linux (x64):** `OpenRevolutionMacro-linux-amd64`
+- **Verify integrity:** Compare against `SHA256SUMS.txt` attached to every release.
+
+You can also run `--self-test` on any downloaded binary to verify its embedded payload checksum/contents. Note: **Open Revolution Macro is 100% external automation** (screen capture + OS input only — **zero Roblox client or memory injection**).
+
+### Option 2: One-Click Source Launchers
+
+Clone the repo and run:
+- **Windows:** Double-click `Run-OpenRevolution.bat`
+- **macOS / Linux:** `chmod +x run.sh && ./run.sh`
+
+### Option 3: Manual Python Setup (Simulator / Dev Mode)
 
 ```bash
 python -m venv .venv
@@ -49,7 +66,9 @@ pip install -e ".[dev]"
 revmacro --host 127.0.0.1 --port 8765
 ```
 
-Open `http://127.0.0.1:8765` in your browser and press **Start**.
+### Live In-App Pattern & Script Executor
+
+Open the **Pattern & Script Executor** tab in the Studio UI to choose a quick preset (`Pine Box Sweep`, `Precise Micro-Hold`, `Triangulate Star`, `Corner Drift Reset`) or write your own AST-sandboxed Python DSL script (`move`, `turn`, `wait`, `anchor`), preview haste-compensated geometry, and click **Execute Live in Macro** (`POST /api/patterns/execute`) to run it immediately.
 
 ### Live Roblox Desktop Mode (Windows / macOS / X11 Linux)
 
@@ -62,6 +81,14 @@ Switch the sidebar adapter dropdown from **Physics Simulator** to **Desktop (mss
 Global safety hotkeys:
 - **`F1`**: Start / Pause
 - **`F3`**: Emergency Stop (immediately releases all held keys)
+
+### Building Executables From Source
+
+```bash
+python scripts/build_executables.py
+```
+
+Audits the repo for secrets first, embeds the Python app into `launcher/payload.zip`, cross-compiles all 4 Go binaries into `dist/`, and writes `dist/SHA256SUMS.txt`.
 
 ### Custom ONNX Vision Models
 

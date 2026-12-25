@@ -4,7 +4,7 @@
 const PAGE_TITLES = {
   live: 'Live Field & Vision',
   curves: 'AI Gather & Utility Curves',
-  patterns: 'Haste-Compensated Pattern Lab',
+  patterns: 'Pattern & Script Executor',
   map: 'No-Reset Map Pathfinder',
   automation: 'Planters+, Quests & Vic Hop',
   telemetry: 'Telemetry, Logs & Profiles',
@@ -767,8 +767,41 @@ function renderWeightsAndRules() {
 }
 
 // ---------------------------------------------------------------------------
-// Tab 3: Pattern Lab
+// Tab 3: Pattern & Script Executor
 // ---------------------------------------------------------------------------
+const EXECUTOR_TEMPLATES = {
+  pine_box: `# Pine Tree corner-anchored sweep (Blue Hive)
+for i in range(3):
+    move('wa', 6)
+    anchor()
+    move('d', 14)
+    move('s', 11)
+    move('a', 14)
+    move('w', 11)`,
+  precise_hold: `# Tight Scorch/Mark hold around sprinkler (Red Hive)
+for i in range(4):
+    move('w', 5)
+    move('d', 5)
+    move('s', 5)
+    move('a', 5)
+    wait(0.2)
+    anchor()`,
+  triangulate_star: `# Sweeping star for Mark Surge & Triangulate (White Hive)
+for i in range(2):
+    move('ne', 12)
+    move('sw', 12)
+    move('nw', 12)
+    move('se', 12)
+    anchor()`,
+  corner_drift: `# Diagonal corner drift reset loop
+for i in range(3):
+    move('nw', 10)
+    anchor()
+    move('d', 15)
+    move('sw', 12)
+    move('d', 15)`,
+};
+
 function setupPatternLab() {
   $('pattern-size').addEventListener('input', (e) => {
     $('pattern-size-val').textContent = Number(e.target.value).toFixed(2);
@@ -778,6 +811,47 @@ function setupPatternLab() {
   });
   $('btn-preview-pattern').addEventListener('click', requestPatternPreview);
   $('pattern-select').addEventListener('change', requestPatternPreview);
+
+  $('executor-template-select').addEventListener('change', (e) => {
+    const key = e.target.value;
+    $('pattern-dsl').value = EXECUTOR_TEMPLATES[key] || '';
+    if (key) requestPatternPreview();
+  });
+
+  $('btn-execute-pattern').addEventListener('click', async () => {
+    const script = $('pattern-dsl').value.trim();
+    if (!script) {
+      $('pattern-dsl-status').textContent = 'Enter a script or choose a Quick Script Preset before executing.';
+      return;
+    }
+    try {
+      const res = await api('/api/patterns/execute', {
+        method: 'POST',
+        body: JSON.stringify({
+          script,
+          start_macro: true,
+          base_movespeed: state.activeProfile?.base_movespeed || 28,
+          haste_stacks: Number($('pattern-haste').value),
+          bear_morph: $('pattern-bear').checked,
+        }),
+      });
+      $('pattern-dsl-status').textContent = `Executing live in macro (${res.step_count} steps · mode: ${res.mode}).`;
+      $('pattern-timing').textContent = `1x: ${res.base_time_sec}s · Comp: ${res.compensated_time_sec}s @ ${res.effective_speed} sp/s`;
+      drawPatternCanvas(res);
+    } catch (err) {
+      $('pattern-dsl-status').textContent = `Execution error: ${err.message}`;
+    }
+  });
+
+  $('btn-clear-custom-pattern').addEventListener('click', async () => {
+    try {
+      const res = await api('/api/patterns/clear_custom', { method: 'POST' });
+      $('pattern-dsl-status').textContent = `Reverted to built-in pattern '${res.pattern_name}'.`;
+      requestPatternPreview();
+    } catch (err) {
+      $('pattern-dsl-status').textContent = `Revert error: ${err.message}`;
+    }
+  });
 }
 
 async function requestPatternPreview() {

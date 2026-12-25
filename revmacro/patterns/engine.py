@@ -180,17 +180,35 @@ class PatternEngine:
         self.pattern_name = pattern_name
         self.params = params or {}
         self.steps = build_pattern_steps(pattern_name, self.params)
+        self.custom_active: bool = False
+        self.custom_label: str | None = None
         self._cursor: int = 0
         self._step_elapsed: float = 0.0
         self._offset_x: float = 0.0
         self._offset_z: float = 0.0
 
     def configure(self, pattern_name: str, params: dict[str, Any] | None = None) -> None:
+        if self.custom_active:
+            return
         if pattern_name != self.pattern_name or (params or {}) != self.params:
             self.pattern_name = pattern_name
             self.params = params or {}
             self.steps = build_pattern_steps(pattern_name, self.params)
             self.reset()
+
+    def load_custom_script(self, source: str, label: str = "custom_script") -> int:
+        compiled = compile_custom_python_pattern(source)
+        self.steps = compiled
+        self.custom_active = True
+        self.custom_label = label
+        self.reset()
+        return len(compiled)
+
+    def clear_custom(self) -> None:
+        self.custom_active = False
+        self.custom_label = None
+        self.steps = build_pattern_steps(self.pattern_name, self.params)
+        self.reset()
 
     def reset(self) -> None:
         self._cursor = 0

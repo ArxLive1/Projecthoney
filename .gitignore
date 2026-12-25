@@ -6,6 +6,7 @@ __pycache__/
 *.egg-info/
 dist/
 build/
+launcher/payload.zip
 .DS_Store
 *.log
 models/*.onnx

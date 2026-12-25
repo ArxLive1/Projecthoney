@@ -89,12 +89,29 @@ class MacroOrchestrator:
     def switch_profile(self, profile_id: str) -> HiveProfile:
         profile = self.store.set_active(profile_id)
         self.sim.configure(profile.primary_field, profile.hive_color, profile.base_movespeed)
+        self.pattern_engine.clear_custom()
         self.pattern_engine.configure(profile.pattern_name, profile.pattern_params)
         self.tracker.reset()
         self._balloon_elapsed_sec = 0.0
         self.task_detail = f"Switched to {profile.name} ({profile.primary_field})"
         self.session.log(f"Loaded hive profile: {profile.name}", category="profile", level="success")
         return profile
+
+    def execute_custom_pattern(self, script: str, start_macro: bool = False) -> dict[str, Any]:
+        count = self.pattern_engine.load_custom_script(script, label="live_executor")
+        if start_macro and self.mode != "running":
+            self.start()
+        self.task_detail = f"Executing custom macro script ({count} steps)"
+        self.session.log(f"Executing custom macro script ({count} steps)", category="executor", level="success")
+        return {"executed": True, "step_count": count, "mode": self.mode, "custom_active": True}
+
+    def clear_custom_pattern(self) -> dict[str, Any]:
+        profile = self.active_profile()
+        self.pattern_engine.clear_custom()
+        self.pattern_engine.configure(profile.pattern_name, profile.pattern_params)
+        self.task_detail = f"Reverted to built-in pattern '{profile.pattern_name}'"
+        self.session.log(f"Reverted to built-in pattern '{profile.pattern_name}'", category="executor", level="info")
+        return {"custom_active": False, "pattern_name": profile.pattern_name}
 
     def switch_adapter(self, target: str) -> dict[str, Any]:
         if target not in ("simulator", "desktop"):

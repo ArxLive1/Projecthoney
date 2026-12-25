@@ -48,6 +48,14 @@ class PatternPreviewRequest(BaseModel):
     custom_json: list[dict[str, Any]] | None = None
 
 
+class PatternExecuteRequest(BaseModel):
+    script: str
+    start_macro: bool = True
+    base_movespeed: float = 28.0
+    haste_stacks: int = 10
+    bear_morph: bool = False
+
+
 class RouteRequest(BaseModel):
     start_node: str
     goal_node: str
@@ -274,6 +282,30 @@ async def preview_pattern(req: PatternPreviewRequest) -> dict[str, Any]:
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/patterns/execute")
+async def execute_pattern(req: PatternExecuteRequest) -> dict[str, Any]:
+    ok, msg = validate_safe_pattern_script(req.script)
+    if not ok:
+        raise HTTPException(400, msg)
+    try:
+        exec_res = orchestrator.execute_custom_pattern(req.script, start_macro=req.start_macro)
+        preview = preview_pattern_path(
+            pattern_name="custom_executor",
+            base_movespeed=req.base_movespeed,
+            haste_stacks=req.haste_stacks,
+            bear_morph=req.bear_morph,
+            custom_script=req.script,
+        )
+        return {**exec_res, **preview}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/patterns/clear_custom")
+async def clear_custom_pattern() -> dict[str, Any]:
+    return orchestrator.clear_custom_pattern()
 
 
 @app.get("/api/map")
