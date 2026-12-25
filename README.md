@@ -2,6 +2,8 @@
 
 **Credits: ARX**
 
+> **[Download `OpenRevolutionMacro.exe` (Latest Release — No Python Needed!)](https://github.com/ArxLive1/open-revolution-macro/releases/latest)** · **[Full Step-by-Step User Install Guide (`INSTALL.md`)](INSTALL.md)**
+
 An open-source, transparent, cross-platform AI Bee Swarm Simulator macro built from scratch in Python 3.12 with a live FastAPI + WebSocket Studio UI.
 
 Created to offer an inspectable, customizable, and higher-precision alternative to closed-source binaries like `RevolutionMacro.exe`, covering **Blue, Red, White, and Mixed** hive playstyles.
@@ -38,23 +40,26 @@ Created to offer an inspectable, customizable, and higher-precision alternative 
 
 ---
 
-## Quick Start
+## Quick Start (`v0.2.0`)
 
-### Option 1: Download Standalone Executable (`OpenRevolutionMacro.exe`)
+New here? Follow the **[Full Step-by-Step User Install Guide (`INSTALL.md`)](INSTALL.md)** for SmartScreen tips, macOS permissions, Linux X11 notes, checksum verification, and troubleshooting.
 
-Grab the ready-to-run standalone launcher for your OS from **[GitHub Releases](https://github.com/ArxLive1/open-revolution-macro/releases/latest)**:
+### Option 1: Standalone Zero-Python Executables (Recommended)
 
-- **Windows (x64):** `OpenRevolutionMacro.exe` — double-click to launch (requires Python 3.11+ on `PATH`; auto-bootstraps once and opens the Studio UI). Pass `--desktop` for native window + `mss`/`pynput` desktop capture.
-- **macOS (Apple Silicon / Intel):** `OpenRevolutionMacro-macos-arm64` / `OpenRevolutionMacro-macos-amd64`
-- **Linux (x64):** `OpenRevolutionMacro-linux-amd64`
-- **Verify integrity:** Compare against `SHA256SUMS.txt` attached to every release.
+Grab the ready-to-run standalone binary for your OS from **[GitHub Releases](https://github.com/ArxLive1/open-revolution-macro/releases/latest)** — **no Python installation required**:
 
-You can also run `--self-test` on any downloaded binary to verify its embedded payload checksum/contents. Note: **Open Revolution Macro is 100% external automation** (screen capture + OS input only — **zero Roblox client or memory injection**).
+- **Windows (x64):** **`OpenRevolutionMacro.exe`** — double-click to launch! Python 3.12, AI vision, Studio UI, and `mss`/`pynput` capture are all built inside. Auto-opens `http://127.0.0.1:8765` (falls back cleanly if busy), logs errors to `%LOCALAPPDATA%\OpenRevolutionMacro\userdata\launch.log`, and pauses on error instead of flashing shut. *(SmartScreen: click **More info → Run anyway** for unsigned open-source builds.)*
+- **macOS (Apple Silicon):** **`OpenRevolutionMacro-macos-arm64`** — run `xattr -d com.apple.quarantine` + `chmod +x`, and allow **Screen Recording** & **Accessibility** in System Settings.
+- **Linux (x64):** **`OpenRevolutionMacro-Standalone-linux-amd64`** — `chmod +x` and run (X11 / XWayland needed for live desktop capture).
+- **Lightweight Alternative:** **`OpenRevolutionMacro-WebInstaller.exe`** (~2.8 MB Go launcher that auto-downloads standalone Python 3.12 via `uv` if Python isn't installed).
+- **Verify integrity:** Compare against `SHA256SUMS.txt` attached to every release, or run `--self-test` on any downloaded binary.
+
+Note: **Open Revolution Macro is 100% external automation** (screen capture + OS input only — **zero Roblox client or memory injection**).
 
 ### Option 2: One-Click Source Launchers
 
 Clone the repo and run:
-- **Windows:** Double-click `Run-OpenRevolution.bat`
+- **Windows:** Double-click `Run-OpenRevolution.bat` (auto-bootstraps `uv` + Python 3.12 if missing)
 - **macOS / Linux:** `chmod +x run.sh && ./run.sh`
 
 ### Option 3: Manual Python Setup (Simulator / Dev Mode)
@@ -66,29 +71,38 @@ pip install -e ".[dev]"
 revmacro --host 127.0.0.1 --port 8765
 ```
 
-### Live In-App Pattern & Script Executor
+### In-Game Roblox Checklist & Live Desktop Mode
 
-Open the **Pattern & Script Executor** tab in the Studio UI to choose a quick preset (`Pine Box Sweep`, `Precise Micro-Hold`, `Triangulate Star`, `Corner Drift Reset`) or write your own AST-sandboxed Python DSL script (`move`, `turn`, `wait`, `anchor`), preview haste-compensated geometry, and click **Execute Live in Macro** (`POST /api/patterns/execute`) to run it immediately.
+Before switching to live capture, set Roblox to **100% display scaling**, **Classic** camera mode, **Default (Keyboard+Mouse)** movement, **Shift Lock Off**, and equip your sprinkler in **Hotbar Slot 1**. Set your exact `base_movespeed` (without Haste) and `bee_count` in your Hive Profile (**Import / Export** or `userdata/profiles/*.json`).
 
-### Live Roblox Desktop Mode (Windows / macOS / X11 Linux)
-
+To run from source with live capture (`mss` + `pynput`):
 ```bash
 pip install -e ".[desktop]"
 revmacro --desktop
 ```
 
-Switch the sidebar adapter dropdown from **Physics Simulator** to **Desktop (mss + pynput)**.
+Switch the bottom-left sidebar **Runtime Adapter** dropdown from **`Physics Simulator`** to **`Desktop (mss + pynput)`**.
 Global safety hotkeys:
 - **`F1`**: Start / Pause
 - **`F3`**: Emergency Stop (immediately releases all held keys)
 
+See **[INSTALL.md](INSTALL.md)** for full setup steps, user-data paths, updating, and troubleshooting.
+
+### Live In-App Pattern & Script Executor
+
+Open the **Pattern & Script Executor** tab in the Studio UI to choose a quick preset (`Pine Box Sweep`, `Precise Micro-Hold`, `Triangulate Star`, `Corner Drift Reset`) or write your own AST-sandboxed Python DSL script (`move`, `turn`, `wait`, `anchor`), preview haste-compensated geometry, and click **Execute Live in Macro** (`POST /api/patterns/execute`) to run it immediately.
+
 ### Building Executables From Source
 
 ```bash
+# Standalone zero-Python PyInstaller binary for your current OS
+python scripts/build_pyinstaller.py
+
+# Lightweight Go WebInstallers + dist/SHA256SUMS.txt
 python scripts/build_executables.py
 ```
 
-Audits the repo for secrets first, embeds the Python app into `launcher/payload.zip`, cross-compiles all 4 Go binaries into `dist/`, and writes `dist/SHA256SUMS.txt`.
+Both builders run the repository secret audit before packaging.
 
 ### Custom ONNX Vision Models
 
@@ -108,8 +122,14 @@ pytest -v
 
 ```text
 open-revolution-macro/
+├── INSTALL.md             # Beginner-friendly v0.2.0 install & setup guide
 ├── LICENSE
+├── SECURITY.md            # Security, secret-isolation & privacy policy
+├── Run-OpenRevolution.bat # Windows one-click source launcher (auto uv + Py 3.12)
+├── run.sh                 # macOS / Linux one-click source launcher
 ├── pyproject.toml
+├── launcher/              # Go WebInstaller source (go.mod, main.go)
+├── scripts/               # build_pyinstaller.py, build_executables.py
 ├── models/
 │   └── README.md
 ├── profiles/
@@ -121,7 +141,7 @@ open-revolution-macro/
 │   ├── __init__.py
 │   ├── cli.py
 │   ├── server.py
-│   ├── core/          # bss_data, models, config, webhooks, orchestrator
+│   ├── core/          # bss_data, models, config, security, webhooks, orchestrator
 │   ├── adapters/      # base, desktop (mss/pynput), simulator
 │   ├── vision/        # detector (ONNX + CV), tracker, hud
 │   ├── gather/        # curves, presets, scorer, benchmark

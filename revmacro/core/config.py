@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import threading
 import time
 from pathlib import Path
@@ -12,15 +13,38 @@ from revmacro.core.models import HiveProfile
 from revmacro.core.security import LocalSecretVault
 from revmacro.gather.presets import default_profiles, ensure_default_profile_files
 
-_ENV_PROFILES = os.environ.get("REVMACRO_PROFILES_DIR", "").strip()
-DEFAULT_PROFILES_DIR = Path(_ENV_PROFILES) if _ENV_PROFILES else (Path(__file__).resolve().parent.parent.parent / "profiles")
+
+def default_user_data_dir() -> Path:
+    """Return the per-OS writable user data directory for profiles, vault, and logs."""
+    if sys.platform == "win32":
+        local_app_data = os.environ.get("LOCALAPPDATA", "").strip()
+        base = Path(local_app_data) if local_app_data else (Path.home() / "AppData" / "Local")
+        return base / "OpenRevolutionMacro" / "userdata"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "OpenRevolutionMacro" / "userdata"
+    xdg_data_home = os.environ.get("XDG_DATA_HOME", "").strip()
+    base = Path(xdg_data_home) if xdg_data_home else (Path.home() / ".local" / "share")
+    return base / "open-revolution-macro" / "userdata"
+
+
+def resolve_default_profiles_dir() -> Path:
+    """Resolve default profiles directory (env override > frozen userdata > repo profiles/)."""
+    env_profiles = os.environ.get("REVMACRO_PROFILES_DIR", "").strip()
+    if env_profiles:
+        return Path(env_profiles)
+    if getattr(sys, "frozen", False):
+        return default_user_data_dir() / "profiles"
+    return Path(__file__).resolve().parent.parent.parent / "profiles"
+
+
+DEFAULT_PROFILES_DIR = resolve_default_profiles_dir()
 
 
 class ProfileStore:
     """Manages HiveProfile JSON files on disk with live hot-reload support."""
 
     def __init__(self, profiles_dir: Path | None = None, vault_path: Path | None = None) -> None:
-        self.profiles_dir = Path(profiles_dir or DEFAULT_PROFILES_DIR)
+        self.profiles_dir = Path(profiles_dir) if profiles_dir is not None else resolve_default_profiles_dir()
         self.vault = LocalSecretVault(
             vault_path=vault_path or (self.profiles_dir.parent / ".revmacro_secrets.json")
         )

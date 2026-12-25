@@ -1,4 +1,4 @@
-"""Build self-contained cross-platform Go launchers (Windows .exe, macOS, Linux) into dist/."""
+"""Build self-contained cross-platform Go WebInstaller launchers into dist/."""
 
 from __future__ import annotations
 
@@ -26,9 +26,9 @@ TOP_LEVEL_FILES = (
 )
 
 TARGETS = (
-    ("windows", "amd64", "OpenRevolutionMacro.exe"),
-    ("darwin", "arm64", "OpenRevolutionMacro-macos-arm64"),
-    ("darwin", "amd64", "OpenRevolutionMacro-macos-amd64"),
+    ("windows", "amd64", "OpenRevolutionMacro-WebInstaller.exe"),
+    ("darwin", "arm64", "OpenRevolutionMacro-WebInstaller-macos-arm64"),
+    ("darwin", "amd64", "OpenRevolutionMacro-WebInstaller-macos-amd64"),
     ("linux", "amd64", "OpenRevolutionMacro-linux-amd64"),
 )
 

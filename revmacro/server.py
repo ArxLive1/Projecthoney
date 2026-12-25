@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -21,7 +22,18 @@ from revmacro.gather.benchmark import run_benchmark
 from revmacro.patterns.engine import preview_pattern_path, validate_safe_pattern_script
 from revmacro.patterns.library import PATTERN_REGISTRY
 
-WEB_DIR = Path(__file__).resolve().parent / "web"
+
+def _resolve_web_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            candidate = Path(meipass) / "revmacro" / "web"
+            if candidate.is_dir():
+                return candidate
+    return Path(__file__).resolve().parent / "web"
+
+
+WEB_DIR = _resolve_web_dir()
 
 orchestrator = MacroOrchestrator()
 
@@ -85,7 +97,7 @@ async def lifespan(_app: FastAPI):
         await orchestrator.stop_background_loop()
 
 
-app = FastAPI(title="Open Revolution Macro Studio — by ARX", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Open Revolution Macro Studio — by ARX", version="0.2.0", lifespan=lifespan)
 
 if WEB_DIR.is_dir():
     app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")

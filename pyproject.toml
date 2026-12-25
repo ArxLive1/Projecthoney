@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "open-revolution-macro"
-version = "0.1.0"
+version = "0.2.0"
 description = "Open-source, customizable AI Bee Swarm Simulator macro by ARX — hybrid vision, hive-specialized utility curves, haste-compensated patterns, no-reset A* pathfinding, Smart Planters+, AI Vic Hop, and live Studio UI."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -30,6 +30,9 @@ desktop = [
 dev = [
     "pytest>=8.2.0",
     "pytest-asyncio>=0.23.0",
+]
+build = [
+    "pyinstaller>=6.10.0",
 ]
 
 [project.scripts]
