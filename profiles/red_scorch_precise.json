@@ -1,0 +1,319 @@
+{
+  "id": "red_scorch_precise",
+  "name": "Red Hive \u2014 Scorch-Saw & Precise Meta",
+  "description": "Built for Pepper/Rose/Strawberry boosting: 3-target Precise sniper sequencing, Scorch Star flame stacking, and tight mark positioning.",
+  "hive_color": "red",
+  "primary_field": "Pepper",
+  "rotation_fields": [
+    "Pepper",
+    "Rose",
+    "Strawberry"
+  ],
+  "pattern_name": "stationary_mark",
+  "pattern_params": {
+    "size": 0.72,
+    "reps": 4,
+    "invert_lr": false
+  },
+  "base_movespeed": 33.0,
+  "bee_count": 50,
+  "sprinkler_type": "supreme",
+  "convert_bag_pct": 92.0,
+  "convert_balloon_mins": 20.0,
+  "token_weights": {
+    "token_link": 134.0,
+    "inspire": 112.0,
+    "haste": 82.0,
+    "focus": 98.0,
+    "melody": 104.0,
+    "baby_love": 102.0,
+    "treat": 10.0,
+    "royal_jelly": 40.0,
+    "blue_boost": 16.0,
+    "inflate_balloons": 20.0,
+    "summon_frog": 18.0,
+    "pop_star_bubble": 74.0,
+    "golden_bubble": 84.0,
+    "tide_wave": 80.0,
+    "red_boost": 104.0,
+    "target_practice": 130.0,
+    "precise_target": 158.0,
+    "flame_fuel": 122.0,
+    "inferno": 116.0,
+    "scorch_flame_ring": 108.0,
+    "white_boost": 74.0,
+    "triangulate": 106.0,
+    "pollen_mark": 94.0,
+    "honey_mark": 86.0,
+    "mark_surge": 106.0,
+    "gummy_morph": 96.0,
+    "coconut_drop": 92.0,
+    "duped_ability": 98.0,
+    "fuzz_bomb": 72.0,
+    "bomb_plus": 58.0,
+    "stinger": 110.0,
+    "blue_bomb": 12.0,
+    "red_bomb": 76.0,
+    "bear_morph": 84.0
+  },
+  "duped_weights": {
+    "token_link": 145.0,
+    "inspire": 128.8,
+    "haste": 95.2,
+    "focus": 109.2,
+    "melody": 120.4,
+    "baby_love": 123.2,
+    "treat": 30.8,
+    "royal_jelly": 56.0,
+    "blue_boost": 106.4,
+    "inflate_balloons": 126.0,
+    "summon_frog": 123.2,
+    "pop_star_bubble": 103.6,
+    "golden_bubble": 117.6,
+    "tide_wave": 112.0,
+    "red_boost": 106.4,
+    "target_practice": 120.4,
+    "precise_target": 161.0,
+    "flame_fuel": 124.6,
+    "inferno": 119.0,
+    "scorch_flame_ring": 100.8,
+    "white_boost": 103.6,
+    "triangulate": 148.4,
+    "pollen_mark": 114.8,
+    "honey_mark": 112.0,
+    "mark_surge": 131.6,
+    "gummy_morph": 134.4,
+    "coconut_drop": 128.8,
+    "duped_ability": 128.0,
+    "fuzz_bomb": 100.8,
+    "bomb_plus": 81.2,
+    "stinger": 154.0,
+    "blue_bomb": 78.4,
+    "red_bomb": 78.4,
+    "bear_morph": 117.6
+  },
+  "distance_curve": {
+    "kind": "piecewise",
+    "points": [
+      {
+        "x": 0.0,
+        "y": 1.3
+      },
+      {
+        "x": 12.0,
+        "y": 1.15
+      },
+      {
+        "x": 24.0,
+        "y": 0.85
+      },
+      {
+        "x": 38.0,
+        "y": 0.45
+      },
+      {
+        "x": 52.0,
+        "y": 0.18
+      }
+    ]
+  },
+  "cluster_curve": {
+    "kind": "piecewise",
+    "points": [
+      {
+        "x": 0.0,
+        "y": 0.0
+      },
+      {
+        "x": 2.0,
+        "y": 14.0
+      },
+      {
+        "x": 5.0,
+        "y": 38.0
+      },
+      {
+        "x": 8.0,
+        "y": 58.0
+      }
+    ]
+  },
+  "tether_curve": {
+    "kind": "piecewise",
+    "points": [
+      {
+        "x": 0.0,
+        "y": 0.0
+      },
+      {
+        "x": 18.0,
+        "y": 4.0
+      },
+      {
+        "x": 28.0,
+        "y": 30.0
+      },
+      {
+        "x": 40.0,
+        "y": 85.0
+      }
+    ]
+  },
+  "ttl_urgency_curve": {
+    "kind": "piecewise",
+    "points": [
+      {
+        "x": 0.0,
+        "y": 0.2
+      },
+      {
+        "x": 1.0,
+        "y": 1.6
+      },
+      {
+        "x": 2.5,
+        "y": 1.28
+      },
+      {
+        "x": 5.0,
+        "y": 1.0
+      },
+      {
+        "x": 10.0,
+        "y": 0.9
+      }
+    ]
+  },
+  "rules": [
+    {
+      "id": "red_scorch_window",
+      "name": "Scorch Star Flame Overdrive",
+      "enabled": true,
+      "conditions": [
+        {
+          "metric": "scorch_star_active",
+          "op": ">=",
+          "value": 1.0
+        }
+      ],
+      "effect_type": "multiply",
+      "target_tokens": [
+        "flame_fuel",
+        "scorch_flame_ring",
+        "red_boost",
+        "inferno",
+        "token_link",
+        "precise_target"
+      ],
+      "multiplier": 2.8,
+      "additive": 0.0,
+      "trigger_action": null,
+      "description": "Max out flame rings, red boosts, and links during Scorch Star."
+    },
+    {
+      "id": "red_precise_urgency",
+      "name": "Precise Target Sniper Priority",
+      "enabled": true,
+      "conditions": [
+        {
+          "metric": "active_precise_targets",
+          "op": ">=",
+          "value": 1.0
+        }
+      ],
+      "effect_type": "preempt_priority",
+      "target_tokens": [
+        "precise_target"
+      ],
+      "multiplier": 1.0,
+      "additive": 95.0,
+      "trigger_action": null,
+      "description": "Preempt routine boosts to finish all 3 Precise targets for Super-Crit!"
+    },
+    {
+      "id": "red_melody_keep",
+      "name": "Refresh Melody Before Burn",
+      "enabled": true,
+      "conditions": [
+        {
+          "metric": "melody_active",
+          "op": "==",
+          "value": 0.0
+        }
+      ],
+      "effect_type": "multiply",
+      "target_tokens": [
+        "melody"
+      ],
+      "multiplier": 1.65,
+      "additive": 0.0,
+      "trigger_action": null,
+      "description": "Keep +100% crit power active for Red Super-Crits."
+    }
+  ],
+  "planter_config": {
+    "enabled": true,
+    "max_slots": 3,
+    "owned_planters": [
+      "heat_treated",
+      "pesticide",
+      "petal",
+      "red_clay",
+      "tacky",
+      "planter_of_plenty"
+    ],
+    "target_nectars": {
+      "invigorating": 100,
+      "refreshing": 95,
+      "motivating": 95,
+      "satisfying": 65,
+      "comforting": 40
+    },
+    "auto_replant": true,
+    "degradation_cooldown_min": 120.0
+  },
+  "quest_config": {
+    "enabled": true,
+    "enabled_givers": [
+      "riley_bee",
+      "polar_bear"
+    ],
+    "enable_bug_runs": false,
+    "bug_run_mobs": [
+      "ladybug",
+      "rhino_beetle",
+      "mantis",
+      "scorpion",
+      "spider",
+      "werewolf"
+    ]
+  },
+  "dispenser_config": {
+    "enabled": true,
+    "enabled_dispensers": [
+      "wealth_clock",
+      "strawberry",
+      "glue",
+      "coconut",
+      "ant_pass",
+      "mondo_chick"
+    ]
+  },
+  "vichop_config": {
+    "enabled": true,
+    "mode": "night_interrupt",
+    "min_night_luminance_drop": 0.35,
+    "server_hop_cooldown_sec": 18.0,
+    "dodge_radius_studs": 9.0,
+    "patrol_fields": [
+      "Clover",
+      "Spider",
+      "Cactus",
+      "Rose",
+      "Mountain Top",
+      "Pepper"
+    ]
+  },
+  "webhook_url": "",
+  "updated_at": 1798165707.1043117
+}

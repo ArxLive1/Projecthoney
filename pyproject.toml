@@ -1,0 +1,44 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "open-revolution-macro"
+version = "0.1.0"
+description = "Open-source, customizable AI Bee Swarm Simulator macro by ARX — hybrid vision, hive-specialized utility curves, haste-compensated patterns, no-reset A* pathfinding, Smart Planters+, AI Vic Hop, and live Studio UI."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "ARX" }]
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.30.0",
+    "websockets>=12.0",
+    "pydantic>=2.7.0",
+    "numpy>=1.26.0",
+    "pillow>=10.3.0",
+    "httpx>=0.27.0",
+]
+
+[project.optional-dependencies]
+desktop = [
+    "mss>=9.0.1",
+    "pynput>=1.7.7",
+    "onnxruntime>=1.18.0",
+    "pywebview>=5.1",
+]
+dev = [
+    "pytest>=8.2.0",
+    "pytest-asyncio>=0.23.0",
+]
+
+[project.scripts]
+revmacro = "revmacro.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["revmacro"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]

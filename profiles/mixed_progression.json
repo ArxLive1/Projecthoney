@@ -1,0 +1,299 @@
+{
+  "id": "mixed_progression",
+  "name": "Mixed Hive \u2014 All-Round Progression",
+  "description": "Balanced early-to-midgame macro rotating across key fields with quests, mob bug runs, Smart Planters+, dispensers, and Night Vic Hop enabled.",
+  "hive_color": "mixed",
+  "primary_field": "Mountain Top",
+  "rotation_fields": [
+    "Mountain Top",
+    "Pine Tree",
+    "Pepper",
+    "Coconut",
+    "Rose",
+    "Spider"
+  ],
+  "pattern_name": "e_lol",
+  "pattern_params": {
+    "size": 1.0,
+    "reps": 3,
+    "invert_lr": false
+  },
+  "base_movespeed": 28.0,
+  "bee_count": 35,
+  "sprinkler_type": "diamond",
+  "convert_bag_pct": 90.0,
+  "convert_balloon_mins": 15.0,
+  "token_weights": {
+    "token_link": 122.0,
+    "inspire": 108.0,
+    "haste": 86.0,
+    "focus": 92.0,
+    "melody": 98.0,
+    "baby_love": 106.0,
+    "treat": 36.0,
+    "royal_jelly": 60.0,
+    "blue_boost": 78.0,
+    "inflate_balloons": 94.0,
+    "summon_frog": 88.0,
+    "pop_star_bubble": 74.0,
+    "golden_bubble": 84.0,
+    "tide_wave": 80.0,
+    "red_boost": 78.0,
+    "target_practice": 86.0,
+    "precise_target": 118.0,
+    "flame_fuel": 89.0,
+    "inferno": 85.0,
+    "scorch_flame_ring": 72.0,
+    "white_boost": 76.0,
+    "triangulate": 108.0,
+    "pollen_mark": 82.0,
+    "honey_mark": 80.0,
+    "mark_surge": 94.0,
+    "gummy_morph": 96.0,
+    "coconut_drop": 92.0,
+    "duped_ability": 98.0,
+    "fuzz_bomb": 84.0,
+    "bomb_plus": 74.0,
+    "stinger": 135.0,
+    "blue_bomb": 56.0,
+    "red_bomb": 56.0,
+    "bear_morph": 96.0
+  },
+  "duped_weights": {
+    "token_link": 145.0,
+    "inspire": 119.6,
+    "haste": 88.4,
+    "focus": 101.4,
+    "melody": 111.8,
+    "baby_love": 114.4,
+    "treat": 28.6,
+    "royal_jelly": 52.0,
+    "blue_boost": 98.8,
+    "inflate_balloons": 117.0,
+    "summon_frog": 114.4,
+    "pop_star_bubble": 96.2,
+    "golden_bubble": 109.2,
+    "tide_wave": 104.0,
+    "red_boost": 98.8,
+    "target_practice": 111.8,
+    "precise_target": 149.5,
+    "flame_fuel": 115.7,
+    "inferno": 110.5,
+    "scorch_flame_ring": 93.6,
+    "white_boost": 96.2,
+    "triangulate": 137.8,
+    "pollen_mark": 106.6,
+    "honey_mark": 104.0,
+    "mark_surge": 122.2,
+    "gummy_morph": 124.8,
+    "coconut_drop": 119.6,
+    "duped_ability": 128.0,
+    "fuzz_bomb": 93.6,
+    "bomb_plus": 75.4,
+    "stinger": 143.0,
+    "blue_bomb": 72.8,
+    "red_bomb": 72.8,
+    "bear_morph": 109.2
+  },
+  "distance_curve": {
+    "kind": "piecewise",
+    "points": [
+      {
+        "x": 0.0,
+        "y": 1.25
+      },
+      {
+        "x": 12.0,
+        "y": 1.1
+      },
+      {
+        "x": 24.0,
+        "y": 0.8
+      },
+      {
+        "x": 38.0,
+        "y": 0.45
+      },
+      {
+        "x": 54.0,
+        "y": 0.2
+      }
+    ]
+  },
+  "cluster_curve": {
+    "kind": "piecewise",
+    "points": [
+      {
+        "x": 0.0,
+        "y": 0.0
+      },
+      {
+        "x": 2.0,
+        "y": 12.0
+      },
+      {
+        "x": 5.0,
+        "y": 32.0
+      },
+      {
+        "x": 9.0,
+        "y": 50.0
+      }
+    ]
+  },
+  "tether_curve": {
+    "kind": "piecewise",
+    "points": [
+      {
+        "x": 0.0,
+        "y": 0.0
+      },
+      {
+        "x": 20.0,
+        "y": 3.0
+      },
+      {
+        "x": 32.0,
+        "y": 28.0
+      },
+      {
+        "x": 44.0,
+        "y": 75.0
+      }
+    ]
+  },
+  "ttl_urgency_curve": {
+    "kind": "piecewise",
+    "points": [
+      {
+        "x": 0.0,
+        "y": 0.25
+      },
+      {
+        "x": 1.0,
+        "y": 1.35
+      },
+      {
+        "x": 3.0,
+        "y": 1.15
+      },
+      {
+        "x": 6.0,
+        "y": 1.0
+      }
+    ]
+  },
+  "rules": [
+    {
+      "id": "mixed_haste_keep",
+      "name": "Build Early Haste Momentum",
+      "enabled": true,
+      "conditions": [
+        {
+          "metric": "haste_stacks",
+          "op": "<",
+          "value": 5.0
+        }
+      ],
+      "effect_type": "multiply",
+      "target_tokens": [
+        "haste"
+      ],
+      "multiplier": 1.55,
+      "additive": 0.0,
+      "trigger_action": null,
+      "description": "Prioritize Haste tokens until reaching 5+ stacks for faster coverage."
+    },
+    {
+      "id": "mixed_bag_link",
+      "name": "Grab Token Links Before Full Bag",
+      "enabled": true,
+      "conditions": [
+        {
+          "metric": "bag_pct",
+          "op": ">=",
+          "value": 75.0
+        }
+      ],
+      "effect_type": "multiply",
+      "target_tokens": [
+        "token_link",
+        "honey_mark"
+      ],
+      "multiplier": 1.5,
+      "additive": 0.0,
+      "trigger_action": null,
+      "description": "Sweep remaining tokens & convert on Honey Marks as bag fills."
+    }
+  ],
+  "planter_config": {
+    "enabled": true,
+    "max_slots": 3,
+    "owned_planters": [
+      "plastic",
+      "candy",
+      "blue_clay",
+      "red_clay",
+      "tacky",
+      "pesticide"
+    ],
+    "target_nectars": {
+      "comforting": 85,
+      "motivating": 85,
+      "satisfying": 85,
+      "refreshing": 85,
+      "invigorating": 85
+    },
+    "auto_replant": true,
+    "degradation_cooldown_min": 120.0
+  },
+  "quest_config": {
+    "enabled": true,
+    "enabled_givers": [
+      "polar_bear",
+      "bucko_bee",
+      "riley_bee",
+      "black_bear",
+      "brown_bear"
+    ],
+    "enable_bug_runs": true,
+    "bug_run_mobs": [
+      "ladybug",
+      "rhino_beetle",
+      "mantis",
+      "scorpion",
+      "spider",
+      "werewolf"
+    ]
+  },
+  "dispenser_config": {
+    "enabled": true,
+    "enabled_dispensers": [
+      "wealth_clock",
+      "blueberry",
+      "strawberry",
+      "treat",
+      "glue",
+      "royal_jelly",
+      "coconut",
+      "mondo_chick"
+    ]
+  },
+  "vichop_config": {
+    "enabled": true,
+    "mode": "night_interrupt",
+    "min_night_luminance_drop": 0.35,
+    "server_hop_cooldown_sec": 18.0,
+    "dodge_radius_studs": 9.0,
+    "patrol_fields": [
+      "Clover",
+      "Spider",
+      "Cactus",
+      "Rose",
+      "Mountain Top",
+      "Pepper"
+    ]
+  },
+  "webhook_url": "",
+  "updated_at": 1798165707.1047108
+}

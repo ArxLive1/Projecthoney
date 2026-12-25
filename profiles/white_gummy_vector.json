@@ -1,0 +1,319 @@
+{
+  "id": "white_gummy_vector",
+  "name": "White Hive \u2014 Gummyballer & Vector Meta",
+  "description": "Engineered for Spider/Pineapple/Coconut: Mark overlap centroid tracking, Triangulate triangle alignment, Duped ability priority, and Gummy Star bursts.",
+  "hive_color": "white",
+  "primary_field": "Spider",
+  "rotation_fields": [
+    "Spider",
+    "Pineapple",
+    "Coconut"
+  ],
+  "pattern_name": "super_cat",
+  "pattern_params": {
+    "size": 0.9,
+    "reps": 3,
+    "invert_lr": false
+  },
+  "base_movespeed": 32.0,
+  "bee_count": 50,
+  "sprinkler_type": "supreme",
+  "convert_bag_pct": 96.0,
+  "convert_balloon_mins": 25.0,
+  "token_weights": {
+    "token_link": 136.0,
+    "inspire": 114.0,
+    "haste": 80.0,
+    "focus": 94.0,
+    "melody": 100.0,
+    "baby_love": 108.0,
+    "treat": 22.0,
+    "royal_jelly": 40.0,
+    "blue_boost": 24.0,
+    "inflate_balloons": 24.0,
+    "summon_frog": 88.0,
+    "pop_star_bubble": 74.0,
+    "golden_bubble": 84.0,
+    "tide_wave": 80.0,
+    "red_boost": 24.0,
+    "target_practice": 86.0,
+    "precise_target": 115.0,
+    "flame_fuel": 89.0,
+    "inferno": 85.0,
+    "scorch_flame_ring": 72.0,
+    "white_boost": 100.0,
+    "triangulate": 146.0,
+    "pollen_mark": 116.0,
+    "honey_mark": 112.0,
+    "mark_surge": 128.0,
+    "gummy_morph": 134.0,
+    "coconut_drop": 124.0,
+    "duped_ability": 138.0,
+    "fuzz_bomb": 90.0,
+    "bomb_plus": 64.0,
+    "stinger": 110.0,
+    "blue_bomb": 56.0,
+    "red_bomb": 56.0,
+    "bear_morph": 84.0
+  },
+  "duped_weights": {
+    "token_link": 145.0,
+    "inspire": 142.6,
+    "haste": 105.4,
+    "focus": 120.9,
+    "melody": 133.3,
+    "baby_love": 136.4,
+    "treat": 34.1,
+    "royal_jelly": 62.0,
+    "blue_boost": 117.8,
+    "inflate_balloons": 139.5,
+    "summon_frog": 136.4,
+    "pop_star_bubble": 114.7,
+    "golden_bubble": 130.2,
+    "tide_wave": 124.0,
+    "red_boost": 117.8,
+    "target_practice": 133.3,
+    "precise_target": 178.2,
+    "flame_fuel": 138.0,
+    "inferno": 131.8,
+    "scorch_flame_ring": 111.6,
+    "white_boost": 114.7,
+    "triangulate": 164.3,
+    "pollen_mark": 127.1,
+    "honey_mark": 124.0,
+    "mark_surge": 145.7,
+    "gummy_morph": 148.8,
+    "coconut_drop": 142.6,
+    "duped_ability": 128.0,
+    "fuzz_bomb": 111.6,
+    "bomb_plus": 89.9,
+    "stinger": 170.5,
+    "blue_bomb": 86.8,
+    "red_bomb": 86.8,
+    "bear_morph": 130.2
+  },
+  "distance_curve": {
+    "kind": "piecewise",
+    "points": [
+      {
+        "x": 0.0,
+        "y": 1.32
+      },
+      {
+        "x": 12.0,
+        "y": 1.18
+      },
+      {
+        "x": 24.0,
+        "y": 0.9
+      },
+      {
+        "x": 38.0,
+        "y": 0.5
+      },
+      {
+        "x": 54.0,
+        "y": 0.22
+      }
+    ]
+  },
+  "cluster_curve": {
+    "kind": "piecewise",
+    "points": [
+      {
+        "x": 0.0,
+        "y": 0.0
+      },
+      {
+        "x": 2.0,
+        "y": 18.0
+      },
+      {
+        "x": 4.0,
+        "y": 42.0
+      },
+      {
+        "x": 7.0,
+        "y": 72.0
+      }
+    ]
+  },
+  "tether_curve": {
+    "kind": "piecewise",
+    "points": [
+      {
+        "x": 0.0,
+        "y": 0.0
+      },
+      {
+        "x": 17.0,
+        "y": 3.0
+      },
+      {
+        "x": 26.0,
+        "y": 26.0
+      },
+      {
+        "x": 38.0,
+        "y": 78.0
+      }
+    ]
+  },
+  "ttl_urgency_curve": {
+    "kind": "piecewise",
+    "points": [
+      {
+        "x": 0.0,
+        "y": 0.2
+      },
+      {
+        "x": 0.9,
+        "y": 1.48
+      },
+      {
+        "x": 2.4,
+        "y": 1.22
+      },
+      {
+        "x": 5.0,
+        "y": 1.0
+      },
+      {
+        "x": 10.0,
+        "y": 0.92
+      }
+    ]
+  },
+  "rules": [
+    {
+      "id": "white_gummy_star_burst",
+      "name": "Gummy Star Goo & Mark Overdrive",
+      "enabled": true,
+      "conditions": [
+        {
+          "metric": "gummy_star_active",
+          "op": ">=",
+          "value": 1.0
+        }
+      ],
+      "effect_type": "multiply",
+      "target_tokens": [
+        "gummy_morph",
+        "triangulate",
+        "mark_surge",
+        "pollen_mark",
+        "honey_mark",
+        "duped_ability",
+        "coconut_drop",
+        "token_link"
+      ],
+      "multiplier": 2.6,
+      "additive": 0.0,
+      "trigger_action": null,
+      "description": "Amplify Triangulate, marks, duped tokens, and goo drops during Gummy Star."
+    },
+    {
+      "id": "white_duped_boost",
+      "name": "Digital Bee Duped Token Hunter",
+      "enabled": true,
+      "conditions": [
+        {
+          "metric": "is_duped",
+          "op": ">=",
+          "value": 1.0
+        }
+      ],
+      "effect_type": "add",
+      "target_tokens": [],
+      "multiplier": 1.0,
+      "additive": 65.0,
+      "trigger_action": null,
+      "description": "Favor elevated Duped tokens for stacked Mark/Gummy multipliers."
+    },
+    {
+      "id": "white_mark_cluster",
+      "name": "Dense Mark Intersection Bonus",
+      "enabled": true,
+      "conditions": [
+        {
+          "metric": "active_marks",
+          "op": ">=",
+          "value": 2.0
+        }
+      ],
+      "effect_type": "multiply",
+      "target_tokens": [
+        "triangulate",
+        "mark_surge"
+      ],
+      "multiplier": 1.6,
+      "additive": 0.0,
+      "trigger_action": null,
+      "description": "Prioritize Triangulate & Mark Surge whenever 2+ marks overlap."
+    }
+  ],
+  "planter_config": {
+    "enabled": true,
+    "max_slots": 3,
+    "owned_planters": [
+      "petal",
+      "planter_of_plenty",
+      "pesticide",
+      "hydroponic",
+      "heat_treated",
+      "tacky"
+    ],
+    "target_nectars": {
+      "satisfying": 100,
+      "motivating": 95,
+      "refreshing": 90,
+      "comforting": 85,
+      "invigorating": 80
+    },
+    "auto_replant": true,
+    "degradation_cooldown_min": 120.0
+  },
+  "quest_config": {
+    "enabled": true,
+    "enabled_givers": [
+      "spirit_bear",
+      "polar_bear"
+    ],
+    "enable_bug_runs": false,
+    "bug_run_mobs": [
+      "ladybug",
+      "rhino_beetle",
+      "mantis",
+      "scorpion",
+      "spider",
+      "werewolf"
+    ]
+  },
+  "dispenser_config": {
+    "enabled": true,
+    "enabled_dispensers": [
+      "wealth_clock",
+      "glue",
+      "coconut",
+      "royal_jelly",
+      "mondo_chick"
+    ]
+  },
+  "vichop_config": {
+    "enabled": true,
+    "mode": "night_interrupt",
+    "min_night_luminance_drop": 0.35,
+    "server_hop_cooldown_sec": 18.0,
+    "dodge_radius_studs": 9.0,
+    "patrol_fields": [
+      "Clover",
+      "Spider",
+      "Cactus",
+      "Rose",
+      "Mountain Top",
+      "Pepper"
+    ]
+  },
+  "webhook_url": "",
+  "updated_at": 1798165707.1043978
+}

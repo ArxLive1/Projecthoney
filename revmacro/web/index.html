@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <meta name="author" content="ARX">
+  <meta name="description" content="Open Revolution Macro Studio — Open-source AI Bee Swarm Simulator macro control center by ARX with hybrid vision, hive-specialized utility curves, haste-compensated patterns, no-reset A* pathfinding, Smart Planters+, and AI Vic Hop.">
+  <title>Open Revolution Macro Studio — by ARX</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpolygon points='16,2 28,9 28,23 16,30 4,23 4,9' fill='%23d4921e'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23141311'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Primary navigation">
+      <div class="brand-lockup">
+        <svg class="brand-mark" viewBox="0 0 32 32" width="30" height="30" aria-hidden="true">
+          <polygon points="16,2 28,9 28,23 16,30 4,23 4,9" fill="currentColor" opacity="0.16"/>
+          <polygon points="16,4.5 26,10.2 26,21.8 16,27.5 6,21.8 6,10.2" fill="none" stroke="currentColor" stroke-width="2"/>
+          <circle cx="16" cy="16" r="4.5" fill="currentColor"/>
+        </svg>
+        <div>
+          <p class="brand-title">Open Revolution</p>
+          <p class="brand-sub">BSS AI Macro · by ARX</p>
+        </div>
+      </div>
+
+      <nav class="nav-list" id="main-nav">
+        <button type="button" class="nav-item active" data-tab="live" id="nav-btn-live">
+          <span class="nav-dot"></span>Live Field &amp; Vision
+        </button>
+        <button type="button" class="nav-item" data-tab="curves" id="nav-btn-curves">
+          <span class="nav-dot"></span>AI Gather &amp; Curves
+        </button>
+        <button type="button" class="nav-item" data-tab="patterns" id="nav-btn-patterns">
+          <span class="nav-dot"></span>Pattern Lab
+        </button>
+        <button type="button" class="nav-item" data-tab="map" id="nav-btn-map">
+          <span class="nav-dot"></span>Map Pathfinder
+        </button>
+        <button type="button" class="nav-item" data-tab="automation" id="nav-btn-automation">
+          <span class="nav-dot"></span>Planters, Quests &amp; Vic
+        </button>
+        <button type="button" class="nav-item" data-tab="telemetry" id="nav-btn-telemetry">
+          <span class="nav-dot"></span>Telemetry &amp; Profiles
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="preset-label">Quick Hive Preset</div>
+        <select id="sidebar-preset-select" aria-label="Active hive preset"></select>
+        <div class="adapter-row">
+          <label for="adapter-select" class="sr-only">Runtime Adapter</label>
+          <select id="adapter-select" aria-label="Runtime adapter">
+            <option value="simulator">Physics Simulator</option>
+            <option value="desktop">Desktop (mss + pynput)</option>
+          </select>
+        </div>
+        <div class="hotkey-hint">
+          <kbd>F1</kbd> Pause · <kbd>F3</kbd> E-Stop
+        </div>
+        <div class="credits-badge" id="credits-badge">Credits: ARX</div>
+      </div>
+    </aside>
+
+    <header class="topbar">
+      <div class="topbar-heading">
+        <h1 id="page-title">Live Field &amp; Vision</h1>
+        <p class="status-line" id="status-line">Connecting to telemetry stream…</p>
+      </div>
+      <div class="topbar-controls">
+        <span class="state-chip" id="mode-chip" data-state="idle">IDLE</span>
+        <button type="button" class="btn btn-primary" id="btn-start">Start</button>
+        <button type="button" class="btn" id="btn-pause">Pause</button>
+        <button type="button" class="btn btn-danger" id="btn-estop">E-Stop</button>
+        <button type="button" class="btn btn-subtle" id="btn-night" title="Induce dusk/night and spawn Vicious Bee in simulator">Trigger Night</button>
+        <button type="button" class="btn btn-subtle" id="btn-open-io" command="show-modal" commandfor="profile-io-dialog">Import / Export</button>
+      </div>
+    </header>
+
+    <main class="main-stage">
+      <!-- TAB 1: LIVE FIELD & VISION -->
+      <section class="tab-panel active" id="tab-live" aria-label="Live Field and Vision Studio">
+        <div class="kpi-strip">
+          <article class="kpi-cell">
+            <span class="kpi-label">Honey / Hour</span>
+            <strong class="kpi-value mono" id="kpi-hph">0</strong>
+          </article>
+          <article class="kpi-cell">
+            <span class="kpi-label">Bag Fill</span>
+            <strong class="kpi-value mono" id="kpi-bag">0%</strong>
+            <progress id="kpi-bag-bar" max="100" value="0" aria-label="Bag capacity fill"></progress>
+          </article>
+          <article class="kpi-cell">
+            <span class="kpi-label">Movespeed</span>
+            <strong class="kpi-value mono" id="kpi-speed">28.0</strong>
+            <span class="kpi-sub" id="kpi-haste">Haste 0 · Focus 0</span>
+          </article>
+          <article class="kpi-cell">
+            <span class="kpi-label">Tokens / Links</span>
+            <strong class="kpi-value mono" id="kpi-tokens">0 / 0</strong>
+            <span class="kpi-sub" id="kpi-vision-backend">hybrid_cv</span>
+          </article>
+          <article class="kpi-cell">
+            <span class="kpi-label">Active Field</span>
+            <strong class="kpi-value" id="kpi-field">Pine Tree</strong>
+            <span class="kpi-sub" id="kpi-task-kind">gather</span>
+          </article>
+        </div>
+
+        <div class="live-grid">
+          <div class="surface canvas-card">
+            <div class="card-head">
+              <h2>Field Vision Viewport</h2>
+              <div class="inline-controls">
+                <label for="live-field-select" class="sr-only">Override Simulator Field</label>
+                <select id="live-field-select" aria-label="Override simulator field"></select>
+                <span class="mono muted" id="live-coords">(0.0, 0.0)</span>
+              </div>
+            </div>
+            <div class="canvas-frame">
+              <canvas id="field-canvas" width="760" height="460" aria-label="Live simulated field vision and AI target scoring overlay"></canvas>
+            </div>
+            <div class="legend-row">
+              <span class="legend-item"><i class="swatch" style="background:#10e0d4"></i>Sprinkler Hub</span>
+              <span class="legend-item"><i class="swatch" style="background:#f5c842"></i>Winning Vector</span>
+              <span class="legend-item"><i class="swatch" style="background:#ff3876"></i>Precise Target</span>
+              <span class="legend-item"><i class="swatch" style="background:#8ef0d2"></i>Triangulate / Mark</span>
+              <span class="legend-item"><i class="swatch" style="background:#b21edc"></i>Vicious / Spike</span>
+            </div>
+          </div>
+
+          <div class="surface inspector-card">
+            <div class="card-head">
+              <h2>AI Decision Breakdown</h2>
+              <span class="mono muted" id="decision-action">idle</span>
+            </div>
+            <p class="decision-reason" id="decision-reason">Press Start to run live detection, temporal TTL tracking, and hive utility scoring.</p>
+            <div class="buff-strip" id="buff-strip">
+              <span class="buff-chip" id="buff-melody">Melody</span>
+              <span class="buff-chip" id="buff-baby">Baby Love</span>
+              <span class="buff-chip" id="buff-bear">Bear Morph</span>
+              <span class="buff-chip" id="buff-star">Star Passive</span>
+              <span class="buff-chip" id="buff-night">Night</span>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table" id="score-table">
+                <thead>
+                  <tr>
+                    <th>Token</th>
+                    <th>Base</th>
+                    <th>Dist</th>
+                    <th>Clust</th>
+                    <th>TTL</th>
+                    <th>Score</th>
+                  </tr>
+                </thead>
+                <tbody id="score-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: AI GATHER & UTILITY CURVES -->
+      <section class="tab-panel" id="tab-curves" aria-label="AI Gather and Utility Curves">
+        <div class="two-col">
+          <div class="surface">
+            <div class="card-head">
+              <h2>Interactive Utility Curve Editor</h2>
+              <select id="curve-select" aria-label="Select scoring curve">
+                <option value="distance_curve">Distance Decay</option>
+                <option value="cluster_curve">Cluster Bonus</option>
+                <option value="tether_curve">Sprinkler Tether Penalty</option>
+                <option value="ttl_urgency_curve">TTL Urgency Multiplier</option>
+              </select>
+            </div>
+            <p class="helper-text">Drag any control point directly on the graph, then click Save Profile to apply live.</p>
+            <div class="curve-editor-wrap">
+              <canvas id="curve-canvas" width="600" height="290" aria-label="Draggable utility curve editor"></canvas>
+            </div>
+            <div class="form-row-end">
+              <span class="mono muted" id="curve-readout">x: —, y: —</span>
+              <button type="button" class="btn btn-primary" id="btn-save-profile">Save Profile to Disk</button>
+            </div>
+          </div>
+
+          <div class="surface">
+            <div class="card-head">
+              <h2>5-Scenario Benchmark</h2>
+              <button type="button" class="btn btn-primary" id="btn-run-benchmark">Run 60s Benchmark</button>
+            </div>
+            <p class="helper-text">Compares AI Utility Gather against blind pattern-only gathering across 5 standardized field scenarios.</p>
+            <div id="benchmark-summary" class="bench-summary">No benchmark run yet for this session.</div>
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Scenario</th>
+                    <th>AI Honey</th>
+                    <th>Pattern</th>
+                    <th>HV Tokens</th>
+                    <th>Gain</th>
+                  </tr>
+                </thead>
+                <tbody id="benchmark-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="surface">
+            <div class="card-head">
+              <h2>Token Priority Weights</h2>
+              <span class="muted">Overrides base scores for active hive</span>
+            </div>
+            <div class="weights-grid" id="weights-grid"></div>
+          </div>
+          <div class="surface">
+            <div class="card-head">
+              <h2>Conditional Hive Rules</h2>
+              <span class="muted">Dynamic multipliers &amp; drift guards</span>
+            </div>
+            <div class="rules-list" id="rules-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: PATTERN LAB -->
+      <section class="tab-panel" id="tab-patterns" aria-label="Haste-Compensated Pattern Lab">
+        <div class="two-col">
+          <div class="surface">
+            <div class="card-head">
+              <h2>Haste-Compensated Path Preview</h2>
+              <span class="mono muted" id="pattern-timing">—</span>
+            </div>
+            <div class="canvas-frame">
+              <canvas id="pattern-canvas" width="600" height="360" aria-label="Pattern geometry comparison between 1x and boosted Haste"></canvas>
+            </div>
+            <div class="legend-row">
+              <span class="legend-item"><i class="swatch" style="background:#f2b134"></i>1x Reference / Haste-Compensated</span>
+              <span class="legend-item"><i class="swatch" style="background:#e0564b"></i>Uncompensated Drift</span>
+              <span class="legend-item"><i class="swatch" style="background:#46c496"></i>Anchor Check</span>
+            </div>
+          </div>
+
+          <div class="surface">
+            <div class="card-head">
+              <h2>Pattern Parameters &amp; Safe Python DSL</h2>
+              <button type="button" class="btn btn-primary" id="btn-preview-pattern">Preview Path</button>
+            </div>
+            <div class="control-grid">
+              <label for="pattern-select">Built-in Pattern
+                <select id="pattern-select"></select>
+              </label>
+              <label for="pattern-size">Size Multiplier (<span id="pattern-size-val">1.0</span>x)
+                <input type="range" id="pattern-size" min="0.4" max="1.8" step="0.05" value="1.0">
+              </label>
+              <label for="pattern-reps">Repetitions
+                <input type="number" id="pattern-reps" min="1" max="5" value="2">
+              </label>
+              <label for="pattern-haste">Simulate Haste Stacks (<span id="pattern-haste-val">10</span>)
+                <input type="range" id="pattern-haste" min="0" max="10" step="1" value="10">
+              </label>
+              <label class="switch-row" for="pattern-bear">
+                <span>Bear Morph (+4 speed)</span>
+                <input type="checkbox" id="pattern-bear" switch>
+              </label>
+              <label class="switch-row" for="pattern-invert">
+                <span>Invert Left / Right</span>
+                <input type="checkbox" id="pattern-invert" switch>
+              </label>
+            </div>
+            <label for="pattern-dsl" class="block-label">Optional AST-Safe Custom Python Script
+              <textarea id="pattern-dsl" rows="6" spellcheck="false" placeholder="# Allowed: move(dir, studs), turn(steps), wait(s), anchor(), range, sin, cos&#10;for i in range(3):&#10;    move('d', 12)&#10;    move('w', 10)&#10;    move('a', 12)&#10;    move('s', 10)&#10;    anchor()"></textarea>
+            </label>
+            <p class="helper-text" id="pattern-dsl-status">Leave empty to preview the selected built-in pattern.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: NO-RESET MAP PATHFINDER -->
+      <section class="tab-panel" id="tab-map" aria-label="No-Reset Map Pathfinder">
+        <div class="live-grid">
+          <div class="surface">
+            <div class="card-head">
+              <h2>BSS Topological Map</h2>
+              <span class="muted">Click nodes or pick dropdowns to route</span>
+            </div>
+            <div class="canvas-frame">
+              <canvas id="map-canvas" width="760" height="460" aria-label="Interactive Bee Swarm Simulator A* map pathfinder"></canvas>
+            </div>
+          </div>
+
+          <div class="surface">
+            <div class="card-head">
+              <h2>A* No-Reset Router</h2>
+              <button type="button" class="btn btn-primary" id="btn-find-route">Compute Route</button>
+            </div>
+            <div class="control-grid">
+              <label for="route-start">Start Node
+                <select id="route-start"></select>
+              </label>
+              <label for="route-goal">Destination
+                <select id="route-goal"></select>
+              </label>
+              <label for="route-bees">Bee Count Gate (<span id="route-bees-val">50</span>)
+                <input type="range" id="route-bees" min="0" max="50" step="1" value="50">
+              </label>
+              <label class="switch-row" for="route-cannons">
+                <span>Allow Cannon Glides</span>
+                <input type="checkbox" id="route-cannons" switch checked>
+              </label>
+            </div>
+            <div id="route-summary" class="bench-summary">Select start &amp; destination to compute shortest no-reset route.</div>
+            <ol class="route-steps" id="route-steps"></ol>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: PLANTERS+, QUESTS & VIC HOP -->
+      <section class="tab-panel" id="tab-automation" aria-label="Smart Planters, Quests, Dispensers, and Vicious Bee Hop">
+        <div class="two-col">
+          <div class="surface">
+            <div class="card-head">
+              <h2>Smart Planters+ (Fault-Isolated 3 Slots)</h2>
+              <button type="button" class="btn btn-primary" id="btn-harvest-planters">Run Harvest Cycle</button>
+            </div>
+            <div class="slots-grid" id="planter-slots"></div>
+            <div class="nectar-list" id="nectar-controls"></div>
+            <div class="form-row-end">
+              <button type="button" class="btn" id="btn-recommend-planters">AI Recommend Placements</button>
+            </div>
+            <div id="planter-recs" class="helper-text"></div>
+          </div>
+
+          <div class="surface">
+            <div class="card-head">
+              <h2>AI Vicious Bee Hop &amp; Night Guard</h2>
+              <button type="button" class="btn" id="btn-hop-server">Hop Server</button>
+            </div>
+            <div class="control-grid">
+              <label class="switch-row" for="vichop-enabled">
+                <span>Enable Vic Hop</span>
+                <input type="checkbox" id="vichop-enabled" switch checked>
+              </label>
+              <label for="vichop-mode">Operating Mode
+                <select id="vichop-mode">
+                  <option value="night_interrupt">Night Interrupt</option>
+                  <option value="dedicated_hop">Dedicated Server Hop</option>
+                </select>
+              </label>
+            </div>
+            <div class="bench-summary" id="vichop-status-box">Watching sky luminance…</div>
+
+            <div class="card-head sub-head">
+              <h2>Dispensers &amp; Mondo Chick</h2>
+              <button type="button" class="btn" id="btn-claim-dispensers">Claim Ready</button>
+            </div>
+            <div class="table-scroll compact-scroll">
+              <table class="data-table">
+                <thead><tr><th>Dispenser</th><th>Reward</th><th>Status</th></tr></thead>
+                <tbody id="dispenser-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <div class="surface">
+          <div class="card-head">
+            <h2>Active Bear Quests &amp; Bug-Run Scheduler</h2>
+            <label class="switch-row" for="quests-bug-toggle">
+              <span>Auto Mob Bug Runs</span>
+              <input type="checkbox" id="quests-bug-toggle" switch>
+            </label>
+          </div>
+          <div class="quest-grid" id="quest-grid"></div>
+        </div>
+      </section>
+
+      <!-- TAB 6: TELEMETRY, LOGS & PROFILES -->
+      <section class="tab-panel" id="tab-telemetry" aria-label="Telemetry, Logs, and Discord Webhook">
+        <div class="two-col">
+          <div class="surface">
+            <div class="card-head">
+              <h2>Honey / Hour History</h2>
+              <button type="button" class="btn" id="btn-reset-stats">Reset Stats</button>
+            </div>
+            <canvas id="honey-chart" width="600" height="220" aria-label="Honey per hour telemetry chart"></canvas>
+          </div>
+          <div class="surface">
+            <div class="card-head">
+              <h2>Discord Webhook Telemetry</h2>
+              <button type="button" class="btn btn-primary" id="btn-test-webhook">Preview Embed</button>
+            </div>
+            <label for="webhook-url-input" class="block-label">Optional Webhook URL (leave blank for dry-run preview)
+              <input type="password" id="webhook-url-input" autocomplete="off" placeholder="https://discord.com/api/webhooks/...">
+            </label>
+            <p class="helper-text" id="webhook-privacy-note">Stored locally in git-ignored <code>.revmacro_secrets.json</code> (never saved into shared profile files or GitHub).</p>
+            <pre class="code-box" id="webhook-preview">Click Preview Embed to inspect the Discord telemetry JSON payload.</pre>
+          </div>
+        </div>
+        <div class="surface">
+          <div class="card-head">
+            <h2>Structured Event Log</h2>
+            <input type="search" id="log-filter" placeholder="Filter logs…" aria-label="Filter event logs">
+          </div>
+          <div class="log-list" id="log-list"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Native modal dialog (no role="dialog" or aria-modal per Modern Web Guidance) -->
+  <dialog id="profile-io-dialog" aria-labelledby="profile-io-title" closedby="any">
+    <div class="dialog-inner">
+      <div class="dialog-head">
+        <h1 id="profile-io-title">Import / Export Profile JSON</h1>
+        <form method="dialog">
+          <button type="submit" value="cancel" class="btn btn-subtle" aria-label="Close dialog">Close</button>
+        </form>
+      </div>
+      <p class="helper-text">Export your tuned hive curves, weights, and conditional rules, or paste any valid Open Revolution JSON profile to import and activate it.</p>
+      <textarea id="profile-io-textarea" rows="14" spellcheck="false" autofocus aria-label="Profile JSON"></textarea>
+      <p class="helper-text" id="profile-io-status"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="btn-copy-profile-json">Copy JSON</button>
+        <button type="button" class="btn btn-primary" id="btn-import-profile-json">Import &amp; Activate</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>

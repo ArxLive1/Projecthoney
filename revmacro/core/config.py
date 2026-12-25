@@ -1,0 +1,80 @@
+"""Thread-safe profile loader, validator, saver, and hot-reload store."""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+from pathlib import Path
+
+from revmacro.core.models import HiveProfile
+from revmacro.core.security import LocalSecretVault
+from revmacro.gather.presets import default_profiles, ensure_default_profile_files
+
+DEFAULT_PROFILES_DIR = Path(__file__).resolve().parent.parent.parent / "profiles"
+
+
+class ProfileStore:
+    """Manages HiveProfile JSON files on disk with live hot-reload support."""
+
+    def __init__(self, profiles_dir: Path | None = None, vault_path: Path | None = None) -> None:
+        self.profiles_dir = Path(profiles_dir or DEFAULT_PROFILES_DIR)
+        self.vault = LocalSecretVault(
+            vault_path=vault_path or (self.profiles_dir.parent / ".revmacro_secrets.json")
+        )
+        self._lock = threading.RLock()
+        self._profiles: dict[str, HiveProfile] = {}
+        self.active_profile_id: str = "blue_pine_meta"
+        ensure_default_profile_files(self.profiles_dir)
+        self.sync_from_disk()
+
+    def sync_from_disk(self) -> int:
+        with self._lock:
+            loaded: dict[str, HiveProfile] = {}
+            for path in sorted(self.profiles_dir.glob("*.json")):
+                try:
+                    raw = json.loads(path.read_text(encoding="utf-8"))
+                    profile = HiveProfile.model_validate(raw)
+                    loaded[profile.id] = profile
+                except Exception:
+                    continue
+            if not loaded:
+                loaded = default_profiles()
+            self._profiles = loaded
+            if self.active_profile_id not in self._profiles:
+                self.active_profile_id = next(iter(self._profiles.keys()))
+            return len(self._profiles)
+
+    def list_profiles(self) -> list[HiveProfile]:
+        with self._lock:
+            return [p.model_copy(deep=True) for p in self._profiles.values()]
+
+    def get(self, profile_id: str) -> HiveProfile:
+        with self._lock:
+            if profile_id not in self._profiles:
+                raise KeyError(f"Profile '{profile_id}' not found")
+            return self._profiles[profile_id].model_copy(deep=True)
+
+    def get_active(self) -> HiveProfile:
+        with self._lock:
+            return self._profiles[self.active_profile_id].model_copy(deep=True)
+
+    def set_active(self, profile_id: str) -> HiveProfile:
+        with self._lock:
+            if profile_id not in self._profiles:
+                raise KeyError(f"Profile '{profile_id}' not found")
+            self.active_profile_id = profile_id
+            return self._profiles[profile_id].model_copy(deep=True)
+
+    def save(self, profile: HiveProfile) -> HiveProfile:
+        with self._lock:
+            profile.updated_at = time.time()
+            validated = HiveProfile.model_validate(profile.model_dump())
+            # Strip webhook URLs from shareable/git-tracked profile JSON into local 0600 vault
+            if validated.webhook_url.strip():
+                self.vault.set_webhook_url(validated.webhook_url)
+                validated.webhook_url = ""
+            self._profiles[validated.id] = validated
+            target = self.profiles_dir / f"{validated.id}.json"
+            target.write_text(json.dumps(validated.model_dump(), indent=2), encoding="utf-8")
+            return validated.model_copy(deep=True)
