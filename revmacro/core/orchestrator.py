@@ -9,6 +9,7 @@ from typing import Any, Callable
 
 from revmacro.adapters.desktop import DesktopHardwareAdapter
 from revmacro.adapters.simulator import SimulatedBSSAdapter
+from revmacro.automation.beesmas import BeesmasManager
 from revmacro.automation.dispensers import DispenserManager
 from revmacro.automation.planters import PlanterManager
 from revmacro.automation.quests import QuestManager
@@ -48,6 +49,7 @@ class MacroOrchestrator:
             base_movespeed=profile.base_movespeed,
             seed=42,
         )
+        self.sim.beesmas_enabled = profile.beesmas_config.enabled
         self.desktop = DesktopHardwareAdapter(
             on_toggle_pause=self._hotkey_toggle,
             on_emergency_stop=self.emergency_stop,
@@ -64,6 +66,7 @@ class MacroOrchestrator:
         self.planters = PlanterManager()
         self.quests = QuestManager()
         self.dispensers = DispenserManager()
+        self.beesmas = BeesmasManager()
         self.vichop = VicHopController(self.pathfinder)
         self.session = SessionTracker()
 
@@ -88,6 +91,7 @@ class MacroOrchestrator:
 
     def switch_profile(self, profile_id: str) -> HiveProfile:
         profile = self.store.set_active(profile_id)
+        self.sim.beesmas_enabled = profile.beesmas_config.enabled
         self.sim.configure(profile.primary_field, profile.hive_color, profile.base_movespeed)
         self.pattern_engine.clear_custom()
         self.pattern_engine.configure(profile.pattern_name, profile.pattern_params)
@@ -154,23 +158,60 @@ class MacroOrchestrator:
         self.sim.trigger_night(spawn_vic=True, duration_sec=28.0)
         self.session.log("Nightfall detected! Preempting for AI Vicious Bee Hop", category="vichop", level="warn")
 
+    def trigger_bloom_test(self) -> list[dict[str, Any]]:
+        """Spawn 2 test Beesmas Blooms in the simulator field."""
+        spawned = self.sim.spawn_blooms(2)
+        summary = ", ".join(f"Lv.{b.level} {b.rarity}" for b in spawned)
+        self.session.log(f"Spawned {len(spawned)} test Blooms ({summary})", category="beesmas", level="info")
+        return [
+            {
+                "id": b.bloom_id,
+                "rarity": b.rarity,
+                "level": b.level,
+                "x": round(b.x, 2),
+                "z": round(b.z, 2),
+                "hp": round(b.hp, 1),
+                "max_hp": b.max_hp,
+                "ttl_sec": round(b.ttl_sec, 1),
+            }
+            for b in spawned
+        ]
+
     def step_once(self, dt: float = 0.05) -> TelemetrySnapshot:
         """Execute one full capture → detect → track → score → act tick."""
         profile = self.active_profile()
+        self.sim.beesmas_enabled = profile.beesmas_config.enabled
         self.pattern_engine.configure(profile.pattern_name, profile.pattern_params)
         self.session.ticks += 1
         now = time.time()
 
         if self.adapter_name == "simulator":
+            if self.beesmas.can_use_bloom_shaker(profile.beesmas_config, now=now) and len(self.sim.blooms) == 0:
+                shaker = self.beesmas.trigger_bloom_shaker(profile.beesmas_config, now=now)
+                self.sim.spawn_blooms(3)
+                self.session.log(
+                    f"Auto-triggered Bloom Shaker (slot {shaker['slot']}) — spawned 3 Blooms",
+                    category="beesmas",
+                    level="success",
+                )
             frame = self.sim.capture_frame()
             base_hud = self.sim.get_hud_state()
-            hud = self.hud_analyzer.analyze(frame, base_hud=base_hud)
+            hud = self.hud_analyzer.analyze(
+                frame,
+                base_hud=base_hud,
+                menu_layout_mode=profile.beesmas_config.menu_layout_mode,
+                pinned_quests_hud=profile.beesmas_config.pinned_quests_hud,
+            )
             mechanics = self.sim.get_mechanic_state()
             player_pos = (self.sim.player_x, self.sim.player_z)
             sprinkler_pos = (self.sim.sprinkler_x, self.sim.sprinkler_z)
         else:
             frame = self.desktop.capture_frame()
-            hud = self.hud_analyzer.analyze(frame)
+            hud = self.hud_analyzer.analyze(
+                frame,
+                menu_layout_mode=profile.beesmas_config.menu_layout_mode,
+                pinned_quests_hud=profile.beesmas_config.pinned_quests_hud,
+            )
             mechanics = self.sim.get_mechanic_state()
             player_pos = (0.0, 0.0)
             sprinkler_pos = (0.0, 0.0)
@@ -233,6 +274,18 @@ class MacroOrchestrator:
             for ev in self.sim.drain_events():
                 if ev["kind"] == "token":
                     self.session.record_token(ev["token_class"], ev["category"])
+                    if ev["token_class"] == "gingerbread_bear":
+                        self.beesmas.gingerbread_claimed += 1
+                    elif ev["token_class"] == "snowflake_token":
+                        self.beesmas.snowflakes_collected += 1
+                elif ev["kind"] == "bloom_popped":
+                    self.session.blooms_popped += 1
+                    self.beesmas.blooms_popped += 1
+                    self.session.log(
+                        f"Popped Lv.{ev['level']} {ev['rarity']} Bloom!",
+                        category="beesmas",
+                        level="success",
+                    )
                 elif ev["kind"] == "precise_super_crit":
                     self.session.precise_super_crits += 1
                     self.session.log("Precise Bee 3/3 Super-Crit triggered!", category="gather", level="success")
@@ -283,6 +336,7 @@ class MacroOrchestrator:
             planters=p_state["slots"],
             nectars=p_state["nectars"],
             vichop_status=self.vichop.export_status(profile.vichop_config),
+            beesmas_status=self.beesmas.export_state(profile.beesmas_config, profile.bee_count),
             recent_logs=self.session.recent_logs(40),
         )
 

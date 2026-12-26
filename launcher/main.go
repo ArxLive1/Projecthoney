@@ -1,4 +1,4 @@
-// Open Revolution Macro v0.2.0 — Standalone Cross-Platform WebInstaller & Launcher
+// Open Revolution Macro v0.3.0 — Standalone Cross-Platform WebInstaller & Launcher
 // Credits: ARX
 //
 // Operates 100% externally (screen capture + OS input via Python revmacro).
@@ -32,7 +32,7 @@ var embeddedPayload []byte
 
 const (
 	appName       = "Open Revolution Macro"
-	appVersion    = "0.2.0"
+	appVersion    = "0.3.0"
 	appCredits    = "ARX"
 	uvWinZipURL   = "https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip"
 	maxUvZipBytes = 200 << 20 // 200 MiB safety cap

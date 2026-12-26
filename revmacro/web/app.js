@@ -7,6 +7,7 @@ const PAGE_TITLES = {
   patterns: 'Pattern & Script Executor',
   map: 'No-Reset Map Pathfinder',
   automation: 'Planters+, Quests & Vic Hop',
+  beesmas: 'Beesmas & Blooms',
   telemetry: 'Telemetry, Logs & Profiles',
 };
 
@@ -165,7 +166,7 @@ function setupTabs() {
       if (tab === 'curves') renderCurveEditor();
       if (tab === 'patterns') requestPatternPreview();
       if (tab === 'map') drawMapCanvas();
-      if (tab === 'automation') loadAutomation();
+      if (tab === 'automation' || tab === 'beesmas') loadAutomation();
       if (tab === 'telemetry') drawHoneyChart();
     });
   });
@@ -270,6 +271,7 @@ function setupControls() {
   $('btn-pause').addEventListener('click', () => sendCtrl({ action: 'pause' }));
   $('btn-estop').addEventListener('click', () => sendCtrl({ action: 'emergency_stop' }));
   $('btn-night').addEventListener('click', () => sendCtrl({ action: 'trigger_night' }));
+  $('btn-blooms').addEventListener('click', () => sendCtrl({ action: 'trigger_blooms' }));
   $('btn-reset-stats').addEventListener('click', () => sendCtrl({ action: 'reset_stats' }));
 
   $('sidebar-preset-select').addEventListener('change', async (e) => {
@@ -341,6 +343,7 @@ function applySnapshot(snap) {
       : snap.mechanics.gummy_star_active
         ? `Gummy (${snap.mechanics.gummy_star_count})`
         : 'Star Passive';
+  $('buff-bloom').classList.toggle('on', Boolean(snap.mechanics.bloom_petal_buff_active));
   $('buff-night').classList.toggle('night-on', snap.hud.is_night);
 
   // Decision inspector
@@ -371,6 +374,9 @@ function applySnapshot(snap) {
     $('vichop-status-box').textContent =
       `State: ${snap.vichop_status.state} · Server: ${snap.vichop_status.current_server} · ` +
       `Visited: ${snap.vichop_status.servers_visited} · Patrol: ${snap.vichop_status.patrol_field || '—'}`;
+  }
+  if ($('tab-beesmas').classList.contains('active') && snap.beesmas_status && Object.keys(snap.beesmas_status).length > 0) {
+    updateBeesmasLiveCounters(snap.beesmas_status);
   }
 }
 
@@ -461,6 +467,36 @@ function drawFieldCanvas(snap) {
     ctx.strokeStyle = '#62daff';
     ctx.lineWidth = 2;
     ctx.stroke();
+  });
+
+  // Beesmas Blooms
+  (snap.mechanics.blooms || []).forEach((bl) => {
+    const [bx, by] = toPx(bl.x, bl.z);
+    ctx.beginPath();
+    ctx.arc(bx, by, 13, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(64,242,96,0.18)';
+    ctx.fill();
+    ctx.strokeStyle = '#40f260';
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(bx, by, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#40f260';
+    ctx.fill();
+
+    const maxHp = Math.max(1, Number(bl.max_hp) || 100);
+    const hpFrac = Math.max(0, Math.min(1, (Number(bl.hp) || 0) / maxHp));
+    ctx.fillStyle = '#111';
+    ctx.fillRect(bx - 16, by - 21, 32, 4);
+    ctx.fillStyle = '#40f260';
+    ctx.fillRect(bx - 16, by - 21, 32 * hpFrac, 4);
+
+    ctx.fillStyle = 'rgba(242,255,244,0.92)';
+    ctx.font = '10px JetBrains Mono, monospace';
+    ctx.textAlign = 'center';
+    const rarityLabel = bl.rarity ? ` ${bl.rarity}` : '';
+    ctx.fillText(`L${bl.level || 1}${rarityLabel}`, bx, by - 24);
   });
 
   // Player trail
@@ -1049,9 +1085,18 @@ function drawMapCanvas() {
   // Nodes
   state.mapData.nodes.forEach((n) => {
     const [px, py] = mapNodeToPx(n);
-    const r = n.kind === 'field' ? 9 : n.kind === 'hive' ? 11 : 6;
-    ctx.beginPath();
-    ctx.arc(px, py, r, 0, Math.PI * 2);
+    const r = n.kind === 'field' ? 9 : n.kind === 'hive' ? 11 : n.kind === 'beesmas' ? 6.5 : 6;
+    if (n.kind === 'beesmas') {
+      ctx.beginPath();
+      ctx.moveTo(px, py - r);
+      ctx.lineTo(px + r, py);
+      ctx.lineTo(px, py + r);
+      ctx.lineTo(px - r, py);
+      ctx.closePath();
+    } else {
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+    }
     ctx.fillStyle = n.color;
     ctx.fill();
     ctx.strokeStyle = '#141311';
@@ -1063,6 +1108,12 @@ function drawMapCanvas() {
       ctx.font = '10px Plus Jakarta Sans, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(n.label.replace(' Field', '').replace(' Patch', ''), px, py - r - 4);
+    } else if (n.kind === 'beesmas') {
+      const shortLbl = n.label.replace(/^[^']+'s\s+/, '').replace('Blue HQ ', '').replace('Honeyday ', '');
+      ctx.fillStyle = 'rgba(186,242,216,0.9)';
+      ctx.font = '9px Plus Jakarta Sans, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(shortLbl, px, py + r + 10);
     }
   });
 }
@@ -1162,6 +1213,137 @@ function renderAutomation() {
       <div class="muted">${escapeHtml(g.focus)}</div>
       ${g.active_quest ? `<div class="mono" style="margin-top:0.35rem">${escapeHtml(g.active_quest.title)} (${g.active_quest.progress}/${g.active_quest.goal})</div>` : ''}
     </div>`).join('');
+
+  renderBeesmas();
+}
+
+// ---------------------------------------------------------------------------
+// Tab 5B: Beesmas 2026 & Blooms
+// ---------------------------------------------------------------------------
+function setupBeesmasControls() {
+  const postBeesmas = async (body, statusMsg = '') => {
+    try {
+      state.automation = await api('/api/automation/toggle', {
+        method: 'POST',
+        body: JSON.stringify({ section: 'beesmas', ...body }),
+      });
+      renderBeesmas();
+      if (statusMsg) {
+        $('beesmas-action-status').textContent = statusMsg;
+      }
+    } catch (err) {
+      $('beesmas-action-status').textContent = `Beesmas error: ${err.message}`;
+    }
+  };
+
+  $('beesmas-enabled').addEventListener('change', (e) =>
+    postBeesmas({ enabled: e.target.checked }, e.target.checked ? 'Beesmas mode enabled.' : 'Beesmas mode paused.'));
+  $('beesmas-menu-layout').addEventListener('change', (e) =>
+    postBeesmas({ menu_layout_mode: e.target.value }, `Menu layout set to ${e.target.value}.`));
+  $('beesmas-pinned-quests').addEventListener('change', (e) =>
+    postBeesmas({ pinned_quests_hud: e.target.checked }, 'Updated Pinned Quests HUD guard.'));
+  $('beesmas-prioritize-blooms').addEventListener('change', (e) =>
+    postBeesmas({ prioritize_blooms: e.target.checked }, 'Updated Bloom & Petal priority.'));
+  $('beesmas-auto-shaker').addEventListener('change', (e) =>
+    postBeesmas({ auto_bloom_shaker: e.target.checked }, 'Updated Auto-Bloom Shaker setting.'));
+  $('beesmas-shaker-slot').addEventListener('change', (e) => {
+    const slot = Math.max(1, Math.min(7, Number(e.target.value) || 4));
+    e.target.value = String(slot);
+    postBeesmas({ bloom_shaker_slot: slot }, `Bloom Shaker hotbar slot set to ${slot}.`);
+  });
+  $('beesmas-festive-priority').addEventListener('change', (e) =>
+    postBeesmas({ festive_gift_priority: e.target.checked }, 'Updated Festive Gift & Gingerbread priority.'));
+  $('beesmas-bee-bear').addEventListener('change', (e) =>
+    postBeesmas({ bee_bear_quests: e.target.checked }, 'Updated Bee Bear quests setting.'));
+  $('beesmas-snowbear').addEventListener('change', (e) =>
+    postBeesmas({ snowbear_assist: e.target.checked }, 'Updated Snowbear Assist setting.'));
+  $('beesmas-snowflake-buff').addEventListener('change', (e) =>
+    postBeesmas({ auto_snowflake_buff: e.target.checked }, 'Updated Auto-Snowflake Buff setting.'));
+
+  $('btn-use-shaker').addEventListener('click', () =>
+    postBeesmas({ action: 'use_bloom_shaker' }, 'Triggered Bloom Shaker (spawned 3 Blooms in simulator).'));
+  $('btn-claim-beesmas').addEventListener('click', async () => {
+    try {
+      state.automation = await api('/api/automation/toggle', {
+        method: 'POST',
+        body: JSON.stringify({ section: 'beesmas', action: 'claim_ready' }),
+      });
+      renderBeesmas();
+      const count = (state.automation.events || []).length;
+      $('beesmas-action-status').textContent = count > 0
+        ? `Claimed ${count} ready Beesmas station(s).`
+        : 'No Beesmas stations are currently ready.';
+    } catch (err) {
+      $('beesmas-action-status').textContent = `Claim error: ${err.message}`;
+    }
+  });
+}
+
+function updateBeesmasLiveCounters(bm) {
+  const c = bm.counters || {};
+  $('bm-kpi-blooms').textContent = fmtNum(c.blooms_popped || 0);
+  $('bm-kpi-gbb').textContent = fmtNum(c.gingerbread_claimed || 0);
+  $('bm-kpi-snowflakes').textContent = fmtNum(c.snowflakes_collected || 0);
+  $('bm-kpi-claimed').textContent = fmtNum(c.stations_claimed || 0);
+  const cd = Math.ceil(Number(bm.bloom_shaker_cooldown_sec) || 0);
+  $('beesmas-shaker-status').textContent = bm.bloom_shaker_ready || cd <= 0
+    ? 'Shaker READY'
+    : `Shaker CD ${cd}s`;
+}
+
+function renderBeesmas() {
+  const bm = state.automation?.beesmas;
+  if (!bm) return;
+
+  $('beesmas-enabled').checked = Boolean(bm.enabled);
+  $('beesmas-menu-layout').value = bm.menu_layout_mode || 'auto';
+  $('beesmas-pinned-quests').checked = Boolean(bm.pinned_quests_hud);
+  $('beesmas-prioritize-blooms').checked = Boolean(bm.prioritize_blooms);
+  $('beesmas-auto-shaker').checked = Boolean(bm.auto_bloom_shaker);
+  $('beesmas-shaker-slot').value = String(bm.bloom_shaker_slot || 4);
+  $('beesmas-festive-priority').checked = Boolean(bm.festive_gift_priority);
+  $('beesmas-bee-bear').checked = Boolean(bm.bee_bear_quests);
+  $('beesmas-snowbear').checked = Boolean(bm.snowbear_assist);
+  $('beesmas-snowflake-buff').checked = Boolean(bm.auto_snowflake_buff);
+  updateBeesmasLiveCounters(bm);
+
+  const tbody = $('beesmas-stations-tbody');
+  tbody.innerHTML = (bm.stations || []).map((s) => `
+    <tr>
+      <td>
+        <input type="checkbox" switch data-station-id="${escapeHtml(s.id)}" ${s.enabled ? 'checked' : ''} aria-label="Toggle ${escapeHtml(s.name)}">
+      </td>
+      <th scope="row">${escapeHtml(s.name)}${s.min_bees > 0 ? ` <span class="muted">(${s.min_bees}+)</span>` : ''}</th>
+      <td>${escapeHtml(s.host_npc || '—')}</td>
+      <td class="reward-cell">${escapeHtml(s.reward || '—')}</td>
+      <td><span class="status-badge${s.ready ? ' ready' : ''}">${s.ready ? 'READY' : `${Math.ceil(s.cooldown_min)}m`}</span></td>
+    </tr>`).join('');
+
+  if (!('switch' in HTMLInputElement.prototype)) {
+    tbody.querySelectorAll('input[type="checkbox"][switch]').forEach((el) => {
+      el.setAttribute('role', 'switch');
+    });
+  }
+
+  tbody.querySelectorAll('[data-station-id]').forEach((el) => {
+    el.addEventListener('change', async (e) => {
+      const sid = e.target.dataset.stationId;
+      try {
+        state.automation = await api('/api/automation/toggle', {
+          method: 'POST',
+          body: JSON.stringify({
+            section: 'beesmas',
+            action: 'toggle_station',
+            station_id: sid,
+            enabled: e.target.checked,
+          }),
+        });
+        renderBeesmas();
+      } catch (err) {
+        $('beesmas-action-status').textContent = `Toggle error: ${err.message}`;
+      }
+    });
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1247,6 +1429,7 @@ async function init() {
   setupPatternLab();
   setupMapRouter();
   setupAutomationControls();
+  setupBeesmasControls();
   setupTelemetryControls();
 
   await loadMeta();

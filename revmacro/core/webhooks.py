@@ -27,6 +27,10 @@ class SessionTracker:
         self.vic_kills: int = 0
         self.planters_harvested: int = 0
         self.dispensers_claimed: int = 0
+        self.blooms_popped: int = 0
+        self.gingerbread_collected: int = 0
+        self.snowflakes_collected: int = 0
+        self.beesmas_claimed: int = 0
         self.token_counts: Counter[str] = Counter()
         self.category_counts: Counter[str] = Counter()
         self._logs: deque[LogEvent] = deque(maxlen=max_logs)
@@ -46,6 +50,10 @@ class SessionTracker:
         self.vic_kills = 0
         self.planters_harvested = 0
         self.dispensers_claimed = 0
+        self.blooms_popped = 0
+        self.gingerbread_collected = 0
+        self.snowflakes_collected = 0
+        self.beesmas_claimed = 0
         self.token_counts.clear()
         self.category_counts.clear()
         self._honey_history.clear()
@@ -66,6 +74,10 @@ class SessionTracker:
             self.bubbles_popped += 1
         elif token_class == "stinger":
             self.stingers_collected += 1
+        elif token_class == "gingerbread_bear":
+            self.gingerbread_collected += 1
+        elif token_class == "snowflake_token":
+            self.snowflakes_collected += 1
 
     def record_honey_sample(self, honey_total: float, honey_per_hour: float, now: float | None = None) -> None:
         ts = now if now is not None else time.time()
@@ -94,6 +106,10 @@ class SessionTracker:
             "vic_kills": self.vic_kills,
             "planters_harvested": self.planters_harvested,
             "dispensers_claimed": self.dispensers_claimed,
+            "blooms_popped": self.blooms_popped,
+            "gingerbread_collected": self.gingerbread_collected,
+            "snowflakes_collected": self.snowflakes_collected,
+            "beesmas_claimed": self.beesmas_claimed,
             "category_counts": dict(self.category_counts),
             "top_tokens": dict(self.token_counts.most_common(10)),
         }
@@ -133,6 +149,7 @@ def build_discord_embed(
                     {"name": "Precise Crits / Tri", "value": f"{kpis.get('precise_super_crits', 0)} / {kpis.get('triangulate_hits', 0)}", "inline": True},
                     {"name": "Stingers / Vic Kills", "value": f"{kpis.get('stingers_collected', 0)} / {kpis.get('vic_kills', 0)}", "inline": True},
                     {"name": "Planters / Dispensers", "value": f"{kpis.get('planters_harvested', 0)} / {kpis.get('dispensers_claimed', 0)}", "inline": True},
+                    {"name": "Beesmas (Blooms / GBB)", "value": f"{kpis.get('blooms_popped', 0)} / {kpis.get('gingerbread_collected', 0)}", "inline": True},
                     {"name": "Uptime", "value": f"{kpis.get('uptime_sec', 0):.0f}s", "inline": True},
                 ],
                 "footer": {"text": "Open Revolution Macro • Credits: ARX"},

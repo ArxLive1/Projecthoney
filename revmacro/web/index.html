@@ -44,6 +44,9 @@
         <button type="button" class="nav-item" data-tab="automation" id="nav-btn-automation">
           <span class="nav-dot"></span>Planters, Quests &amp; Vic
         </button>
+        <button type="button" class="nav-item" data-tab="beesmas" id="nav-btn-beesmas">
+          <span class="nav-dot"></span>Beesmas &amp; Blooms
+        </button>
         <button type="button" class="nav-item" data-tab="telemetry" id="nav-btn-telemetry">
           <span class="nav-dot"></span>Telemetry &amp; Profiles
         </button>
@@ -77,6 +80,7 @@
         <button type="button" class="btn" id="btn-pause">Pause</button>
         <button type="button" class="btn btn-danger" id="btn-estop">E-Stop</button>
         <button type="button" class="btn btn-subtle" id="btn-night" title="Induce dusk/night and spawn Vicious Bee in simulator">Trigger Night</button>
+        <button type="button" class="btn btn-subtle" id="btn-blooms" title="Spawn Beesmas Bloom flowers in the simulator field">Spawn Blooms</button>
         <button type="button" class="btn btn-subtle" id="btn-open-io" command="show-modal" commandfor="profile-io-dialog">Import / Export</button>
       </div>
     </header>
@@ -129,6 +133,7 @@
               <span class="legend-item"><i class="swatch" style="background:#f5c842"></i>Winning Vector</span>
               <span class="legend-item"><i class="swatch" style="background:#ff3876"></i>Precise Target</span>
               <span class="legend-item"><i class="swatch" style="background:#8ef0d2"></i>Triangulate / Mark</span>
+              <span class="legend-item"><i class="swatch" style="background:#40f260"></i>Bloom Flower</span>
               <span class="legend-item"><i class="swatch" style="background:#b21edc"></i>Vicious / Spike</span>
             </div>
           </div>
@@ -144,6 +149,7 @@
               <span class="buff-chip" id="buff-baby">Baby Love</span>
               <span class="buff-chip" id="buff-bear">Bear Morph</span>
               <span class="buff-chip" id="buff-star">Star Passive</span>
+              <span class="buff-chip" id="buff-bloom">Bloom Petal</span>
               <span class="buff-chip" id="buff-night">Night</span>
             </div>
             <div class="table-scroll">
@@ -391,6 +397,106 @@
             </label>
           </div>
           <div class="quest-grid" id="quest-grid"></div>
+        </div>
+      </section>
+
+      <!-- TAB 5B: BEESMAS & BLOOMS -->
+      <section class="tab-panel" id="tab-beesmas" aria-label="Beesmas 2026 and Blooms Automation">
+        <div class="two-col">
+          <div class="surface">
+            <div class="card-head">
+              <h2>Beesmas 2026 &amp; Menu Compatibility</h2>
+              <span class="mono muted" id="beesmas-shaker-status">Shaker READY</span>
+            </div>
+            <p class="helper-text">Configure Grid View Quest/Badge/Inventory detection, Pinned Quests bag-bar isolation, Blooms, and holiday automation.</p>
+            <div class="control-grid">
+              <label class="switch-row" for="beesmas-enabled">
+                <span>Enable Beesmas Mode</span>
+                <input type="checkbox" id="beesmas-enabled" switch checked>
+              </label>
+              <label for="beesmas-menu-layout">Menu Layout Mode
+                <select id="beesmas-menu-layout" aria-label="Menu layout mode for Grid View compatibility">
+                  <option value="auto">Auto (Classic + Grid View)</option>
+                  <option value="grid_view">Grid View</option>
+                  <option value="classic_list">Classic List</option>
+                </select>
+              </label>
+              <label class="switch-row" for="beesmas-pinned-quests">
+                <span>Pinned Quests HUD Guard</span>
+                <input type="checkbox" id="beesmas-pinned-quests" switch checked>
+              </label>
+              <label class="switch-row" for="beesmas-prioritize-blooms">
+                <span>Auto-Pop Field Blooms &amp; Petals</span>
+                <input type="checkbox" id="beesmas-prioritize-blooms" switch checked>
+              </label>
+              <label class="switch-row" for="beesmas-auto-shaker">
+                <span>Auto-Bloom Shaker (3m CD)</span>
+                <input type="checkbox" id="beesmas-auto-shaker" switch>
+              </label>
+              <label for="beesmas-shaker-slot">Hotbar Slot (1-7)
+                <input type="number" id="beesmas-shaker-slot" min="1" max="7" value="4">
+              </label>
+              <label class="switch-row" for="beesmas-festive-priority">
+                <span>Festive Gift &amp; Gingerbread Priority</span>
+                <input type="checkbox" id="beesmas-festive-priority" switch checked>
+              </label>
+              <label class="switch-row" for="beesmas-bee-bear">
+                <span>Bee Bear Festive Quests</span>
+                <input type="checkbox" id="beesmas-bee-bear" switch checked>
+              </label>
+              <label class="switch-row" for="beesmas-snowbear">
+                <span>Snowbear Assist</span>
+                <input type="checkbox" id="beesmas-snowbear" switch>
+              </label>
+              <label class="switch-row" for="beesmas-snowflake-buff">
+                <span>Auto-Snowflake Buff</span>
+                <input type="checkbox" id="beesmas-snowflake-buff" switch>
+              </label>
+            </div>
+            <div class="form-row-end">
+              <span class="helper-text" id="beesmas-action-status">Changes save automatically to the active hive profile.</span>
+              <button type="button" class="btn btn-primary" id="btn-use-shaker">Use Bloom Shaker</button>
+            </div>
+          </div>
+
+          <div class="surface">
+            <div class="card-head">
+              <h2 id="beesmas-stations-caption">Beesmas Holiday Machines (9 Cooldown Stations)</h2>
+              <button type="button" class="btn btn-primary" id="btn-claim-beesmas">Claim Ready Stations</button>
+            </div>
+            <div class="beesmas-kpi-grid">
+              <article class="kpi-cell compact-kpi">
+                <span class="kpi-label">Blooms Popped</span>
+                <strong class="kpi-value mono" id="bm-kpi-blooms">0</strong>
+              </article>
+              <article class="kpi-cell compact-kpi">
+                <span class="kpi-label">Gingerbread</span>
+                <strong class="kpi-value mono" id="bm-kpi-gbb">0</strong>
+              </article>
+              <article class="kpi-cell compact-kpi">
+                <span class="kpi-label">Snowflakes</span>
+                <strong class="kpi-value mono" id="bm-kpi-snowflakes">0</strong>
+              </article>
+              <article class="kpi-cell compact-kpi">
+                <span class="kpi-label">Stations Claimed</span>
+                <strong class="kpi-value mono" id="bm-kpi-claimed">0</strong>
+              </article>
+            </div>
+            <div tabindex="0" role="region" aria-labelledby="beesmas-stations-caption" class="table-wrapper">
+              <table class="data-table beesmas-table">
+                <thead>
+                  <tr>
+                    <th scope="col">On</th>
+                    <th scope="col">Machine</th>
+                    <th scope="col">Host NPC</th>
+                    <th scope="col">Reward</th>
+                    <th scope="col">Status</th>
+                  </tr>
+                </thead>
+                <tbody id="beesmas-stations-tbody"></tbody>
+              </table>
+            </div>
+          </div>
         </div>
       </section>
 

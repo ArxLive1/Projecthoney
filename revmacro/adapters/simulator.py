@@ -70,6 +70,18 @@ class SimViciousBoss:
     spike_timer: float = 2.0
 
 
+@dataclass
+class SimBloom:
+    bloom_id: int
+    rarity: str
+    level: int
+    x: float
+    z: float
+    hp: float = 100.0
+    max_hp: float = 100.0
+    ttl_sec: float = 45.0
+
+
 class SimulatedBSSAdapter(MacroAdapter):
     """Physics simulator + RGB frame generator for headless dev, UI Studio & benchmarks."""
 
@@ -97,6 +109,7 @@ class SimulatedBSSAdapter(MacroAdapter):
         self._next_id: int = 1
         self._spawn_accum: float = 0.0
         self._mechanic_accum: float = 0.0
+        self._bloom_accum: float = 0.0
         self._star_timer: float = 14.0
         self._star_active_remaining: float = 0.0
 
@@ -112,16 +125,19 @@ class SimulatedBSSAdapter(MacroAdapter):
         self.melody_timer: float = 18.0
         self.baby_love_timer: float = 14.0
         self.bear_morph_timer: float = 0.0
+        self.bloom_petal_timer: float = 0.0
         self.oil_active: bool = True
 
         self.is_night: bool = False
         self.night_remaining: float = 0.0
         self.ambient_luminance: float = 0.88
 
+        self.beesmas_enabled: bool = True
         self.tokens: list[SimToken] = []
         self.marks: list[SimMark] = []
         self.precise_targets: list[SimPreciseTarget] = []
         self.balloons: list[SimBalloon] = []
+        self.blooms: list[SimBloom] = []
         self.triangulate_phase: float = 0.0
         self.triangulate_active_sec: float = 0.0
         self.triangulate_origin: tuple[float, float] = (0.0, 0.0)
@@ -159,14 +175,55 @@ class SimulatedBSSAdapter(MacroAdapter):
             self.marks.clear()
             self.precise_targets.clear()
             self.balloons.clear()
+            self.blooms.clear()
+            self.bloom_petal_timer = 0.0
+            self._bloom_accum = 0.0
             self.vicious_boss = None
             self.triangulate_active_sec = 0.0
             self._recompute_field_setup()
             self._seed_initial_tokens()
 
+    def spawn_blooms(self, count: int = 1) -> list[SimBloom]:
+        """Spawn Beesmas field Blooms inside the playable field bounds."""
+        info = self.field_info
+        hw = info.width_studs * 0.40
+        hd = info.depth_studs * 0.40
+        rarity_table = [
+            ("Common", 1, 30),
+            ("Rare", 2, 28),
+            ("Epic", 3, 22),
+            ("Legendary", 4, 14),
+            ("Supreme", 5, 6),
+        ]
+        names, levels, weights = zip(*rarity_table)
+        created: list[SimBloom] = []
+        for _ in range(max(0, count)):
+            idx = self.rng.choices(range(len(names)), weights=weights, k=1)[0]
+            rarity = names[idx]
+            level = levels[idx]
+            x = self.rng.uniform(-hw, hw)
+            z = self.rng.uniform(-hd, hd)
+            max_hp = 100.0
+            bloom = SimBloom(
+                bloom_id=self._next_id,
+                rarity=rarity,
+                level=level,
+                x=round(x, 2),
+                z=round(z, 2),
+                hp=max_hp,
+                max_hp=max_hp,
+                ttl_sec=45.0,
+            )
+            self._next_id += 1
+            self.blooms.append(bloom)
+            created.append(bloom)
+        return created
+
     def _seed_initial_tokens(self) -> None:
         for _ in range(9):
             self._spawn_token()
+        if self.beesmas_enabled:
+            self.spawn_blooms(1)
         if self.hive_color == "blue":
             self.balloons.append(SimBalloon(self.sprinkler_x - 3, self.sprinkler_z - 2, 1_500_000.0, 35.0))
         elif self.hive_color == "red":
@@ -210,6 +267,12 @@ class SimulatedBSSAdapter(MacroAdapter):
                 ("bear_morph", 5), ("inflate_balloons", 5), ("target_practice", 4),
                 ("triangulate", 4), ("royal_jelly", 4), ("treat", 5),
             ]
+        if self.beesmas_enabled:
+            pool.extend([
+                ("festive_gift", 3),
+                ("snowflake_token", 4),
+                ("bloom_petal", 3),
+            ])
         classes, weights = zip(*pool)
         return self.rng.choices(classes, weights=weights, k=1)[0]
 
@@ -285,12 +348,16 @@ class SimulatedBSSAdapter(MacroAdapter):
             mult *= 1.0 + 0.45 * inside_marks
         if self.balloons:
             mult *= 1.0 + min(0.8, 0.22 * len(self.balloons))
+        if self.bloom_petal_timer > 0:
+            mult *= 1.45
         return mult
 
     def _award_pollen(self, base_amount: float) -> None:
         gain = base_amount * self._pollen_multiplier()
         self.bag_pollen = min(self.bag_capacity, self.bag_pollen + gain)
         instant_convert = 0.48 if self.hive_color == "red" else (0.42 if self.hive_color == "white" else 0.34)
+        if self.bloom_petal_timer > 0:
+            instant_convert = min(1.0, instant_convert + 0.18)
         converted = gain * instant_convert
         self.honey_total += converted
         if self.balloons:
@@ -332,6 +399,21 @@ class SimulatedBSSAdapter(MacroAdapter):
             self.baby_love_timer = 30.0
         elif tok.token_class == "bear_morph":
             self.bear_morph_timer = 30.0
+        elif tok.token_class == "bloom":
+            self._award_pollen(250_000.0)
+            self.bloom_petal_timer = max(self.bloom_petal_timer, 12.0)
+        elif tok.token_class == "bloom_petal":
+            self.bloom_petal_timer = 20.0
+        elif tok.token_class == "shooting_star":
+            self._award_pollen(420_000.0)
+        elif tok.token_class == "festive_gift":
+            self.baby_love_timer = max(self.baby_love_timer, 18.0)
+            if self.rng.random() < 0.25:
+                self._spawn_token("gingerbread_bear", near=(tok.x, tok.z))
+        elif tok.token_class == "snowflake_token":
+            self._award_pollen(120_000.0)
+        elif tok.token_class == "gingerbread_bear":
+            self._award_pollen(180_000.0)
         elif tok.token_class == "inflate_balloons":
             if len(self.balloons) < 4:
                 self.balloons.append(SimBalloon(tok.x, tok.z, 250_000.0, 32.0))
@@ -394,6 +476,7 @@ class SimulatedBSSAdapter(MacroAdapter):
         self.melody_timer = max(0.0, self.melody_timer - dt)
         self.baby_love_timer = max(0.0, self.baby_love_timer - dt)
         self.bear_morph_timer = max(0.0, self.bear_morph_timer - dt)
+        self.bloom_petal_timer = max(0.0, self.bloom_petal_timer - dt)
 
         # Star Passive cycle (Pop Star / Scorch Star / Gummy Star)
         if self._star_active_remaining > 0:
@@ -420,6 +503,14 @@ class SimulatedBSSAdapter(MacroAdapter):
         if self._spawn_accum >= 0.75 and len(self.tokens) < 16:
             self._spawn_accum = 0.0
             self._spawn_token()
+
+        # Spawn Beesmas Blooms periodically
+        if self.beesmas_enabled:
+            self._bloom_accum += dt
+            if self._bloom_accum >= 9.0:
+                self._bloom_accum = 0.0
+                if len(self.blooms) < 2:
+                    self.spawn_blooms(1)
 
         # Spawn hive mechanics periodically
         self._mechanic_accum += dt
@@ -453,6 +544,24 @@ class SimulatedBSSAdapter(MacroAdapter):
         self.tokens = remaining
         for tok in to_collect:
             self._collect_single(tok)
+
+        # Update active Beesmas Blooms
+        if self.blooms:
+            active_blooms: list[SimBloom] = []
+            for b in self.blooms:
+                b.ttl_sec -= dt
+                if math.hypot(self.player_x - b.x, self.player_z - b.z) <= 6.5:
+                    b.hp -= 60.0 * dt
+                if b.hp <= 0:
+                    self.collected_events.append({"kind": "bloom_popped", "rarity": b.rarity, "level": b.level})
+                    self._spawn_token("bloom_petal", near=(b.x, b.z))
+                    if b.level >= 3:
+                        self._spawn_token("shooting_star", near=(b.x, b.z))
+                        if self.rng.random() < 0.20:
+                            self._spawn_token("gingerbread_bear", near=(b.x, b.z))
+                elif b.ttl_sec > 0:
+                    active_blooms.append(b)
+            self.blooms = active_blooms
 
         # Update Precise Bee 3-target mechanic
         if self.precise_targets:
@@ -555,6 +664,20 @@ class SimulatedBSSAdapter(MacroAdapter):
             gummy_star_active=self.hive_color == "white" and self._star_active_remaining > 0,
             gummy_star_count=int(self._star_active_remaining * 5) if self.hive_color == "white" and self._star_active_remaining > 0 else 0,
             vicious_boss=boss_dict,
+            blooms=[
+                {
+                    "id": b.bloom_id,
+                    "rarity": b.rarity,
+                    "level": b.level,
+                    "x": round(b.x, 2),
+                    "z": round(b.z, 2),
+                    "hp": round(max(0.0, b.hp), 1),
+                    "max_hp": b.max_hp,
+                    "ttl_sec": round(b.ttl_sec, 1),
+                }
+                for b in self.blooms
+            ],
+            bloom_petal_buff_active=self.bloom_petal_timer > 0,
         )
 
     def world_to_px(self, x: float, z: float) -> tuple[int, int]:
@@ -615,6 +738,15 @@ class SimulatedBSSAdapter(MacroAdapter):
                 draw.polygon([(px, py - r - 2), (px - r, py + r), (px + r, py + r)], fill=spec.rgb)
             else:
                 draw.ellipse([px - r, py - r, px + r, py + r], fill=spec.rgb)
+
+        # Active Beesmas Blooms rendered inside playable field bounds (never y < 12 or y >= FRAME_H - 12)
+        bloom_rgb = TOKENS["bloom"].rgb
+        for bl in self.blooms:
+            bx, by = self.world_to_px(bl.x, bl.z)
+            br = 9
+            bx = max(FIELD_MARGIN_X + br, min(FRAME_W - FIELD_MARGIN_X - br, bx))
+            by = max(FIELD_TOP + br, min(FIELD_BOTTOM - br, by))
+            draw.ellipse([bx - br, by - br, bx + br, by + br], fill=bloom_rgb)
 
         # Precise targets rendered as bright crosshair discs
         for pt in self.precise_targets:

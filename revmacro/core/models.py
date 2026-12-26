@@ -11,7 +11,7 @@ from revmacro.core.bss_data import HiveColor, NectarType
 RuleOp = Literal["==", "!=", ">", ">=", "<", "<="]
 RuleEffect = Literal["multiply", "add", "gate_exclude", "preempt_priority", "trigger_return"]
 MacroMode = Literal["idle", "running", "paused", "emergency_stopped"]
-TaskKind = Literal["gather", "convert", "planters", "dispensers", "quest", "vichop", "travel"]
+TaskKind = Literal["gather", "convert", "planters", "dispensers", "quest", "vichop", "travel", "beesmas"]
 
 
 class CurvePoint(BaseModel):
@@ -43,6 +43,8 @@ class RuleCondition(BaseModel):
         "is_night",
         "token_ttl_sec",
         "is_duped",
+        "active_blooms",
+        "beesmas_active",
     ]
     op: RuleOp = ">="
     value: float = 1.0
@@ -105,6 +107,31 @@ class VicHopConfig(BaseModel):
     )
 
 
+class BeesmasConfig(BaseModel):
+    enabled: bool = True
+    menu_layout_mode: Literal["auto", "grid_view", "classic_list"] = "auto"
+    pinned_quests_hud: bool = True
+    prioritize_blooms: bool = True
+    auto_bloom_shaker: bool = False
+    bloom_shaker_slot: int = Field(default=4, ge=1, le=7)
+    enabled_stations: list[str] = Field(
+        default_factory=lambda: [
+            "stockings",
+            "honey_wreath",
+            "feast",
+            "gingerbread_house",
+            "samovar",
+            "candles",
+            "lid_art",
+            "snow_machine",
+        ]
+    )
+    bee_bear_quests: bool = True
+    festive_gift_priority: bool = True
+    snowbear_assist: bool = False
+    auto_snowflake_buff: bool = False
+
+
 class HiveProfile(BaseModel):
     id: str
     name: str
@@ -130,6 +157,7 @@ class HiveProfile(BaseModel):
     quest_config: QuestConfig = Field(default_factory=QuestConfig)
     dispenser_config: DispenserConfig = Field(default_factory=DispenserConfig)
     vichop_config: VicHopConfig = Field(default_factory=VicHopConfig)
+    beesmas_config: BeesmasConfig = Field(default_factory=BeesmasConfig)
     webhook_url: str = ""
     updated_at: float = 0.0
 
@@ -175,6 +203,8 @@ class FieldMechanicState(BaseModel):
     gummy_star_active: bool = False
     gummy_star_count: int = 0
     vicious_boss: dict[str, Any] | None = None
+    blooms: list[dict[str, Any]] = Field(default_factory=list)
+    bloom_petal_buff_active: bool = False
 
 
 class HUDState(BaseModel):
@@ -260,4 +290,5 @@ class TelemetrySnapshot(BaseModel):
     planters: list[dict[str, Any]] = Field(default_factory=list)
     nectars: dict[str, float] = Field(default_factory=dict)
     vichop_status: dict[str, Any] = Field(default_factory=dict)
+    beesmas_status: dict[str, Any] = Field(default_factory=dict)
     recent_logs: list[LogEvent] = Field(default_factory=list)

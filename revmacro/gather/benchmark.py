@@ -87,6 +87,7 @@ def _run_episode(profile: HiveProfile, scenario_id: str, use_ai: bool, seed: int
     high_value_classes = {
         "token_link", "inspire", "baby_love", "melody", "precise_target", "triangulate",
         "duped_ability", "inflate_balloons", "golden_bubble", "gummy_morph", "flame_fuel",
+        "bloom_petal", "shooting_star", "festive_gift", "gingerbread_bear",
     }
 
     for step in range(steps):

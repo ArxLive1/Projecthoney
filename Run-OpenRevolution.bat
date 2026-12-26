@@ -1,7 +1,7 @@
 @echo off
-title Open Revolution Macro Studio v0.2.0 — by ARX
+title Open Revolution Macro Studio v0.3.0 — by ARX
 echo ============================================================
-echo   Open Revolution Macro v0.2.0 (Credits: ARX)
+echo   Open Revolution Macro v0.3.0 (Credits: ARX)
 echo   100%% Local External Automation — No Injection
 echo ============================================================
 

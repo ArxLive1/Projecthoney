@@ -57,7 +57,13 @@
     "stinger": 135.0,
     "blue_bomb": 56.0,
     "red_bomb": 56.0,
-    "bear_morph": 96.0
+    "bear_morph": 96.0,
+    "bloom": 104.0,
+    "bloom_petal": 114.0,
+    "shooting_star": 132.0,
+    "festive_gift": 116.0,
+    "snowflake_token": 84.0,
+    "gingerbread_bear": 140.0
   },
   "duped_weights": {
     "token_link": 145.0,
@@ -93,7 +99,13 @@
     "stinger": 143.0,
     "blue_bomb": 72.8,
     "red_bomb": 72.8,
-    "bear_morph": 109.2
+    "bear_morph": 109.2,
+    "bloom": 163.8,
+    "bloom_petal": 171.6,
+    "shooting_star": 179.4,
+    "festive_gift": 156.0,
+    "snowflake_token": 124.8,
+    "gingerbread_bear": 192.4
   },
   "distance_curve": {
     "kind": "piecewise",
@@ -294,6 +306,28 @@
       "Pepper"
     ]
   },
+  "beesmas_config": {
+    "enabled": true,
+    "menu_layout_mode": "auto",
+    "pinned_quests_hud": true,
+    "prioritize_blooms": true,
+    "auto_bloom_shaker": false,
+    "bloom_shaker_slot": 4,
+    "enabled_stations": [
+      "stockings",
+      "honey_wreath",
+      "feast",
+      "gingerbread_house",
+      "samovar",
+      "candles",
+      "lid_art",
+      "snow_machine"
+    ],
+    "bee_bear_quests": true,
+    "festive_gift_priority": true,
+    "snowbear_assist": false,
+    "auto_snowflake_buff": false
+  },
   "webhook_url": "",
-  "updated_at": 1798165707.1047108
+  "updated_at": 1798257328.4256132
 }

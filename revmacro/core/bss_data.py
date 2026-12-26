@@ -21,6 +21,7 @@ TokenCategory = Literal[
     "bomb",
     "loot",
     "hazard",
+    "beesmas",
 ]
 
 
@@ -76,6 +77,17 @@ class DispenserSpec:
     min_bees: int
     node_id: str
     reward_label: str
+
+
+@dataclass(frozen=True)
+class BeesmasStationSpec:
+    id: str
+    name: str
+    cooldown_min: float
+    min_bees: int
+    node_id: str
+    reward_label: str
+    host_npc: str
 
 
 @dataclass(frozen=True)
@@ -312,6 +324,31 @@ TOKENS: dict[str, TokenSpec] = {
         "bear_morph", "Bear Morph", "boost", (156, 110, 68), 8.0, 84.0, 16.0,
         shape="circle", description="x2 pollen & +4 movespeed for 30s.",
     ),
+    # Beesmas 2026 & Blooms
+    "bloom": TokenSpec(
+        "bloom", "Bloom Flower", "beesmas", (64, 242, 96), 12.0, 126.0, 36.0,
+        shape="flower", description="Beesmas Bloom flower target — pop to drop Bloom Petals & Shooting Stars.",
+    ),
+    "bloom_petal": TokenSpec(
+        "bloom_petal", "Bloom Petal", "beesmas", (255, 86, 176), 7.5, 132.0, 44.0,
+        shape="petal", description="x2 color pollen, +40-60% unique instant conversion & +1% crit chance.",
+    ),
+    "shooting_star": TokenSpec(
+        "shooting_star", "Shooting Star", "beesmas", (148, 255, 68), 6.5, 138.0, 52.0,
+        shape="star", description="High-level Bloom Shooting Star burst granting massive pollen & inspire.",
+    ),
+    "festive_gift": TokenSpec(
+        "festive_gift", "Festive Gift", "beesmas", (28, 196, 78), 8.5, 120.0, 30.0,
+        shape="gift", description="Festive Bee / Honey Wreath gift token dropping treats, buffs & Gingerbread Bears.",
+    ),
+    "snowflake_token": TokenSpec(
+        "snowflake_token", "Snowflake", "beesmas", (192, 224, 255), 9.0, 96.0, 16.0,
+        shape="snowflake", description="Beesmas Snowflake currency & Cool Breeze buff token.",
+    ),
+    "gingerbread_bear": TokenSpec(
+        "gingerbread_bear", "Gingerbread Bear", "beesmas", (182, 92, 32), 14.0, 148.0, 28.0,
+        shape="bear", description="Rare Beesmas Gingerbread Bear (+1% gifted chance & holiday catalog currency).",
+    ),
 }
 
 NECTAR_TYPES: tuple[NectarType, ...] = (
@@ -359,6 +396,18 @@ DISPENSERS: dict[str, DispenserSpec] = {
     "mondo_chick": DispenserSpec("mondo_chick", "Mondo Chick", 60.0, 25, "Field:Mountain Top", "Hourly Mondo Loot & Blessing"),
 }
 
+BEESMAS_STATIONS: dict[str, BeesmasStationSpec] = {
+    "stockings": BeesmasStationSpec("stockings", "Brown Bear's Stockings", 60.0, 0, "Beesmas:Stockings", "Hourly Gingerbread, Snowflakes & Treats", "Brown Bear"),
+    "honey_wreath": BeesmasStationSpec("honey_wreath", "Honey Bee's Honey Wreath", 30.0, 0, "Beesmas:HoneyWreath", "Converts Bag Pollen into Honey Gift Tokens", "Honey Bee"),
+    "feast": BeesmasStationSpec("feast", "Polar Bear's Beesmas Feast", 90.0, 15, "Beesmas:Feast", "Beesmas Feast Buff & Holiday Loot", "Polar Bear"),
+    "gingerbread_house": BeesmasStationSpec("gingerbread_house", "Mother Bear's Gingerbread House", 120.0, 0, "Beesmas:GingerbreadHouse", "+1 Gingerbread Bear per 2h Playtime", "Mother Bear"),
+    "snow_machine": BeesmasStationSpec("snow_machine", "Blue HQ Snow Machine", 120.0, 5, "Beesmas:SnowMachine", "Summons Server Snowfall & Snowflakes", "Bucko Bee"),
+    "candles": BeesmasStationSpec("candles", "Riley Bee's Honeyday Candles", 240.0, 5, "Beesmas:HoneydayCandles", "3 Flame Bees + Soft/Hard Wax", "Riley Bee"),
+    "samovar": BeesmasStationSpec("samovar", "Dapper Bear's Samovar", 360.0, 10, "Beesmas:Samovar", "Nectar Vial + Turpentine/Wax Progress", "Dapper Bear"),
+    "lid_art": BeesmasStationSpec("lid_art", "Onett's Lid Art", 240.0, 25, "Beesmas:LidArt", "Summons Gifted Mythic Helpers & Loot", "Onett"),
+    "gummy_beacon": BeesmasStationSpec("gummy_beacon", "Gummy Bear's Gummy Beacon", 240.0, 20, "Beesmas:GummyBeacon", "Field Goo Blanket & Gumdrops", "Gummy Bear"),
+}
+
 QUEST_GIVERS: dict[str, QuestGiverSpec] = {
     "polar_bear": QuestGiverSpec("polar_bear", "Polar Bear", "Quest:Polar", "Polar Power (+Bee Energy)", ("Pumpkin", "Cactus", "Pine Tree"), ("werewolf", "scorpion", "mantis")),
     "bucko_bee": QuestGiverSpec("bucko_bee", "Bucko Bee", "Quest:Bucko", "Blue Extracts & Tide Prep", ("Pine Tree", "Bamboo", "Blue Flower"), ("rhino_beetle", "mantis")),
@@ -367,6 +416,7 @@ QUEST_GIVERS: dict[str, QuestGiverSpec] = {
     "black_bear": QuestGiverSpec("black_bear", "Black Bear", "Quest:Black", "Mythic Egg & Star Jelly Line", ("Sunflower", "Dandelion", "Stump"), ()),
     "spirit_bear": QuestGiverSpec("spirit_bear", "Spirit Bear", "Quest:Spirit", "Spirit Petals & Wind Shrine", ("Coconut", "Mountain Top", "Pumpkin"), ()),
     "honey_bee": QuestGiverSpec("honey_bee", "Honey Bee", "Quest:Honey", "Honey Wreath & Conversion", ("Dandelion", "Clover"), ()),
+    "bee_bear": QuestGiverSpec("bee_bear", "Bee Bear (Beesmas)", "Quest:BeeBear", "Festive Wreath, Doodle Cub & Catalog Quests", ("Pine Tree", "Sunflower", "Pepper", "Spider"), ("ladybug", "mantis", "werewolf")),
 }
 
 VIC_PATROL_FIELDS: tuple[str, ...] = (

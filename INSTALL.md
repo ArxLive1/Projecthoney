@@ -1,8 +1,8 @@
-# Open Revolution Macro — Install & Setup Guide (`v0.2.0`)
+# Open Revolution Macro — Install & Setup Guide (`v0.3.0`)
 
 **Credits: ARX**
 
-Welcome! This beginner-friendly guide walks you through downloading, running, and configuring **Open Revolution Macro** — a 100% local, open-source AI Bee Swarm Simulator macro.
+Welcome! This beginner-friendly guide walks you through downloading, running, and configuring **Open Revolution Macro** — a 100% local, open-source AI Bee Swarm Simulator macro with **Beesmas 2026 & Blooms** support.
 
 > **Safety note:** Open Revolution Macro is **100% external automation** (screen capture + OS keyboard/mouse input only). It requires **zero Roblox client modification**, **zero memory injection**, **zero Roblox cookies**, and **zero paid cloud API keys**.
 
@@ -16,7 +16,7 @@ Visit the **[Latest GitHub Release](https://github.com/ArxLive1/open-revolution-
 | --- | --- | --- | --- |
 | **Windows (x64)** | `OpenRevolutionMacro.exe` | **No** | All-in-one standalone bundle (Python 3.12 + AI vision + Studio UI + `mss`/`pynput` built in) |
 | **Windows (x64) Lightweight** | `OpenRevolutionMacro-WebInstaller.exe` | Auto-installed | Tiny ~2.8 MB Go launcher; downloads standalone Python 3.12 via `uv` if needed |
-| **macOS (Apple Silicon)** | `OpenRevolutionMacro-macos-arm64` | **No** | Standalone binary for M1 / M2 / M3 / M4 Macs |
+| **macOS (Apple Silicon)** | `OpenRevolutionMacro-macos-arm64` | **No** | Standalone binary for M1 / M2 / M3 / M4 Macs *(attached asynchronously after main release)* |
 | **Linux (x64)** | `OpenRevolutionMacro-Standalone-linux-amd64` | **No** | Standalone binary (X11 / XWayland required for live desktop control) |
 | **All (from source)** | `Run-OpenRevolution.bat` / `run.sh` | Auto-installed on Windows; Python 3.11+ or `uv` on macOS/Linux | One-click launchers inside the repo |
 
@@ -141,7 +141,31 @@ Before hitting **Start** on your live Roblox client, confirm every item below:
 
 ---
 
-## 6. Verifying `SHA256SUMS.txt` & `--self-test`
+## 6. Beesmas 2026 & Blooms Options (`v0.3.0`)
+
+Open the **Beesmas & Blooms** tab in the Studio UI to tune Beesmas update compatibility and holiday automation:
+
+- **Menu Layout Mode (`auto` / `grid_view` / `classic_list`):** Supports both the classic Quest/Badge/Inventory list layout and the updated **Grid View** menus without losing bag-fill accuracy.
+- **Pinned Quests HUD Guard:** Samples the center horizontal band (`28.1%–71.9%` width) so left/right **Pinned Quests** panels never affect bag capacity detection.
+- **Auto-Pop Field Blooms & Petals:** Prioritizes field **Bloom** flowers, **Bloom Petals**, and high-level **Shooting Stars** for extra pollen and instant conversion buffs.
+- **Auto-Bloom Shaker (3m CD):** Set your **Hotbar Slot (`1–7`)** and toggle auto-triggering (or press **Use Bloom Shaker** manually / **Spawn Blooms** in simulator mode).
+- **9 Automated Beesmas Holiday Stations:** Enable or pause individual machines, check live `READY` / cooldown status, and click **Claim Ready Stations** (all wired into the no-reset A\* Map Pathfinder):
+  - **Brown Bear's Stockings** (`60m` CD, 0+ bees)
+  - **Honey Bee's Honey Wreath** (`30m` CD, 0+ bees)
+  - **Polar Bear's Beesmas Feast** (`90m` CD, 15+ bees)
+  - **Mother Bear's Gingerbread House** (`120m` CD, 0+ bees)
+  - **Blue HQ Snow Machine** (`120m` CD, 5+ bees)
+  - **Riley Bee's Honeyday Candles** (`240m` CD, 5+ bees)
+  - **Dapper Bear's Samovar** (`360m` CD, 10+ bees)
+  - **Onett's Lid Art** (`240m` CD, 25+ bees)
+  - **Gummy Bear's Gummy Beacon** (`240m` CD, 20+ bees)
+- **Bee Bear Quests & Holiday Extras:** Toggle **Bee Bear Festive Quests**, **Festive Gift & Gingerbread Priority**, **Snowbear Assist**, and **Auto-Snowflake Buff**.
+
+Existing profile JSON files from earlier releases load cleanly with safe default `beesmas_config` values.
+
+---
+
+## 7. Verifying `SHA256SUMS.txt` & `--self-test`
 
 Every GitHub Release includes `SHA256SUMS.txt` so you can confirm your download was not corrupted or tampered with.
 
@@ -182,13 +206,13 @@ You can test that the executable unpacks properly and contains the Studio UI + a
 
 Expected output for the standalone binary:
 ```json
-{"app": "Open Revolution Macro", "version": "0.2.0", "credits": "ARX", "frozen": true, "status": "ok"}
+{"app": "Open Revolution Macro", "version": "0.3.0", "credits": "ARX", "frozen": true, "status": "ok"}
 ```
 *(The Go WebInstaller outputs the same fields with `"embedded_files": <count>` instead of `"frozen": true`.)*
 
 ---
 
-## 7. User Data, Logs & Updating
+## 8. User Data, Logs & Updating
 
 Standalone builds store writable data in your OS user-data directory so the app never writes into temporary unpack folders and your settings survive updates:
 
@@ -212,7 +236,7 @@ The Go WebInstaller also writes **`launcher.log`** one level up in the base dire
 
 ---
 
-## 8. Troubleshooting FAQ
+## 9. Troubleshooting FAQ
 
 ### Windows SmartScreen or my antivirus flagged `OpenRevolutionMacro.exe`
 Unsigned single-file PyInstaller bundles often trigger heuristic warnings in Windows SmartScreen or Microsoft Defender because they unpack an embedded Python runtime to a temporary folder on launch.
@@ -238,7 +262,7 @@ Check these in order:
 - If your firewall or default browser prevented auto-opening, copy the printed URL into your browser manually (or pass `--no-browser`).
 
 ### The app failed to start or printed an error
-- In `v0.2.0`, Windows builds no longer flash shut — check the message in the console window and inspect **`%LOCALAPPDATA%\OpenRevolutionMacro\userdata\launch.log`** (or **`launcher.log`** one level up if using the WebInstaller).
+- In `v0.3.0`, Windows builds no longer flash shut — check the message in the console window and inspect **`%LOCALAPPDATA%\OpenRevolutionMacro\userdata\launch.log`** (or **`launcher.log`** one level up if using the WebInstaller).
 - Run `--self-test` to verify the download isn't incomplete or corrupted.
 - Re-download the file from [Releases](https://github.com/ArxLive1/open-revolution-macro/releases/latest) if `--self-test` fails or checksums don't match.
 

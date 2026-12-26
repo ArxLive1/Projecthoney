@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from revmacro.core.bss_data import FIELDS, PLANTERS, TOKENS
+from revmacro.core.bss_data import BEESMAS_STATIONS, FIELDS, PLANTERS, TOKENS
 from revmacro.core.models import HiveProfile, TelemetrySnapshot
 from revmacro.core.orchestrator import MacroOrchestrator
 from revmacro.core.webhooks import build_discord_embed, send_discord_webhook
@@ -76,12 +76,22 @@ class RouteRequest(BaseModel):
 
 
 class AutomationToggleRequest(BaseModel):
-    section: str  # planters | quests | dispensers | vichop
+    section: str  # planters | quests | dispensers | vichop | beesmas
     enabled: bool | None = None
     mode: str | None = None
     target_nectars: dict[str, int] | None = None
-    action: str | None = None  # harvest_now | mark_missing | hop_server
+    action: str | None = None  # harvest_now | mark_missing | hop_server | claim_ready | toggle_station | use_bloom_shaker
     slot: int | None = None
+    menu_layout_mode: str | None = None
+    pinned_quests_hud: bool | None = None
+    prioritize_blooms: bool | None = None
+    auto_bloom_shaker: bool | None = None
+    bloom_shaker_slot: int | None = None
+    bee_bear_quests: bool | None = None
+    festive_gift_priority: bool | None = None
+    snowbear_assist: bool | None = None
+    auto_snowflake_buff: bool | None = None
+    station_id: str | None = None
 
 
 class WebhookTestRequest(BaseModel):
@@ -97,7 +107,7 @@ async def lifespan(_app: FastAPI):
         await orchestrator.stop_background_loop()
 
 
-app = FastAPI(title="Open Revolution Macro Studio — by ARX", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="Open Revolution Macro Studio — by ARX", version="0.3.0", lifespan=lifespan)
 
 if WEB_DIR.is_dir():
     app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
@@ -143,6 +153,18 @@ async def get_meta() -> dict[str, Any]:
             pid: {"id": p.id, "name": p.name, "growth_hours": p.growth_hours, "tier": p.tier}
             for pid, p in PLANTERS.items()
         },
+        "beesmas_stations": {
+            sid: {
+                "id": s.id,
+                "name": s.name,
+                "cooldown_min": s.cooldown_min,
+                "min_bees": s.min_bees,
+                "node_id": s.node_id,
+                "reward_label": s.reward_label,
+                "host_npc": s.host_npc,
+            }
+            for sid, s in BEESMAS_STATIONS.items()
+        },
     }
 
 
@@ -183,6 +205,8 @@ async def control(req: ControlRequest) -> dict[str, Any]:
         orchestrator.emergency_stop()
     elif act == "trigger_night":
         orchestrator.trigger_night_test()
+    elif act == "trigger_blooms":
+        orchestrator.trigger_bloom_test()
     elif act == "step_once":
         orchestrator.step_once(dt=0.05)
     elif act == "reset_stats":
@@ -347,6 +371,8 @@ async def get_automation() -> dict[str, Any]:
         "quests": orchestrator.quests.export_state(profile.quest_config),
         "dispensers": orchestrator.dispensers.export_state(profile.dispenser_config),
         "vichop": orchestrator.vichop.export_status(profile.vichop_config),
+        "beesmas": orchestrator.beesmas.export_state(profile.beesmas_config, profile.bee_count),
+        "beesmas_config": profile.beesmas_config.model_dump(),
     }
 
 
@@ -403,6 +429,70 @@ async def toggle_automation(req: AutomationToggleRequest) -> dict[str, Any]:
         if req.action == "hop_server":
             srv = orchestrator.vichop.hop_server()
             orchestrator.session.log(f"Hopped to server {srv}", category="vichop", level="info")
+    elif req.section == "beesmas":
+        cfg = profile.beesmas_config
+        if req.enabled is not None and req.action != "toggle_station":
+            cfg.enabled = req.enabled
+        if req.menu_layout_mode is not None:
+            if req.menu_layout_mode not in ("auto", "grid_view", "classic_list"):
+                raise HTTPException(400, f"Invalid menu_layout_mode '{req.menu_layout_mode}'")
+            cfg.menu_layout_mode = req.menu_layout_mode  # type: ignore[assignment]
+        if req.pinned_quests_hud is not None:
+            cfg.pinned_quests_hud = req.pinned_quests_hud
+        if req.prioritize_blooms is not None:
+            cfg.prioritize_blooms = req.prioritize_blooms
+        if req.auto_bloom_shaker is not None:
+            cfg.auto_bloom_shaker = req.auto_bloom_shaker
+        if req.bloom_shaker_slot is not None:
+            cfg.bloom_shaker_slot = max(1, min(7, int(req.bloom_shaker_slot)))
+        if req.bee_bear_quests is not None:
+            cfg.bee_bear_quests = req.bee_bear_quests
+        if req.festive_gift_priority is not None:
+            cfg.festive_gift_priority = req.festive_gift_priority
+        if req.snowbear_assist is not None:
+            cfg.snowbear_assist = req.snowbear_assist
+        if req.auto_snowflake_buff is not None:
+            cfg.auto_snowflake_buff = req.auto_snowflake_buff
+
+        orchestrator.sim.beesmas_enabled = cfg.enabled
+
+        if req.action == "toggle_station":
+            if req.station_id and req.station_id in BEESMAS_STATIONS:
+                enabled_list = list(cfg.enabled_stations)
+                if req.enabled is not None:
+                    if req.enabled and req.station_id not in enabled_list:
+                        enabled_list.append(req.station_id)
+                    elif not req.enabled and req.station_id in enabled_list:
+                        enabled_list.remove(req.station_id)
+                elif req.station_id in enabled_list:
+                    enabled_list.remove(req.station_id)
+                else:
+                    enabled_list.append(req.station_id)
+                cfg.enabled_stations = enabled_list
+                state_lbl = "enabled" if req.station_id in enabled_list else "disabled"
+                orchestrator.session.log(
+                    f"Beesmas station '{BEESMAS_STATIONS[req.station_id].name}' {state_lbl}",
+                    category="beesmas",
+                )
+            else:
+                raise HTTPException(400, f"Unknown station_id '{req.station_id}'")
+        elif req.action == "claim_ready":
+            events = orchestrator.beesmas.claim_all_ready(cfg, profile.bee_count)
+            orchestrator.session.beesmas_claimed += len(events)
+            orchestrator.session.log(
+                f"Claimed {len(events)} ready Beesmas station(s)",
+                category="beesmas",
+                level="success",
+            )
+        elif req.action == "use_bloom_shaker":
+            res = orchestrator.beesmas.trigger_bloom_shaker(cfg)
+            orchestrator.sim.spawn_blooms(3)
+            events = [res]
+            orchestrator.session.log(
+                f"Used Bloom Shaker (slot {res['slot']}) — spawned 3 Blooms",
+                category="beesmas",
+                level="success",
+            )
     else:
         raise HTTPException(400, f"Unknown section '{req.section}'")
 
@@ -414,6 +504,8 @@ async def toggle_automation(req: AutomationToggleRequest) -> dict[str, Any]:
         "quests": orchestrator.quests.export_state(profile.quest_config),
         "dispensers": orchestrator.dispensers.export_state(profile.dispenser_config),
         "vichop": orchestrator.vichop.export_status(profile.vichop_config),
+        "beesmas": orchestrator.beesmas.export_state(profile.beesmas_config, profile.bee_count),
+        "beesmas_config": profile.beesmas_config.model_dump(),
     }
 
 

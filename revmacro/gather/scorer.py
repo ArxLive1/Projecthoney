@@ -41,6 +41,7 @@ def _metric_value(
     dist_from_sprinkler: float,
     nearby_tokens: int,
     token: TrackedToken | None,
+    beesmas_enabled: bool = True,
 ) -> float:
     if metric == "haste_stacks":
         return float(hud.haste_stacks)
@@ -66,6 +67,10 @@ def _metric_value(
         return float(len(mechanics.precise_targets))
     if metric == "active_marks":
         return float(len(mechanics.marks))
+    if metric == "active_blooms":
+        return float(len(mechanics.blooms))
+    if metric == "beesmas_active":
+        return 1.0 if beesmas_enabled else 0.0
     if metric == "is_night":
         return 1.0 if hud.is_night else 0.0
     if metric == "token_ttl_sec":
@@ -82,11 +87,24 @@ def _conditions_match(
     dist_from_sprinkler: float,
     nearby_tokens: int,
     token: TrackedToken | None = None,
+    beesmas_enabled: bool = True,
 ) -> bool:
     if not rule.enabled:
         return False
     return all(
-        _compare(_metric_value(c.metric, hud, mechanics, dist_from_sprinkler, nearby_tokens, token), c.op, c.value)
+        _compare(
+            _metric_value(
+                c.metric,
+                hud,
+                mechanics,
+                dist_from_sprinkler,
+                nearby_tokens,
+                token,
+                beesmas_enabled=beesmas_enabled,
+            ),
+            c.op,
+            c.value,
+        )
         for c in rule.conditions
     )
 
@@ -173,9 +191,10 @@ class AIGatherScorer:
                 )
 
         # 2. Check return-to-sprinkler tether rules (unless active Precise/Star overrides)
+        beesmas_enabled = bool(profile.beesmas_config.enabled)
         for rule in profile.rules:
             if rule.effect_type == "trigger_return" and _conditions_match(
-                rule, hud, mechanics, dist_from_sprinkler, len(non_hazards)
+                rule, hud, mechanics, dist_from_sprinkler, len(non_hazards), beesmas_enabled=beesmas_enabled
             ):
                 if not (mechanics.precise_targets and profile.hive_color == "red"):
                     return GatherDecision(
@@ -248,6 +267,15 @@ class AIGatherScorer:
                 if tok.token_class in ("flame_fuel", "scorch_flame_ring", "red_boost", "inferno"):
                     mech_bonus += 26.0
 
+            # Beesmas 2026 mechanic bonuses
+            if beesmas_enabled:
+                if profile.beesmas_config.prioritize_blooms and tok.token_class in ("bloom", "bloom_petal", "shooting_star"):
+                    mech_bonus += 34.0
+                    if tok.token_class == "shooting_star":
+                        mech_bonus += 16.0
+                if profile.beesmas_config.festive_gift_priority and tok.token_class in ("festive_gift", "gingerbread_bear"):
+                    mech_bonus += 38.0
+
             # Evaluate conditional rules
             rule_mult = 1.0
             rule_add = 0.0
@@ -258,7 +286,7 @@ class AIGatherScorer:
                     continue
                 if rule.target_tokens and tok.token_class not in rule.target_tokens:
                     continue
-                if _conditions_match(rule, hud, mechanics, d_sprink, int(nearby_weighted), tok):
+                if _conditions_match(rule, hud, mechanics, d_sprink, int(nearby_weighted), tok, beesmas_enabled=beesmas_enabled):
                     applied.append(rule.name)
                     if rule.effect_type == "gate_exclude":
                         excluded = True

@@ -5,14 +5,14 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from revmacro.core.bss_data import DISPENSERS, FIELDS, QUEST_GIVERS
+from revmacro.core.bss_data import BEESMAS_STATIONS, DISPENSERS, FIELDS, QUEST_GIVERS
 
 
 @dataclass(frozen=True)
 class MapNode:
     id: str
     label: str
-    kind: str  # hive | field | cannon | portal | gate | dispenser | quest
+    kind: str  # hive | field | cannon | portal | gate | dispenser | quest | beesmas
     x: float
     z: float
     min_bees: int = 0
@@ -69,10 +69,26 @@ def build_bss_graph() -> tuple[dict[str, MapNode], list[MapEdge]]:
         "black_bear": (-58, 56),
         "spirit_bear": (132, -96),
         "honey_bee": (48, 58),
+        "bee_bear": (-26, 72),
     }
     for qid, q in QUEST_GIVERS.items():
         qx, qz = quest_offsets.get(qid, (0, 40))
         nodes[q.node_id] = MapNode(q.node_id, q.name, "quest", qx, qz, 35 if qid == "spirit_bear" else 0, "#d8a862")
+
+    beesmas_offsets = {
+        "stockings": (54, 18),
+        "honey_wreath": (52, 54),
+        "feast": (-48, -88),
+        "gingerbread_house": (-52, 64),
+        "snow_machine": (72, -32),
+        "candles": (-114, -44),
+        "samovar": (-72, 16),
+        "lid_art": (28, -146),
+        "gummy_beacon": (8, -44),
+    }
+    for sid, s in BEESMAS_STATIONS.items():
+        bx, bz = beesmas_offsets.get(sid, (0, 64))
+        nodes[s.node_id] = MapNode(s.node_id, s.name, "beesmas", bx, bz, s.min_bees, "#52d1a0")
 
     edges: list[MapEdge] = []
 
@@ -165,5 +181,27 @@ def build_bss_graph() -> tuple[dict[str, MapNode], list[MapEdge]]:
     add_uni("Field:Mountain Top", "Field:Pineapple", 3.8, "jump_ledge", 25, "Glide SE off Mountain Top → Pineapple")
     add_uni("Field:Pine Tree", "Field:Strawberry", 2.9, "jump_ledge", 15, "Drop south from Pine ledge → Strawberry")
     add_uni("Field:Rose", "Field:Strawberry", 3.2, "jump_ledge", 15, "Drop south past Red HQ → Strawberry")
+
+    # Beesmas 2026 stations & Bee Bear quest giver
+    add_bi("Hive", "Quest:BeeBear", 2.1)
+    add_bi("Quest:BeeBear", "Field:Sunflower", 2.8)
+    add_bi("Beesmas:Stockings", "Field:Clover", 1.5)
+    add_bi("Beesmas:Stockings", "Quest:Brown", 1.1)
+    add_bi("Beesmas:HoneyWreath", "Quest:Honey", 1.0)
+    add_bi("Beesmas:HoneyWreath", "Hive", 2.8)
+    add_bi("Beesmas:Feast", "Quest:Polar", 1.1, min_bees=15)
+    add_bi("Beesmas:Feast", "Field:Pumpkin", 1.8, min_bees=15)
+    add_bi("Beesmas:GingerbreadHouse", "Hive", 2.5)
+    add_bi("Beesmas:GingerbreadHouse", "Field:Sunflower", 2.4)
+    add_bi("Beesmas:SnowMachine", "Quest:Bucko", 1.2, min_bees=5)
+    add_bi("Beesmas:SnowMachine", "Cannon:Blue", 1.8, min_bees=5)
+    add_bi("Beesmas:HoneydayCandles", "Quest:Riley", 1.2, min_bees=5)
+    add_bi("Beesmas:HoneydayCandles", "Field:Strawberry", 1.7, min_bees=5)
+    add_bi("Beesmas:Samovar", "Field:Sunflower", 2.1, min_bees=10)
+    add_bi("Beesmas:Samovar", "Field:Strawberry", 2.6, min_bees=10)
+    add_bi("Beesmas:LidArt", "Field:Mountain Top", 1.6, min_bees=25)
+    add_bi("Beesmas:LidArt", "Portal:MountainTop", 1.4, min_bees=25)
+    add_bi("Beesmas:GummyBeacon", "Field:Spider", 2.4, min_bees=20)
+    add_bi("Beesmas:GummyBeacon", "Cannon:Blue", 2.5, min_bees=20)
 
     return nodes, edges

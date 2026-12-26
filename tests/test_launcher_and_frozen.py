@@ -1,4 +1,4 @@
-"""Tests for v0.2.0 CLI self-test, port fallback, frozen profile paths, and secrets."""
+"""Tests for v0.3.0 CLI self-test, port fallback, frozen profile paths, and secrets."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def test_cli_self_test_json() -> None:
     assert proc.returncode == 0, f"stderr={proc.stderr!r}\nstdout={proc.stdout!r}"
     payload = json.loads(proc.stdout.strip())
     assert payload["status"] == "ok"
-    assert payload["version"] == "0.2.0"
+    assert payload["version"] == "0.3.0"
     assert payload["credits"] == "ARX"
 
 

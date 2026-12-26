@@ -8,6 +8,7 @@ from pathlib import Path
 
 from revmacro.core.bss_data import TOKENS
 from revmacro.core.models import (
+    BeesmasConfig,
     CurvePoint,
     CurveSpec,
     DispenserConfig,
@@ -57,6 +58,12 @@ def build_blue_pine_meta() -> HiveProfile:
         "white_boost": 48.0,
         "treat": 12.0,
         "royal_jelly": 25.0,
+        "bloom": 106.0,
+        "bloom_petal": 116.0,
+        "shooting_star": 134.0,
+        "festive_gift": 118.0,
+        "gingerbread_bear": 144.0,
+        "snowflake_token": 78.0,
     })
     return HiveProfile(
         id="blue_pine_meta",
@@ -150,6 +157,7 @@ def build_blue_pine_meta() -> HiveProfile:
         quest_config=QuestConfig(enabled=True, enabled_givers=["bucko_bee", "polar_bear"], enable_bug_runs=False),
         dispenser_config=DispenserConfig(enabled=True, enabled_dispensers=["wealth_clock", "blueberry", "glue", "coconut", "mondo_chick"]),
         vichop_config=VicHopConfig(enabled=True, mode="night_interrupt"),
+        beesmas_config=BeesmasConfig(),
         updated_at=time.time(),
     )
 
@@ -178,6 +186,12 @@ def build_red_scorch_precise() -> HiveProfile:
         "inflate_balloons": 20.0,
         "summon_frog": 18.0,
         "treat": 10.0,
+        "bloom": 108.0,
+        "bloom_petal": 118.0,
+        "shooting_star": 136.0,
+        "festive_gift": 116.0,
+        "gingerbread_bear": 142.0,
+        "snowflake_token": 74.0,
     })
     return HiveProfile(
         id="red_scorch_precise",
@@ -270,6 +284,7 @@ def build_red_scorch_precise() -> HiveProfile:
         quest_config=QuestConfig(enabled=True, enabled_givers=["riley_bee", "polar_bear"], enable_bug_runs=False),
         dispenser_config=DispenserConfig(enabled=True, enabled_dispensers=["wealth_clock", "strawberry", "glue", "coconut", "ant_pass", "mondo_chick"]),
         vichop_config=VicHopConfig(enabled=True, mode="night_interrupt"),
+        beesmas_config=BeesmasConfig(),
         updated_at=time.time(),
     )
 
@@ -296,6 +311,12 @@ def build_white_gummy_vector() -> HiveProfile:
         "blue_boost": 24.0,
         "red_boost": 24.0,
         "inflate_balloons": 24.0,
+        "bloom": 108.0,
+        "bloom_petal": 120.0,
+        "shooting_star": 138.0,
+        "festive_gift": 118.0,
+        "gingerbread_bear": 144.0,
+        "snowflake_token": 76.0,
     })
     return HiveProfile(
         id="white_gummy_vector",
@@ -387,6 +408,7 @@ def build_white_gummy_vector() -> HiveProfile:
         quest_config=QuestConfig(enabled=True, enabled_givers=["spirit_bear", "polar_bear"], enable_bug_runs=False),
         dispenser_config=DispenserConfig(enabled=True, enabled_dispensers=["wealth_clock", "glue", "coconut", "royal_jelly", "mondo_chick"]),
         vichop_config=VicHopConfig(enabled=True, mode="night_interrupt"),
+        beesmas_config=BeesmasConfig(),
         updated_at=time.time(),
     )
 
@@ -412,6 +434,12 @@ def build_mixed_progression() -> HiveProfile:
         "royal_jelly": 60.0,
         "treat": 36.0,
         "stinger": 135.0,
+        "bloom": 104.0,
+        "bloom_petal": 114.0,
+        "shooting_star": 132.0,
+        "festive_gift": 116.0,
+        "gingerbread_bear": 140.0,
+        "snowflake_token": 84.0,
     })
     return HiveProfile(
         id="mixed_progression",
@@ -494,6 +522,7 @@ def build_mixed_progression() -> HiveProfile:
         quest_config=QuestConfig(enabled=True, enabled_givers=["polar_bear", "bucko_bee", "riley_bee", "black_bear", "brown_bear"], enable_bug_runs=True),
         dispenser_config=DispenserConfig(enabled=True, enabled_dispensers=["wealth_clock", "blueberry", "strawberry", "treat", "glue", "royal_jelly", "coconut", "mondo_chick"]),
         vichop_config=VicHopConfig(enabled=True, mode="night_interrupt"),
+        beesmas_config=BeesmasConfig(),
         updated_at=time.time(),
     )
 
