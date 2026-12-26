@@ -178,7 +178,7 @@ open-revolution-macro/
 ## Security & Privacy (Safe to Share)
 
 - **100% Local AI**: Vision, utility-curve scoring, patterns, and pathfinding require **no paid cloud API keys**, no billing accounts, and no Roblox cookies.
-- **Automatic Secret Isolation**: Optional Discord webhook URLs are stripped from `profiles/*.json` and stored only in git-ignored `.revmacro_secrets.json` (`0600` permissions) or `.env` (see [SECURITY.md](SECURITY.md) and [.env.example](.env.example)).
+- **Automatic Secret Isolation**: Optional personal API keys (`REVMACRO_API_KEY`) and Discord webhook URLs (`REVMACRO_DISCORD_WEBHOOK_URL`) live only in your local git-ignored `.env` (`0600` permissions) or `.revmacro_secrets.json` — webhooks are stripped from `profiles/*.json` and `.gitignore` blocks `.env`, `.env.*`, and `*.env` (see [SECURITY.md](SECURITY.md) and [.env.example](.env.example)).
 - **Automated Leak Scan**: Run `pytest tests/test_security.py -v` anytime before pushing changes.
 
 ---

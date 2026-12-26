@@ -12,9 +12,10 @@ Open Revolution Macro is designed so you can safely share your code and hive pro
 ## Automatic Secret Isolation
 
 - Optional Discord webhook URLs are **automatically stripped** from git-tracked `profiles/*.json` files and exported profile JSON whenever you save a profile (`ProfileStore.save`).
-- Secrets entered in the Studio UI are masked (`type="password"`), cleared after submission, and stored solely in `.revmacro_secrets.json` (git-ignored, `0600` owner-only file permissions) or read from environment variables (`REVMACRO_DISCORD_WEBHOOK_URL`).
-- `.gitignore` strictly blocks `.env`, `.env.*` (except `.env.example`), `.revmacro_secrets.json`, private keys (`*.pem`, `*.key`, `*.p12`, `*.pfx`), and files matching `*secret*`, `*apikey*`, or `*credentials*`.
-- Helper utilities in `revmacro/core/security.py` provide `redact_secrets()` and `scan_directory_for_secrets()`.
+- Optional personal API keys (`REVMACRO_API_KEY`) and webhook URLs (`REVMACRO_DISCORD_WEBHOOK_URL`) are loaded automatically from a local git-ignored `.env` file (`0600` owner-only permissions) or environment variables — and can also be saved directly to `.env` via the masked **Local `.env` API Key Vault** in the Studio UI (**Telemetry, Logs & Profiles** tab).
+- Secrets entered in the Studio UI are masked (`type="password"`), cleared immediately after submission, and never echoed back by `/api/status` or `/api/secrets/apikey`.
+- `.gitignore` strictly blocks `.env`, `.env.*`, and `*.env` (except `.env.example`), `.revmacro_secrets.json`, private keys (`*.pem`, `*.key`, `*.p12`, `*.pfx`), and files matching `*secret*`, `*apikey*`, or `*credentials*`.
+- Helper utilities in `revmacro/core/security.py` provide `parse_dotenv()`, `write_dotenv_var()`, `redact_secrets()`, and `scan_directory_for_secrets()`.
 
 ## Automated Pre-Push Audit
 

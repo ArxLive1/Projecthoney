@@ -1349,6 +1349,14 @@ function renderBeesmas() {
 // ---------------------------------------------------------------------------
 // Tab 6: Honey Chart, Webhook Preview, Logs
 // ---------------------------------------------------------------------------
+function updateApiKeyStatusNote(configured) {
+  const note = $('apikey-privacy-note');
+  if (!note) return;
+  note.textContent = configured
+    ? 'API key saved securely in local git-ignored .env (0600, •••••••• hidden).'
+    : 'No API key stored in local .env (macro runs 100% offline without cloud keys).';
+}
+
 function setupTelemetryControls() {
   $('log-filter').addEventListener('input', () => {
     if (state.snapshot) renderLogs(state.snapshot.recent_logs || []);
@@ -1364,10 +1372,43 @@ function setupTelemetryControls() {
       input.value = '';
     }
     if (res.webhook_configured) {
-      $('webhook-privacy-note').textContent = 'Webhook saved securely in local .revmacro_secrets.json (•••••••• hidden).';
+      $('webhook-privacy-note').textContent = 'Webhook saved securely in local .revmacro_secrets.json or .env (•••••••• hidden).';
     }
     $('webhook-preview').textContent = JSON.stringify(res, null, 2);
   });
+
+  const apiKeyForm = $('apikey-form');
+  if (apiKeyForm) {
+    apiKeyForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const input = $('apikey-input');
+      const saveBtn = $('btn-save-apikey');
+      const entered = input.value.trim();
+      if (!entered) {
+        input.focus();
+        return;
+      }
+      saveBtn.disabled = true;
+      try {
+        const res = await api('/api/secrets/apikey', {
+          method: 'POST',
+          body: JSON.stringify({ api_key: entered }),
+        });
+        input.value = '';
+        updateApiKeyStatusNote(Boolean(res.api_key_configured));
+      } finally {
+        saveBtn.disabled = false;
+      }
+    });
+    $('btn-clear-apikey')?.addEventListener('click', async () => {
+      const res = await api('/api/secrets/apikey', {
+        method: 'POST',
+        body: JSON.stringify({ api_key: '' }),
+      });
+      $('apikey-input').value = '';
+      updateApiKeyStatusNote(Boolean(res.api_key_configured));
+    });
+  }
 }
 
 function drawHoneyChart() {
@@ -1437,6 +1478,11 @@ async function init() {
   await loadPatterns();
   await loadMap();
   await loadAutomation();
+  const statusInfo = await api('/api/status');
+  updateApiKeyStatusNote(Boolean(statusInfo.api_key_configured));
+  if (statusInfo.webhook_configured && $('webhook-privacy-note')) {
+    $('webhook-privacy-note').textContent = 'Webhook configured securely in local .revmacro_secrets.json or .env (•••••••• hidden).';
+  }
   const initSnap = await api('/api/control', { method: 'POST', body: JSON.stringify({ action: 'step_once' }) });
   applySnapshot(initSnap);
   connectWebSocket();

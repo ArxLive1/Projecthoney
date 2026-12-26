@@ -270,8 +270,8 @@ Check these in order:
 - Switch to the standalone **`OpenRevolutionMacro.exe`**, which bundles Python 3.12 directly and does not need to download anything on launch.
 - Or install Python 3.11+ manually from [python.org/downloads](https://www.python.org/downloads/) with **"Add python.exe to PATH"** checked, then double-click `Run-OpenRevolution.bat`.
 
-### Is it safe to share my profiles or screenshots?
-- Yes — Discord webhook URLs are automatically stripped from exported/saved `profiles/*.json` files and isolated in `.revmacro_secrets.json` (see [SECURITY.md](SECURITY.md)). Never share `.revmacro_secrets.json` or `.env`.
+### Is it safe to share my profiles or store a personal API key locally?
+- Yes — personal API keys (`REVMACRO_API_KEY`) can be stored in a local `.env` file (`0600` permissions, strictly hidden by `.gitignore` across `.env`, `.env.*`, and `*.env`) or saved via the **Local `.env` API Key Vault** in the Studio UI (**Telemetry, Logs & Profiles** tab). Discord webhook URLs are automatically stripped from exported/saved `profiles/*.json` files and isolated locally (see [SECURITY.md](SECURITY.md)). Never share `.env` or `.revmacro_secrets.json`.
 
 ---
 

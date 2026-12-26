@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 from revmacro.core.models import HiveProfile
-from revmacro.core.security import LocalSecretVault
+from revmacro.core.security import LocalSecretVault, _default_production_dotenv_paths
 from revmacro.gather.presets import default_profiles, ensure_default_profile_files
 
 
@@ -44,10 +44,15 @@ class ProfileStore:
     """Manages HiveProfile JSON files on disk with live hot-reload support."""
 
     def __init__(self, profiles_dir: Path | None = None, vault_path: Path | None = None) -> None:
+        is_default = profiles_dir is None and vault_path is None
         self.profiles_dir = Path(profiles_dir) if profiles_dir is not None else resolve_default_profiles_dir()
-        self.vault = LocalSecretVault(
-            vault_path=vault_path or (self.profiles_dir.parent / ".revmacro_secrets.json")
+        resolved_vault = Path(vault_path) if vault_path is not None else (self.profiles_dir.parent / ".revmacro_secrets.json")
+        dotenv_paths = (
+            _default_production_dotenv_paths(resolved_vault.parent)
+            if is_default
+            else (resolved_vault.parent / ".env",)
         )
+        self.vault = LocalSecretVault(vault_path=resolved_vault, dotenv_paths=dotenv_paths)
         self._lock = threading.RLock()
         self._profiles: dict[str, HiveProfile] = {}
         self.active_profile_id: str = "blue_pine_meta"

@@ -17,6 +17,7 @@ from pydantic import BaseModel
 from revmacro.core.bss_data import BEESMAS_STATIONS, FIELDS, PLANTERS, TOKENS
 from revmacro.core.models import HiveProfile, TelemetrySnapshot
 from revmacro.core.orchestrator import MacroOrchestrator
+from revmacro.core.security import mask_secret
 from revmacro.core.webhooks import build_discord_embed, send_discord_webhook
 from revmacro.gather.benchmark import run_benchmark
 from revmacro.patterns.engine import preview_pattern_path, validate_safe_pattern_script
@@ -96,6 +97,10 @@ class AutomationToggleRequest(BaseModel):
 
 class WebhookTestRequest(BaseModel):
     webhook_url: str = ""
+
+
+class ApiKeySaveRequest(BaseModel):
+    api_key: str = ""
 
 
 @asynccontextmanager
@@ -186,6 +191,7 @@ async def get_status() -> dict[str, Any]:
         "vision_backend": snap.vision_backend,
         "onnx_models_loaded": snap.onnx_models_loaded,
         "webhook_configured": orchestrator.store.vault.has_webhook(),
+        "api_key_configured": orchestrator.store.vault.has_api_key(),
         "session_kpis": snap.session_kpis,
     }
 
@@ -521,6 +527,19 @@ async def test_webhook(req: WebhookTestRequest) -> dict[str, Any]:
     result = await send_discord_webhook(url, embed)
     result["webhook_configured"] = orchestrator.store.vault.has_webhook()
     return result
+
+
+@app.post("/api/secrets/apikey")
+async def save_api_key(req: ApiKeySaveRequest) -> dict[str, Any]:
+    orchestrator.store.vault.set_api_key(req.api_key)
+    configured = orchestrator.store.vault.has_api_key()
+    return {
+        "credits": "ARX",
+        "saved": True,
+        "api_key_configured": configured,
+        "masked": mask_secret(orchestrator.store.vault.get_api_key()),
+        "storage": ".env (git-ignored, 0600)",
+    }
 
 
 @app.websocket("/ws/telemetry")

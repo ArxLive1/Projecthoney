@@ -523,6 +523,20 @@
           </div>
         </div>
         <div class="surface">
+          <form id="apikey-form" action="/api/secrets/apikey" method="POST" aria-labelledby="apikey-heading">
+            <div class="card-head">
+              <h2 id="apikey-heading">Local <code>.env</code> API Key Vault</h2>
+              <div class="topbar-controls">
+                <button type="submit" class="btn btn-primary" id="btn-save-apikey">Save to .env</button>
+                <button type="button" class="btn" id="btn-clear-apikey">Clear</button>
+              </div>
+            </div>
+            <label for="apikey-input" class="block-label">Optional Personal API Key (<code>REVMACRO_API_KEY</code>)</label>
+            <input type="password" id="apikey-input" name="api_key" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" aria-describedby="apikey-privacy-note" placeholder="Saved only to local git-ignored .env (0600) — never committed">
+            <p class="helper-text" id="apikey-privacy-note" role="status">No API key stored in local <code>.env</code> (macro runs 100% offline without cloud keys).</p>
+          </form>
+        </div>
+        <div class="surface">
           <div class="card-head">
             <h2>Structured Event Log</h2>
             <input type="search" id="log-filter" placeholder="Filter logs…" aria-label="Filter event logs">
