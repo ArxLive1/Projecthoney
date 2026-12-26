@@ -47,13 +47,13 @@ OPTIONAL_COLLECT_SUBMODULES = (
 def _target_name_and_filename() -> tuple[str, str]:
     """Return (PyInstaller --name stem, expected output filename in dist/)."""
     if sys.platform == "win32":
-        return "OpenRevolutionMacro", "OpenRevolutionMacro.exe"
+        return "Projecthoney", "Projecthoney.exe"
     if sys.platform == "darwin":
         arch = "arm64" if platform.machine().lower() in ("arm64", "aarch64") else "amd64"
-        name = f"OpenRevolutionMacro-macos-{arch}"
+        name = f"Projecthoney-macos-{arch}"
         return name, name
-    # Keep dist/OpenRevolutionMacro-linux-amd64 reserved for the Go launcher test.
-    name = "OpenRevolutionMacro-Standalone-linux-amd64"
+    # Keep dist/Projecthoney-linux-amd64 reserved for the Go launcher test.
+    name = "Projecthoney-Standalone-linux-amd64"
     return name, name
 
 

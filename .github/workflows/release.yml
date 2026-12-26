@@ -17,10 +17,10 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            asset: OpenRevolutionMacro.exe
+            asset: Projecthoney.exe
             extras: "mss pynput pyinstaller"
           - os: ubuntu-latest
-            asset: OpenRevolutionMacro-Standalone-linux-amd64
+            asset: Projecthoney-Standalone-linux-amd64
             extras: "mss pyinstaller"
     steps:
       - name: Checkout repository
@@ -69,7 +69,7 @@ jobs:
           $selfTestText = ($selfTestRaw -join "`n").Trim()
           Write-Host "self-test output: $selfTestText"
           $parsed = $selfTestText | ConvertFrom-Json
-          if ($parsed.status -ne "ok" -or $parsed.credits -ne "ARX") {
+          if ($parsed.status -ne "ok" -or $parsed.credits -ne "ARX" -or $parsed.app -ne "Projecthoney") {
             throw "Unexpected --self-test JSON: $selfTestText"
           }
 
@@ -79,9 +79,9 @@ jobs:
             $deadline = (Get-Date).AddSeconds(30)
             while ((Get-Date) -lt $deadline) {
               if ($proc.HasExited) {
-                $logPath = Join-Path $env:LOCALAPPDATA "OpenRevolutionMacro\userdata\launch.log"
+                $logPath = Join-Path $env:LOCALAPPDATA "Projecthoney\userdata\launch.log"
                 if (Test-Path $logPath) { Write-Host "--- launch.log ---"; Get-Content $logPath }
-                throw "OpenRevolutionMacro.exe exited prematurely with code $($proc.ExitCode)"
+                throw "Projecthoney.exe exited prematurely with code $($proc.ExitCode)"
               }
               try {
                 $resp = Invoke-RestMethod -Uri "http://127.0.0.1:8765/api/status" -TimeoutSec 2
@@ -95,7 +95,7 @@ jobs:
               }
             }
             if (-not $ready) {
-              $logPath = Join-Path $env:LOCALAPPDATA "OpenRevolutionMacro\userdata\launch.log"
+              $logPath = Join-Path $env:LOCALAPPDATA "Projecthoney\userdata\launch.log"
               if (Test-Path $logPath) { Write-Host "--- launch.log ---"; Get-Content $logPath }
               throw "Timed out waiting for http://127.0.0.1:8765/api/status"
             }
@@ -134,15 +134,15 @@ jobs:
       - name: Security scan & cross-compile Go WebInstaller launchers
         run: |
           python scripts/build_executables.py
-          ./dist/OpenRevolutionMacro-linux-amd64 --self-test
+          ./dist/Projecthoney-linux-amd64 --self-test
 
       - name: Upload WebInstaller artifacts
         uses: actions/upload-artifact@v4
         with:
           name: webinstaller-binaries
           path: |
-            dist/OpenRevolutionMacro-WebInstaller*
-            dist/OpenRevolutionMacro-linux-amd64
+            dist/Projecthoney-WebInstaller*
+            dist/Projecthoney-linux-amd64
           if-no-files-found: error
 
   release:
@@ -176,31 +176,28 @@ jobs:
         shell: bash
         run: |
           cat <<'EOF' > release_notes.md
-          100% open-source, external Bee Swarm Simulator macro & live Pattern/Script Executor (**zero client/DLL injection, zero paid cloud API keys**).
+          100% open-source, external AI Bee Swarm Simulator macro & live Pattern/Script Executor (**zero client/DLL injection, zero paid cloud API keys**).
 
           **Credits: ARX**
 
-          ### What's New in v0.3.0 — Beesmas 2026 & Blooms Support
-          - **Grid View Menu Compatibility:** `auto` / `grid_view` / `classic_list` layout support for the updated Grid View Quest/Badge/Inventory UI.
-          - **Pinned Quests HUD Guard:** Center-band bag bar sampling prevents left/right pinned quest panels from corrupting bag fill readings.
-          - **Field Blooms & Auto-Bloom Shaker:** Live Bloom / Bloom Petal / Shooting Star detection, priority scoring, Bloom Petal buffs, and automated Bloom Shaker cooldown management (hotbar slot `1–7`, 3m CD).
-          - **9 Beesmas Holiday Machines:** Automated cooldown tracking & no-reset A\* routing for Stockings, Honey Wreath, Beesmas Feast, Gingerbread House, Snow Machine, Honeyday Candles, Samovar, Onett's Lid Art, and Gummy Beacon.
-          - **Bee Bear Quests & Festive Priority:** Dedicated Bee Bear quest tracking, Festive Gift & Gingerbread Bear priority, Snowbear Assist toggle, and Auto-Snowflake Buff toggle in the new **Beesmas & Blooms** Studio tab.
+          ### What's New in Projecthoney v0.4.0
+          - **Official Rebrand to Projecthoney:** Standalone executables (`Projecthoney.exe`), Studio UI, launchers, and local `0600` `.env` secret vault (`PROJECTHONEY_API_KEY` with backward-compatible `REVMACRO_API_KEY` fallback).
+          - **Beesmas 2026 & Blooms Support:** Grid View menu compatibility (`auto` / `grid_view` / `classic_list`), Pinned Quests HUD guard, Field Blooms & Auto-Bloom Shaker (3m CD), 9 automated Beesmas Holiday Machines, and Bee Bear festive quests.
 
           ### Quick Start (Windows — Zero Python Required!)
-          1. Download **`OpenRevolutionMacro.exe`** below.
-          2. Double-click **`OpenRevolutionMacro.exe`** (if Windows SmartScreen appears for unsigned open-source builds, click **More info → Run anyway**).
+          1. Download **`Projecthoney.exe`** below.
+          2. Double-click **`Projecthoney.exe`** (if Windows SmartScreen appears for unsigned open-source builds, click **More info → Run anyway**).
           3. Your browser opens automatically to the Studio UI (`http://127.0.0.1:8765`, or the next free port if busy). Keep the console window open while running.
           4. Use global safety hotkeys **`F1`** (Start / Pause) and **`F3`** (Emergency Stop).
 
           ### All Downloads
-          - **`OpenRevolutionMacro.exe`** — Windows x64 standalone bundle (Python 3.12 + AI vision + Studio UI + `mss`/`pynput` built in)
-          - **`OpenRevolutionMacro-Standalone-linux-amd64`** — Linux x64 standalone binary
-          - **`OpenRevolutionMacro-macos-arm64`** — macOS Apple Silicon standalone binary *(built and attached asynchronously after the main release so macOS queues never delay Windows/Linux downloads)*
-          - **`OpenRevolutionMacro-WebInstaller.exe`** / **`-macos-*`** / **`OpenRevolutionMacro-linux-amd64`** — Tiny Go WebInstaller launchers (auto-bootstrap standalone Python 3.12 via `uv`)
+          - **`Projecthoney.exe`** — Windows x64 standalone bundle (Python 3.12 + AI vision + Studio UI + `mss`/`pynput` built in)
+          - **`Projecthoney-Standalone-linux-amd64`** — Linux x64 standalone binary
+          - **`Projecthoney-macos-arm64`** — macOS Apple Silicon standalone binary *(built and attached asynchronously after the main release so macOS queues never delay Windows/Linux downloads)*
+          - **`Projecthoney-WebInstaller.exe`** / **`-macos-*`** / **`Projecthoney-linux-amd64`** — Tiny Go WebInstaller launchers (auto-bootstrap standalone Python 3.12 via `uv`)
           - **`SHA256SUMS.txt`** — SHA-256 checksums for every primary release binary (also verify with `--self-test`)
 
-          For complete Windows, macOS, Linux, Beesmas 2026 options, and in-game Roblox setup instructions, see [INSTALL.md](https://github.com/ArxLive1/open-revolution-macro/blob/main/INSTALL.md).
+          For complete Windows, macOS, Linux, Beesmas 2026 options, and in-game Roblox setup instructions, see [INSTALL.md](https://github.com/ArxLive1/Projecthoney/blob/main/INSTALL.md).
           EOF
 
       - name: Publish GitHub Release assets
@@ -213,12 +210,12 @@ jobs:
             gh release upload "$TAG" release_raw/* --repo "${GITHUB_REPOSITORY}" --clobber
             gh release edit "$TAG" \
               --repo "${GITHUB_REPOSITORY}" \
-              --title "Open Revolution Macro ${TAG} — Beesmas 2026 & Blooms Standalone Studio (by ARX)" \
+              --title "Projecthoney ${TAG} — Beesmas 2026 & Blooms Standalone Studio (by ARX)" \
               --notes-file release_notes.md
           else
             gh release create "$TAG" release_raw/* \
               --repo "${GITHUB_REPOSITORY}" \
-              --title "Open Revolution Macro ${TAG} — Beesmas 2026 & Blooms Standalone Studio (by ARX)" \
+              --title "Projecthoney ${TAG} — Beesmas 2026 & Blooms Standalone Studio (by ARX)" \
               --notes-file release_notes.md
           fi
 
@@ -252,9 +249,9 @@ jobs:
           CHECK_DIR="${RUNNER_TEMP}/launch-check"
           rm -rf "$CHECK_DIR"
           mkdir -p "$CHECK_DIR"
-          cp "dist/OpenRevolutionMacro-macos-arm64" "$CHECK_DIR/"
-          chmod +x "$CHECK_DIR/OpenRevolutionMacro-macos-arm64"
-          "$CHECK_DIR/OpenRevolutionMacro-macos-arm64" --self-test
+          cp "dist/Projecthoney-macos-arm64" "$CHECK_DIR/"
+          chmod +x "$CHECK_DIR/Projecthoney-macos-arm64"
+          "$CHECK_DIR/Projecthoney-macos-arm64" --self-test
 
       - name: Upload macOS binary to published release
         env:
@@ -262,4 +259,4 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
-          gh release upload "$TAG" dist/OpenRevolutionMacro-macos-arm64 --repo "${GITHUB_REPOSITORY}" --clobber
+          gh release upload "$TAG" dist/Projecthoney-macos-arm64 --repo "${GITHUB_REPOSITORY}" --clobber

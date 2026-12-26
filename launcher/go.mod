@@ -1,3 +1,3 @@
-module open-revolution-macro/launcher
+module projecthoney/launcher
 
 go 1.22

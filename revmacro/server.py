@@ -1,4 +1,4 @@
-"""FastAPI REST + WebSocket Studio server for Open Revolution Macro."""
+"""FastAPI REST + WebSocket Studio server for Projecthoney."""
 
 from __future__ import annotations
 
@@ -112,7 +112,7 @@ async def lifespan(_app: FastAPI):
         await orchestrator.stop_background_loop()
 
 
-app = FastAPI(title="Open Revolution Macro Studio — by ARX", version="0.3.0", lifespan=lifespan)
+app = FastAPI(title="Projecthoney Studio — by ARX", version="0.4.0", lifespan=lifespan)
 
 if WEB_DIR.is_dir():
     app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")

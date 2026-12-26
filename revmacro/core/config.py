@@ -19,17 +19,20 @@ def default_user_data_dir() -> Path:
     if sys.platform == "win32":
         local_app_data = os.environ.get("LOCALAPPDATA", "").strip()
         base = Path(local_app_data) if local_app_data else (Path.home() / "AppData" / "Local")
-        return base / "OpenRevolutionMacro" / "userdata"
+        return base / "Projecthoney" / "userdata"
     if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "OpenRevolutionMacro" / "userdata"
+        return Path.home() / "Library" / "Application Support" / "Projecthoney" / "userdata"
     xdg_data_home = os.environ.get("XDG_DATA_HOME", "").strip()
     base = Path(xdg_data_home) if xdg_data_home else (Path.home() / ".local" / "share")
-    return base / "open-revolution-macro" / "userdata"
+    return base / "projecthoney" / "userdata"
 
 
 def resolve_default_profiles_dir() -> Path:
     """Resolve default profiles directory (env override > frozen userdata > repo profiles/)."""
-    env_profiles = os.environ.get("REVMACRO_PROFILES_DIR", "").strip()
+    env_profiles = (
+        os.environ.get("PROJECTHONEY_PROFILES_DIR", "").strip()
+        or os.environ.get("REVMACRO_PROFILES_DIR", "").strip()
+    )
     if env_profiles:
         return Path(env_profiles)
     if getattr(sys, "frozen", False):
@@ -46,7 +49,11 @@ class ProfileStore:
     def __init__(self, profiles_dir: Path | None = None, vault_path: Path | None = None) -> None:
         is_default = profiles_dir is None and vault_path is None
         self.profiles_dir = Path(profiles_dir) if profiles_dir is not None else resolve_default_profiles_dir()
-        resolved_vault = Path(vault_path) if vault_path is not None else (self.profiles_dir.parent / ".revmacro_secrets.json")
+        resolved_vault = (
+            Path(vault_path)
+            if vault_path is not None
+            else (self.profiles_dir.parent / ".projecthoney_secrets.json")
+        )
         dotenv_paths = (
             _default_production_dotenv_paths(resolved_vault.parent)
             if is_default

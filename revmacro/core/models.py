@@ -1,4 +1,4 @@
-"""Strongly typed Pydantic v2 schemas for Open Revolution Macro."""
+"""Strongly typed Pydantic v2 schemas for Projecthoney."""
 
 from __future__ import annotations
 

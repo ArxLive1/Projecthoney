@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 echo "============================================================"
-echo "  Open Revolution Macro v0.3.0 (Credits: ARX)"
+echo "  Projecthoney v0.4.0 (Credits: ARX)"
 echo "  100% Local External Automation — No Injection"
 echo "============================================================"
 

@@ -3,9 +3,9 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "open-revolution-macro"
-version = "0.3.0"
-description = "Open-source, customizable AI Bee Swarm Simulator macro by ARX — hybrid vision, hive-specialized utility curves, haste-compensated patterns, no-reset A* pathfinding, Smart Planters+, AI Vic Hop, and live Studio UI."
+name = "projecthoney"
+version = "0.4.0"
+description = "Projecthoney — Open-source, customizable AI Bee Swarm Simulator macro by ARX with hybrid vision, hive-specialized utility curves, haste-compensated patterns, no-reset A* pathfinding, Smart Planters+, Beesmas 2026 automation, AI Vic Hop, and live Studio UI."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
@@ -36,6 +36,7 @@ build = [
 ]
 
 [project.scripts]
+projecthoney = "revmacro.cli:main"
 revmacro = "revmacro.cli:main"
 
 [tool.hatch.build.targets.wheel]

@@ -1,4 +1,4 @@
-"""Tests for v0.3.0 CLI self-test, port fallback, frozen profile paths, and secrets."""
+"""Tests for Projecthoney v0.4.0 CLI self-test, port fallback, frozen profile paths, and secrets."""
 
 from __future__ import annotations
 
@@ -35,7 +35,8 @@ def test_cli_self_test_json() -> None:
     assert proc.returncode == 0, f"stderr={proc.stderr!r}\nstdout={proc.stdout!r}"
     payload = json.loads(proc.stdout.strip())
     assert payload["status"] == "ok"
-    assert payload["version"] == "0.3.0"
+    assert payload["app"] == "Projecthoney"
+    assert payload["version"] == "0.4.0"
     assert payload["credits"] == "ARX"
 
 
@@ -67,6 +68,7 @@ def test_frozen_profile_store_uses_writable_user_data_dir(
 
     fake_userdata = tmp_path / "userdata"
     monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.delenv("PROJECTHONEY_PROFILES_DIR", raising=False)
     monkeypatch.delenv("REVMACRO_PROFILES_DIR", raising=False)
     monkeypatch.setattr(config_mod, "default_user_data_dir", lambda: fake_userdata)
 

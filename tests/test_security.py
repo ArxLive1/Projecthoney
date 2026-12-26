@@ -99,14 +99,19 @@ def test_dotenv_api_key_vault_and_masked_endpoint(tmp_path: Path, monkeypatch):
     import revmacro.server as srv
     from revmacro.core.security import LocalSecretVault, parse_dotenv
 
-    monkeypatch.delenv("REVMACRO_API_KEY", raising=False)
-    monkeypatch.delenv("REVMACRO_DISCORD_WEBHOOK_URL", raising=False)
+    for var in (
+        "PROJECTHONEY_API_KEY",
+        "REVMACRO_API_KEY",
+        "PROJECTHONEY_DISCORD_WEBHOOK_URL",
+        "REVMACRO_DISCORD_WEBHOOK_URL",
+    ):
+        monkeypatch.delenv(var, raising=False)
 
     dotenv_file = tmp_path / ".env"
-    vault_file = tmp_path / ".revmacro_secrets.json"
+    vault_file = tmp_path / ".projecthoney_secrets.json"
     fake_hook = "https://" + "discord.com" + "/api/webhooks/111/test_hook"
     dotenv_file.write_text(
-        f"# comment preserved\nexport REVMACRO_DISCORD_WEBHOOK_URL='{fake_hook}'\n",
+        f"# comment preserved\nexport PROJECTHONEY_DISCORD_WEBHOOK_URL='{fake_hook}'\n",
         encoding="utf-8",
     )
 
@@ -122,8 +127,8 @@ def test_dotenv_api_key_vault_and_masked_endpoint(tmp_path: Path, monkeypatch):
     assert vault.get_api_key() == sample_key
     # Existing .env entries and comments remain intact
     parsed = parse_dotenv(dotenv_file)
-    assert parsed["REVMACRO_API_KEY"] == sample_key
-    assert parsed["REVMACRO_DISCORD_WEBHOOK_URL"] == fake_hook
+    assert parsed["PROJECTHONEY_API_KEY"] == sample_key
+    assert parsed["PROJECTHONEY_DISCORD_WEBHOOK_URL"] == fake_hook
     assert "# comment preserved" in dotenv_file.read_text(encoding="utf-8")
 
     # Verify HTTP API saves and clears .env without ever echoing the raw key
@@ -151,5 +156,6 @@ def test_executable_payload_excludes_dotenv_and_secret_vault():
     import scripts.build_executables as be
 
     assert ".env" not in be.TOP_LEVEL_FILES
+    assert ".projecthoney_secrets.json" not in be.TOP_LEVEL_FILES
     assert ".revmacro_secrets.json" not in be.TOP_LEVEL_FILES
     assert ".env.example" in be.TOP_LEVEL_FILES

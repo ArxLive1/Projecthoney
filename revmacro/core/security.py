@@ -21,7 +21,7 @@ SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 DEFAULT_SKIP_DIRS = frozenset({".venv", ".git", "__pycache__", ".pytest_cache", "node_modules"})
-DEFAULT_SKIP_FILES = frozenset({".revmacro_secrets.json", ".env"})
+DEFAULT_SKIP_FILES = frozenset({".projecthoney_secrets.json", ".revmacro_secrets.json", ".env"})
 _ENV_KEY_RE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$")
 
 
@@ -102,7 +102,7 @@ def write_dotenv_var(dotenv_path: Path, key: str, value: str) -> Path:
 
     if not updated:
         if not out_lines:
-            out_lines.append("# Local git-ignored secrets for Open Revolution Macro (0600 owner-only)")
+            out_lines.append("# Local git-ignored secrets for Projecthoney (0600 owner-only)")
         out_lines.append(new_entry)
 
     path.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
@@ -137,7 +137,7 @@ class LocalSecretVault:
         dotenv_paths: Sequence[Path] | None = None,
     ) -> None:
         default_root = Path(__file__).resolve().parent.parent.parent
-        self.vault_path = Path(vault_path) if vault_path is not None else (default_root / ".revmacro_secrets.json")
+        self.vault_path = Path(vault_path) if vault_path is not None else (default_root / ".projecthoney_secrets.json")
         if dotenv_paths is not None:
             self.dotenv_paths: tuple[Path, ...] = tuple(Path(p) for p in dotenv_paths)
         elif vault_path is not None:
@@ -161,10 +161,15 @@ class LocalSecretVault:
         return ""
 
     def _read(self) -> dict[str, str]:
-        if not self.vault_path.is_file():
-            return {}
+        target = self.vault_path
+        if not target.is_file():
+            legacy = target.parent / ".revmacro_secrets.json"
+            if target.name == ".projecthoney_secrets.json" and legacy.is_file():
+                target = legacy
+            else:
+                return {}
         try:
-            data = json.loads(self.vault_path.read_text(encoding="utf-8"))
+            data = json.loads(target.read_text(encoding="utf-8"))
             if isinstance(data, dict):
                 return {str(k): str(v) for k, v in data.items() if isinstance(v, str)}
         except (OSError, json.JSONDecodeError):
@@ -180,10 +185,13 @@ class LocalSecretVault:
             pass
 
     def get_webhook_url(self) -> str:
-        env_val = os.environ.get("REVMACRO_DISCORD_WEBHOOK_URL", "").strip()
+        env_val = (
+            os.environ.get("PROJECTHONEY_DISCORD_WEBHOOK_URL", "").strip()
+            or os.environ.get("REVMACRO_DISCORD_WEBHOOK_URL", "").strip()
+        )
         if env_val:
             return env_val
-        dotenv_val = self._get_dotenv_var("REVMACRO_DISCORD_WEBHOOK_URL")
+        dotenv_val = self._get_dotenv_var("PROJECTHONEY_DISCORD_WEBHOOK_URL", "REVMACRO_DISCORD_WEBHOOK_URL")
         if dotenv_val:
             return dotenv_val
         with self._lock:
@@ -203,25 +211,31 @@ class LocalSecretVault:
         return bool(self.get_webhook_url())
 
     def get_api_key(self) -> str:
-        env_val = os.environ.get("REVMACRO_API_KEY", "").strip()
+        env_val = (
+            os.environ.get("PROJECTHONEY_API_KEY", "").strip()
+            or os.environ.get("REVMACRO_API_KEY", "").strip()
+        )
         if env_val:
             return env_val
-        dotenv_val = self._get_dotenv_var("REVMACRO_API_KEY", "API_KEY")
+        dotenv_val = self._get_dotenv_var("PROJECTHONEY_API_KEY", "REVMACRO_API_KEY", "API_KEY")
         if dotenv_val:
             return dotenv_val
         with self._lock:
             return self._read().get("api_key", "").strip()
 
     def set_api_key(self, api_key: str) -> Path:
-        """Persist `REVMACRO_API_KEY` into the local git-ignored `.env` file (`0600`)."""
+        """Persist `PROJECTHONEY_API_KEY` into the local git-ignored `.env` file (`0600`)."""
         cleaned = api_key.strip()
         with self._lock:
-            target = write_dotenv_var(self.primary_dotenv_path, "REVMACRO_API_KEY", cleaned)
-            if not cleaned and self.vault_path.is_file():
-                data = self._read()
-                if "api_key" in data:
-                    data.pop("api_key", None)
-                    self._write(data)
+            target = write_dotenv_var(self.primary_dotenv_path, "PROJECTHONEY_API_KEY", cleaned)
+            if not cleaned:
+                if parse_dotenv(self.primary_dotenv_path).get("REVMACRO_API_KEY"):
+                    write_dotenv_var(self.primary_dotenv_path, "REVMACRO_API_KEY", "")
+                if self.vault_path.is_file():
+                    data = self._read()
+                    if "api_key" in data:
+                        data.pop("api_key", None)
+                        self._write(data)
             return target
 
     def has_api_key(self) -> bool:

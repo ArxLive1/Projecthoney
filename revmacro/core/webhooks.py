@@ -135,7 +135,7 @@ def build_discord_embed(
         "mixed": 0xF2B134,
     }
     return {
-        "username": "Open Revolution Macro • ARX",
+        "username": "Projecthoney • ARX",
         "embeds": [
             {
                 "title": f"Hourly Report — {profile_name}",
@@ -152,7 +152,7 @@ def build_discord_embed(
                     {"name": "Beesmas (Blooms / GBB)", "value": f"{kpis.get('blooms_popped', 0)} / {kpis.get('gingerbread_collected', 0)}", "inline": True},
                     {"name": "Uptime", "value": f"{kpis.get('uptime_sec', 0):.0f}s", "inline": True},
                 ],
-                "footer": {"text": "Open Revolution Macro • Credits: ARX"},
+                "footer": {"text": "Projecthoney • Credits: ARX"},
             }
         ],
     }

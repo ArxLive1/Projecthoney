@@ -16,6 +16,7 @@ models/*.onnx
 .env.*
 *.env
 !.env.example
+.projecthoney_secrets.json
 .revmacro_secrets.json
 *secret*
 *apikey*

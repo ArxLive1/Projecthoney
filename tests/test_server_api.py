@@ -87,11 +87,12 @@ def test_compiled_launcher_self_test():
     import subprocess
     from pathlib import Path
 
-    bin_path = Path(__file__).resolve().parent.parent / "dist" / "OpenRevolutionMacro-linux-amd64"
+    bin_path = Path(__file__).resolve().parent.parent / "dist" / "Projecthoney-linux-amd64"
     if not bin_path.is_file():
         return
     out = subprocess.check_output([str(bin_path), "--self-test"], text=True)
     data = json.loads(out)
     assert data["status"] == "ok"
+    assert data["app"] == "Projecthoney"
     assert data["credits"] == "ARX"
     assert data["embedded_files"] >= 35

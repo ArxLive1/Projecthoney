@@ -26,10 +26,10 @@ TOP_LEVEL_FILES = (
 )
 
 TARGETS = (
-    ("windows", "amd64", "OpenRevolutionMacro-WebInstaller.exe"),
-    ("darwin", "arm64", "OpenRevolutionMacro-WebInstaller-macos-arm64"),
-    ("darwin", "amd64", "OpenRevolutionMacro-WebInstaller-macos-amd64"),
-    ("linux", "amd64", "OpenRevolutionMacro-linux-amd64"),
+    ("windows", "amd64", "Projecthoney-WebInstaller.exe"),
+    ("darwin", "arm64", "Projecthoney-WebInstaller-macos-arm64"),
+    ("darwin", "amd64", "Projecthoney-WebInstaller-macos-amd64"),
+    ("linux", "amd64", "Projecthoney-linux-amd64"),
 )
 
 

@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="light dark">
   <meta name="author" content="ARX">
-  <meta name="description" content="Open Revolution Macro Studio — Open-source AI Bee Swarm Simulator macro control center by ARX with hybrid vision, hive-specialized utility curves, haste-compensated patterns, no-reset A* pathfinding, Smart Planters+, and AI Vic Hop.">
-  <title>Open Revolution Macro Studio — by ARX</title>
+  <meta name="description" content="Projecthoney Studio — Open-source AI Bee Swarm Simulator macro control center by ARX with hybrid vision, hive-specialized utility curves, haste-compensated patterns, no-reset A* pathfinding, Smart Planters+, Beesmas 2026 automation, and AI Vic Hop.">
+  <title>Projecthoney Studio — by ARX</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpolygon points='16,2 28,9 28,23 16,30 4,23 4,9' fill='%23d4921e'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23141311'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -23,7 +23,7 @@
           <circle cx="16" cy="16" r="4.5" fill="currentColor"/>
         </svg>
         <div>
-          <p class="brand-title">Open Revolution</p>
+          <p class="brand-title">Projecthoney</p>
           <p class="brand-sub">BSS AI Macro · by ARX</p>
         </div>
       </div>
@@ -518,7 +518,7 @@
             <label for="webhook-url-input" class="block-label">Optional Webhook URL (leave blank for dry-run preview)
               <input type="password" id="webhook-url-input" autocomplete="off" placeholder="https://discord.com/api/webhooks/...">
             </label>
-            <p class="helper-text" id="webhook-privacy-note">Stored locally in git-ignored <code>.revmacro_secrets.json</code> (never saved into shared profile files or GitHub).</p>
+            <p class="helper-text" id="webhook-privacy-note">Stored locally in git-ignored <code>.projecthoney_secrets.json</code> (never saved into shared profile files or GitHub).</p>
             <pre class="code-box" id="webhook-preview">Click Preview Embed to inspect the Discord telemetry JSON payload.</pre>
           </div>
         </div>
@@ -531,7 +531,7 @@
                 <button type="button" class="btn" id="btn-clear-apikey">Clear</button>
               </div>
             </div>
-            <label for="apikey-input" class="block-label">Optional Personal API Key (<code>REVMACRO_API_KEY</code>)</label>
+            <label for="apikey-input" class="block-label">Optional Personal API Key (<code>PROJECTHONEY_API_KEY</code>)</label>
             <input type="password" id="apikey-input" name="api_key" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" aria-describedby="apikey-privacy-note" placeholder="Saved only to local git-ignored .env (0600) — never committed">
             <p class="helper-text" id="apikey-privacy-note" role="status">No API key stored in local <code>.env</code> (macro runs 100% offline without cloud keys).</p>
           </form>
@@ -556,7 +556,7 @@
           <button type="submit" value="cancel" class="btn btn-subtle" aria-label="Close dialog">Close</button>
         </form>
       </div>
-      <p class="helper-text">Export your tuned hive curves, weights, and conditional rules, or paste any valid Open Revolution JSON profile to import and activate it.</p>
+      <p class="helper-text">Export your tuned hive curves, weights, and conditional rules, or paste any valid Projecthoney JSON profile to import and activate it.</p>
       <textarea id="profile-io-textarea" rows="14" spellcheck="false" autofocus aria-label="Profile JSON"></textarea>
       <p class="helper-text" id="profile-io-status"></p>
       <div class="dialog-actions">

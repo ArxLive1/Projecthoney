@@ -1,4 +1,4 @@
-// Open Revolution Macro Studio — Client Controller (Credits: ARX)
+// Projecthoney Studio — Client Controller (Credits: ARX)
 // Uses Modern Web Guidance progressive enhancements for <dialog>, closedby, commandfor, and switch controls.
 
 const PAGE_TITLES = {
@@ -162,7 +162,7 @@ function setupTabs() {
       document.querySelectorAll('.tab-panel').forEach((panel) => {
         panel.classList.toggle('active', panel.id === `tab-${tab}`);
       });
-      $('page-title').textContent = PAGE_TITLES[tab] || 'Open Revolution Macro';
+      $('page-title').textContent = PAGE_TITLES[tab] || 'Projecthoney';
       if (tab === 'curves') renderCurveEditor();
       if (tab === 'patterns') requestPatternPreview();
       if (tab === 'map') drawMapCanvas();
@@ -1372,7 +1372,7 @@ function setupTelemetryControls() {
       input.value = '';
     }
     if (res.webhook_configured) {
-      $('webhook-privacy-note').textContent = 'Webhook saved securely in local .revmacro_secrets.json or .env (•••••••• hidden).';
+      $('webhook-privacy-note').textContent = 'Webhook saved securely in local .projecthoney_secrets.json or .env (•••••••• hidden).';
     }
     $('webhook-preview').textContent = JSON.stringify(res, null, 2);
   });
@@ -1481,7 +1481,7 @@ async function init() {
   const statusInfo = await api('/api/status');
   updateApiKeyStatusNote(Boolean(statusInfo.api_key_configured));
   if (statusInfo.webhook_configured && $('webhook-privacy-note')) {
-    $('webhook-privacy-note').textContent = 'Webhook configured securely in local .revmacro_secrets.json or .env (•••••••• hidden).';
+    $('webhook-privacy-note').textContent = 'Webhook configured securely in local .projecthoney_secrets.json or .env (•••••••• hidden).';
   }
   const initSnap = await api('/api/control', { method: 'POST', body: JSON.stringify({ action: 'step_once' }) });
   applySnapshot(initSnap);

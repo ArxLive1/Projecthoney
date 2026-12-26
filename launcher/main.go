@@ -1,4 +1,4 @@
-// Open Revolution Macro v0.3.0 — Standalone Cross-Platform WebInstaller & Launcher
+// Projecthoney v0.4.0 — Standalone Cross-Platform WebInstaller & Launcher
 // Credits: ARX
 //
 // Operates 100% externally (screen capture + OS input via Python revmacro).
@@ -31,8 +31,8 @@ import (
 var embeddedPayload []byte
 
 const (
-	appName       = "Open Revolution Macro"
-	appVersion    = "0.3.0"
+	appName       = "Projecthoney"
+	appVersion    = "0.4.0"
 	appCredits    = "ARX"
 	uvWinZipURL   = "https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip"
 	maxUvZipBytes = 200 << 20 // 200 MiB safety cap
@@ -121,13 +121,13 @@ func userDataBaseDir() (string, error) {
 			}
 			base = filepath.Join(home, "AppData", "Local")
 		}
-		return filepath.Join(base, "OpenRevolutionMacro"), nil
+		return filepath.Join(base, "Projecthoney"), nil
 	case "darwin":
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return "", err
 		}
-		return filepath.Join(home, "Library", "Application Support", "OpenRevolutionMacro"), nil
+		return filepath.Join(home, "Library", "Application Support", "Projecthoney"), nil
 	default:
 		base := os.Getenv("XDG_DATA_HOME")
 		if base == "" {
@@ -137,7 +137,7 @@ func userDataBaseDir() (string, error) {
 			}
 			base = filepath.Join(home, ".local", "share")
 		}
-		return filepath.Join(base, "open-revolution-macro"), nil
+		return filepath.Join(base, "projecthoney"), nil
 	}
 }
 
@@ -253,7 +253,7 @@ func ensureUv(baseDir string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("failed creating uv download request: %w", err)
 	}
-	req.Header.Set("User-Agent", "OpenRevolutionMacro-WebInstaller/"+appVersion)
+	req.Header.Set("User-Agent", "Projecthoney-WebInstaller/"+appVersion)
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -368,7 +368,7 @@ func bootstrapWithUv(appDir, uvPath, vpy, target string) error {
 			return err
 		}
 	}
-	fmt.Printf("[setup] Installing Open Revolution Macro (%s) with uv...\n", target)
+	fmt.Printf("[setup] Installing Projecthoney (%s) with uv...\n", target)
 	return runStream(appDir, uvPath, "pip", "install", "--python", vpy, "-e", target)
 }
 
@@ -412,7 +412,7 @@ func bootstrapEnv(baseDir, appDir string, desktop bool) (string, error) {
 				return "", err
 			}
 		}
-		fmt.Printf("[setup] Installing Open Revolution Macro (%s) via pip (first run only)...\n", target)
+		fmt.Printf("[setup] Installing Projecthoney (%s) via pip (first run only)...\n", target)
 		if err := runStream(appDir, vpip, "install", "--upgrade", "pip"); err != nil {
 			// non-fatal if offline/restricted
 			fmt.Printf("[setup] Note: pip upgrade skipped (%v)\n", err)
@@ -478,7 +478,7 @@ func main() {
 		appDir = filepath.Join(baseDir, "app-v"+appVersion)
 		profilesDir = filepath.Join(baseDir, "userdata", "profiles")
 		if !fileExists(filepath.Join(appDir, "revmacro", "server.py")) {
-			fmt.Printf("[setup] Extracting Open Revolution Macro to %s...\n", appDir)
+			fmt.Printf("[setup] Extracting Projecthoney to %s...\n", appDir)
 			if err := extractPayload(appDir); err != nil {
 				fatalExit(baseDir, fmt.Sprintf("Error extracting payload: %v", err))
 			}
@@ -506,13 +506,13 @@ func main() {
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	cmd.Stdin = os.Stdin
-	cmd.Env = append(os.Environ(), "REVMACRO_PROFILES_DIR="+profilesDir)
+	cmd.Env = append(os.Environ(), "PROJECTHONEY_PROFILES_DIR="+profilesDir)
 
 	if err := cmd.Start(); err != nil {
-		fatalExit(baseDir, fmt.Sprintf("Failed to start Open Revolution Macro: %v", err))
+		fatalExit(baseDir, fmt.Sprintf("Failed to start Projecthoney: %v", err))
 	}
 
-	fmt.Println("[launch] Starting Open Revolution Macro Studio (Press Ctrl+C to quit)...")
+	fmt.Println("[launch] Starting Projecthoney Studio (Press Ctrl+C to quit)...")
 
 	var interrupted atomic.Bool
 	sigCh := make(chan os.Signal, 1)
@@ -532,7 +532,7 @@ func main() {
 			return
 		}
 		if exitErr, ok := err.(*exec.ExitError); ok {
-			fatalExit(baseDir, fmt.Sprintf("Open Revolution Macro exited with code %d", exitErr.ExitCode()))
+			fatalExit(baseDir, fmt.Sprintf("Projecthoney exited with code %d", exitErr.ExitCode()))
 		}
 		fatalExit(baseDir, fmt.Sprintf("Process error: %v", err))
 	}

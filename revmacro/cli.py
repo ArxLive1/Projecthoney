@@ -76,9 +76,9 @@ def _open_browser_when_ready(connect_host: str, port: int, timeout_sec: float = 
 
 def _print_banner(url: str, preferred_port: int, actual_port: int) -> None:
     if actual_port != preferred_port:
-        print(f"[Open Revolution Macro] Port {preferred_port} is busy; using free port {actual_port}.")
+        print(f"[Projecthoney] Port {preferred_port} is busy; using free port {actual_port}.")
     print("=" * 64)
-    print(f"  Open Revolution Macro v{__version__}  (Credits: ARX)")
+    print(f"  Projecthoney v{__version__}  (Credits: ARX)")
     print(f"  Studio URL : {url}")
     print("  Hotkeys    : F1 = Start/Pause   |   F3 = Emergency Stop")
     print("  Keep this window open while the macro is running.")
@@ -97,7 +97,7 @@ def _run_self_test() -> None:
     if len(profiles) < 4:
         raise RuntimeError(f"Expected at least 4 profiles, found {len(profiles)}")
     payload = {
-        "app": "Open Revolution Macro",
+        "app": "Projecthoney",
         "version": __version__,
         "credits": "ARX",
         "frozen": bool(getattr(sys, "frozen", False)),
@@ -115,12 +115,12 @@ def _write_crash_log(tb_text: str) -> str:
 
             log_dir = default_user_data_dir()
         except Exception:
-            log_dir = Path.home() / ".open-revolution-macro"
+            log_dir = Path.home() / ".projecthoney"
         log_dir.mkdir(parents=True, exist_ok=True)
         log_path = log_dir / "launch.log"
         stamp = datetime.now(timezone.utc).isoformat()
         with log_path.open("a", encoding="utf-8") as fh:
-            fh.write(f"\n[{stamp}] Open Revolution Macro v{__version__} launch error\n{tb_text}\n")
+            fh.write(f"\n[{stamp}] Projecthoney v{__version__} launch error\n{tb_text}\n")
         return str(log_path)
     except Exception:
         return "(unable to write launch.log)"
@@ -156,7 +156,7 @@ def _run_cli(args: argparse.Namespace) -> None:
         )
         t.start()
         _wait_for_port(connect_host, port, timeout_sec=15.0)
-        webview.create_window("Open Revolution Macro Studio — by ARX", url, width=1400, height=880)
+        webview.create_window("Projecthoney Studio — by ARX", url, width=1400, height=880)
         webview.start()
     else:
         if not args.no_browser:
@@ -173,7 +173,7 @@ def main() -> None:
     multiprocessing.freeze_support()
 
     parser = argparse.ArgumentParser(
-        description="Open Revolution Macro — Open-Source AI Bee Swarm Simulator Macro (Credits: ARX)"
+        description="Projecthoney — Open-Source AI Bee Swarm Simulator Macro (Credits: ARX)"
     )
     parser.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765)")
@@ -187,7 +187,7 @@ def main() -> None:
         _run_cli(args)
     except Exception as exc:
         log_path = _write_crash_log(traceback.format_exc())
-        print(f"\n[ERROR] Open Revolution Macro failed to start: {exc}", file=sys.stderr)
+        print(f"\n[ERROR] Projecthoney failed to start: {exc}", file=sys.stderr)
         print(f"[ERROR] Full traceback saved to: {log_path}", file=sys.stderr, flush=True)
         if sys.platform == "win32" and not args.self_test and not args.non_interactive:
             try:

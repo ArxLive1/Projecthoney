@@ -78,7 +78,7 @@ class MacroOrchestrator:
         self._last_broadcast = 0.0
         self._balloon_elapsed_sec = 0.0
 
-        self.session.log(f"Initialized Open Revolution Macro (Credits: ARX) with preset '{profile.name}'", category="system")
+        self.session.log(f"Initialized Projecthoney (Credits: ARX) with preset '{profile.name}'", category="system")
 
     def _hotkey_toggle(self) -> None:
         if self.mode == "running":
