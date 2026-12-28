@@ -1,23 +1,22 @@
-// Projecthoney Desktop - Browser Launcher (Zero Console Window on Windows)
+// Projecthoney Desktop - Browser Launcher (Non-Windows Headless Dev Only)
 // MIT License - Copyright (c) 2026 ARX
 
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"os/exec"
 	"runtime"
-
-	"github.com/ArxLive1/Projecthoney/desktop/go/internal/proc"
 )
 
-// OpenBrowser opens the local dashboard URL without flashing a console window on Windows.
+// OpenBrowser opens the local dashboard URL on non-Windows headless dev hosts.
+// On Windows, Projecthoney Desktop runs inside its own native WebView2 window and refuses browser tabs.
 func OpenBrowser(url string) error {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
-		cmd.SysProcAttr = proc.HiddenSysProcAttr()
+		return errors.New("browser launch is disabled on Windows; use the native WebView2 desktop window")
 	case "darwin":
 		cmd = exec.Command("open", url)
 	default:

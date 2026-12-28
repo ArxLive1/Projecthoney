@@ -11,7 +11,7 @@ DIST_DIR="${DESKTOP_DIR}/dist"
 
 mkdir -p "${DIST_DIR}"
 
-echo "[Projecthoney Desktop] Building Linux amd64 binary..."
+echo "[Projecthoney Desktop] Building Linux amd64 binary (headless IPC + pipe mode)..."
 (
   cd "${GO_DIR}"
   GOOS=linux GOARCH=amd64 CGO_ENABLED=0 \
@@ -21,7 +21,7 @@ echo "[Projecthoney Desktop] Building Linux amd64 binary..."
 )
 chmod +x "${DIST_DIR}/projecthoney-desktop-linux-amd64"
 
-echo "[Projecthoney Desktop] Building Windows amd64 GUI binary (-H=windowsgui)..."
+echo "[Projecthoney Desktop] Building Windows amd64 native WebView2 GUI binary (-H=windowsgui)..."
 (
   cd "${GO_DIR}"
   GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
@@ -30,5 +30,7 @@ echo "[Projecthoney Desktop] Building Windows amd64 GUI binary (-H=windowsgui)..
     ./cmd/projecthoney-desktop
 )
 
-echo "[Projecthoney Desktop] Built artifacts:"
+echo "[Projecthoney Desktop] Built Go artifacts:"
 ls -lh "${DIST_DIR}/projecthoney-desktop-linux-amd64" "${DIST_DIR}/Projecthoney-Desktop.exe"
+echo "[Projecthoney Desktop] Note: build standalone projecthoney-vision(.exe) with: python desktop/scripts/build_pyinstaller_vision.py"
+echo "[Projecthoney Desktop] Note: Windows CI builds both binaries into the Projecthoney-Desktop-Windows-x64 artifact."

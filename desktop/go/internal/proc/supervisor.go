@@ -20,6 +20,8 @@ import (
 // Options configures how Supervisor launches the Python vision worker.
 type Options struct {
 	WSURL         string
+	UsePipe       bool
+	PipeHandler   func(r io.Reader, w io.WriteCloser)
 	ConfigPath    string
 	CaptureSource string
 	Overlay       bool
@@ -32,6 +34,7 @@ type Supervisor struct {
 
 	mu     sync.Mutex
 	cmd    *exec.Cmd
+	stdin  io.WriteCloser
 	cancel context.CancelFunc
 	doneCh chan struct{}
 }
@@ -108,11 +111,15 @@ func (s *Supervisor) Stop() {
 	s.mu.Lock()
 	cancel := s.cancel
 	cmd := s.cmd
+	stdin := s.stdin
 	doneCh := s.doneCh
 	s.mu.Unlock()
 
 	if cancel != nil {
 		cancel()
+	}
+	if stdin != nil {
+		_ = stdin.Close()
 	}
 	if cmd != nil {
 		terminateProcess(cmd)
@@ -136,10 +143,19 @@ func (s *Supervisor) Stop() {
 	}
 }
 
-func (s *Supervisor) runOnce(ctx context.Context, pyExe, repoRoot, workerScript string) error {
-	args := []string{
-		workerScript,
-		"--ws-url", s.opts.WSURL,
+func (s *Supervisor) runOnce(ctx context.Context, exePath, workDir, workerScript string) error {
+	if s.opts.UsePipe && s.opts.PipeHandler == nil {
+		return fmt.Errorf("PipeHandler is required when UsePipe is enabled")
+	}
+
+	args := make([]string, 0, 8)
+	if workerScript != "" {
+		args = append(args, workerScript)
+	}
+	if s.opts.UsePipe {
+		args = append(args, "--pipe")
+	} else {
+		args = append(args, "--ws-url", s.opts.WSURL)
 	}
 	if s.opts.ConfigPath != "" {
 		args = append(args, "--config", s.opts.ConfigPath)
@@ -151,45 +167,85 @@ func (s *Supervisor) runOnce(ctx context.Context, pyExe, repoRoot, workerScript 
 		args = append(args, "--no-overlay")
 	}
 
-	cmd := exec.CommandContext(ctx, pyExe, args...)
-	cmd.Dir = repoRoot
+	cmd := exec.CommandContext(ctx, exePath, args...)
+	if workDir != "" {
+		cmd.Dir = workDir
+	}
 	cmd.SysProcAttr = HiddenSysProcAttr()
+
+	var stdinPipe io.WriteCloser
+	var err error
+	if s.opts.UsePipe {
+		stdinPipe, err = cmd.StdinPipe()
+		if err != nil {
+			return err
+		}
+	}
+
 	cmd.Cancel = func() error {
+		if stdinPipe != nil {
+			_ = stdinPipe.Close()
+		}
 		terminateProcess(cmd)
 		return nil
 	}
 	cmd.WaitDelay = 2 * time.Second
 	env := os.Environ()
-	if repoRoot != "" {
-		env = setEnv(env, "PYTHONPATH", prependPath(os.Getenv("PYTHONPATH"), repoRoot))
+	if workerScript != "" && workDir != "" {
+		env = setEnv(env, "PYTHONPATH", prependPath(os.Getenv("PYTHONPATH"), workDir))
 	}
 	env = setEnv(env, "PYTHONUNBUFFERED", "1")
 	cmd.Env = env
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
+		if stdinPipe != nil {
+			_ = stdinPipe.Close()
+		}
 		return err
 	}
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
+		if stdinPipe != nil {
+			_ = stdinPipe.Close()
+		}
 		return err
 	}
 
-	s.log("info", fmt.Sprintf("Starting vision worker: %s %s", filepath.Base(pyExe), filepath.Base(workerScript)))
+	mode := "ws"
+	if s.opts.UsePipe {
+		mode = "pipe"
+	}
+	if workerScript == "" {
+		s.log("info", fmt.Sprintf("Starting vision worker: %s (%s)", filepath.Base(exePath), mode))
+	} else {
+		s.log("info", fmt.Sprintf("Starting vision worker: %s %s (%s)", filepath.Base(exePath), filepath.Base(workerScript), mode))
+	}
 	if err := cmd.Start(); err != nil {
+		if stdinPipe != nil {
+			_ = stdinPipe.Close()
+		}
 		return err
 	}
 
 	s.mu.Lock()
 	s.cmd = cmd
+	s.stdin = stdinPipe
 	s.mu.Unlock()
 
 	var wg sync.WaitGroup
 	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		s.streamLines(stdout, "info")
-	}()
+	if s.opts.UsePipe {
+		go func() {
+			defer wg.Done()
+			s.opts.PipeHandler(stdout, stdinPipe)
+		}()
+	} else {
+		go func() {
+			defer wg.Done()
+			s.streamLines(stdout, "info")
+		}()
+	}
 	go func() {
 		defer wg.Done()
 		s.streamLines(stderr, "warn")
@@ -200,6 +256,7 @@ func (s *Supervisor) runOnce(ctx context.Context, pyExe, repoRoot, workerScript 
 
 	s.mu.Lock()
 	s.cmd = nil
+	s.stdin = nil
 	s.mu.Unlock()
 	return waitErr
 }
@@ -216,7 +273,50 @@ func (s *Supervisor) streamLines(r io.Reader, level string) {
 	}
 }
 
+func (s *Supervisor) findFrozenVisionBinary() (string, string) {
+	binName := "projecthoney-vision"
+	if runtime.GOOS == "windows" {
+		binName = "projecthoney-vision.exe"
+	}
+	var candidates []string
+	addDir := func(dir string) {
+		if dir == "" {
+			return
+		}
+		candidates = append(candidates,
+			filepath.Join(dir, binName),
+			filepath.Join(dir, "dist", binName),
+		)
+	}
+	if exe, err := os.Executable(); err == nil {
+		exeDir := filepath.Dir(exe)
+		addDir(exeDir)
+		addDir(filepath.Dir(exeDir))
+	}
+	if s.opts.ConfigPath != "" {
+		addDir(filepath.Dir(s.opts.ConfigPath))
+	}
+	for _, cand := range candidates {
+		st, statErr := os.Stat(cand)
+		if statErr != nil || st.IsDir() {
+			continue
+		}
+		if runtime.GOOS != "windows" && st.Mode()&0o111 == 0 {
+			continue
+		}
+		if abs, absErr := filepath.Abs(cand); absErr == nil {
+			cand = abs
+		}
+		return cand, filepath.Dir(cand)
+	}
+	return "", ""
+}
+
 func (s *Supervisor) discoverPaths() (pyExe, repoRoot, workerScript string, err error) {
+	if frozenBin, frozenDir := s.findFrozenVisionBinary(); frozenBin != "" {
+		return frozenBin, frozenDir, "", nil
+	}
+
 	searchRoots := candidateDirs(s.opts.ConfigPath)
 
 	for _, dir := range searchRoots {
@@ -240,7 +340,7 @@ func (s *Supervisor) discoverPaths() (pyExe, repoRoot, workerScript string, err 
 		}
 	}
 	if workerScript == "" {
-		return "", "", "", fmt.Errorf("could not locate desktop/vision/worker.py")
+		return "", "", "", fmt.Errorf("could not locate projecthoney-vision binary or desktop/vision/worker.py")
 	}
 
 	var pyCandidates []string

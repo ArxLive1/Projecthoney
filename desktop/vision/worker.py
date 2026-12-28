@@ -1,7 +1,8 @@
-"""Async WebSocket vision worker streaming detections to Projecthoney Desktop Go IPC.
+"""Async WebSocket or NDJSON pipe vision worker for Projecthoney Desktop Go IPC.
 
 Credits: ARX
-Connects to Go's `/ws/vision`, sends `vision_hello`, streams non-blocking
+Connects to Go's `/ws/vision` (or uses anonymous stdin/stdout NDJSON `--pipe`
+IPC with zero network sockets), sends `vision_hello`, streams non-blocking
 `detections` frames at target_fps, updates the transparent click-through overlay,
 and reacts to `config_update`, `state_update`, `emergency_stop`, and `shutdown`.
 """
@@ -10,13 +11,21 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import io
 import json
+import multiprocessing
 import os
 import signal
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
+
+if not getattr(sys, "frozen", False) and __package__ in (None, ""):
+    _repo_root = str(Path(__file__).resolve().parent.parent.parent)
+    if _repo_root not in sys.path:
+        sys.path.insert(0, _repo_root)
 
 import cv2
 
@@ -44,7 +53,218 @@ from desktop.vision.overlay import TransparentOverlay
 DEFAULT_WS_URL = "ws://127.0.0.1:8787/ws/vision"
 
 
+def _guard_stdio(pipe_mode: bool) -> None:
+    """Substitute in-memory sinks when frozen PyInstaller --noconsole leaves streams None."""
+    if sys.stderr is None:
+        sys.stderr = io.StringIO()
+    if not pipe_mode and sys.stdout is None:
+        sys.stdout = io.StringIO()
+
+
+def _open_pipe_session() -> tuple[io.BufferedWriter, Any, int | None, int | None]:
+    """Duplicate raw stdout fd for NDJSON IPC and divert stdout to stderr."""
+    if sys.stdout is None:
+        raise RuntimeError("stdout stream is unavailable for --pipe mode")
+    if sys.stdin is None or getattr(sys.stdin, "buffer", None) is None:
+        raise RuntimeError("stdin binary buffer is unavailable for --pipe mode")
+
+    orig_stdout = sys.stdout
+    try:
+        orig_stdout.flush()
+    except (OSError, ValueError):
+        pass
+
+    raw_out_fd = os.dup(orig_stdout.fileno())
+    pipe_writer = os.fdopen(raw_out_fd, "wb", buffering=0)
+    sys.stdout = sys.stderr
+
+    # Redirect fd 1 to stderr as well so C/C++ prints from OpenCV/ONNX Runtime
+    # cannot corrupt the anonymous NDJSON stdout pipe.
+    saved_stdout_fd: int | None = None
+    target_stdout_fd: int | None = None
+    try:
+        target_stdout_fd = orig_stdout.fileno()
+        stderr_fd = sys.stderr.fileno()
+        if target_stdout_fd != stderr_fd:
+            saved_stdout_fd = os.dup(target_stdout_fd)
+            os.dup2(stderr_fd, target_stdout_fd)
+    except (AttributeError, OSError, ValueError, io.UnsupportedOperation):
+        if saved_stdout_fd is not None:
+            try:
+                os.close(saved_stdout_fd)
+            except OSError:
+                pass
+            saved_stdout_fd = None
+            target_stdout_fd = None
+
+    return pipe_writer, orig_stdout, saved_stdout_fd, target_stdout_fd
+
+
+def _close_pipe_session(
+    pipe_writer: io.BufferedWriter | None,
+    orig_stdout: Any,
+    saved_stdout_fd: int | None,
+    target_stdout_fd: int | None,
+) -> None:
+    """Restore stdout and close the duplicated NDJSON pipe writer cleanly."""
+    if saved_stdout_fd is not None and target_stdout_fd is not None:
+        try:
+            os.dup2(saved_stdout_fd, target_stdout_fd)
+        except OSError:
+            pass
+        try:
+            os.close(saved_stdout_fd)
+        except OSError:
+            pass
+    if orig_stdout is not None:
+        sys.stdout = orig_stdout
+    if pipe_writer is not None and not pipe_writer.closed:
+        try:
+            pipe_writer.close()
+        except OSError:
+            pass
+
+
+class _PipeTransport:
+    """Async NDJSON transport over anonymous stdin/stdout pipes."""
+
+    def __init__(
+        self,
+        stdin_buf: Any,
+        pipe_writer: io.BufferedWriter,
+        loop: asyncio.AbstractEventLoop,
+        stop_event: asyncio.Event,
+    ) -> None:
+        self._stdin_buf = stdin_buf
+        try:
+            self._stdin_fd: int | None = stdin_buf.fileno()
+        except (AttributeError, OSError, ValueError, io.UnsupportedOperation):
+            self._stdin_fd = None
+        self._writer = pipe_writer
+        self._loop = loop
+        self._stop_event = stop_event
+        self._queue: asyncio.Queue[str | None] = asyncio.Queue()
+        self._write_lock = threading.Lock()
+        self._closed = False
+        self._eof_sent = False
+        self._reader: threading.Thread | None = None
+
+    def start(self) -> None:
+        if self._reader is not None:
+            return
+        self._reader = threading.Thread(
+            target=self._reader_loop,
+            name="vision-pipe-stdin",
+            daemon=True,
+        )
+        self._reader.start()
+
+    def _signal_stop_threadsafe(self) -> None:
+        if self._eof_sent:
+            return
+        self._eof_sent = True
+        try:
+            self._loop.call_soon_threadsafe(self._stop_event.set)
+        except RuntimeError:
+            pass
+        try:
+            self._loop.call_soon_threadsafe(self._queue.put_nowait, None)
+        except RuntimeError:
+            pass
+
+    def _enqueue_line(self, raw_line: bytes) -> bool:
+        line = raw_line.decode("utf-8", errors="replace").strip()
+        if not line:
+            return True
+        try:
+            self._loop.call_soon_threadsafe(self._queue.put_nowait, line)
+            return True
+        except RuntimeError:
+            return False
+
+    def _reader_loop(self) -> None:
+        try:
+            if self._stdin_fd is not None:
+                # Read via raw fd to avoid holding BufferedReader's C lock during
+                # interpreter shutdown when a daemon thread waits on stdin.
+                pending = b""
+                while not self._closed:
+                    chunk = os.read(self._stdin_fd, 4096)
+                    if not chunk:
+                        if pending and not self._enqueue_line(pending):
+                            return
+                        break
+                    pending += chunk
+                    while b"\n" in pending:
+                        raw_line, pending = pending.split(b"\n", 1)
+                        if not self._enqueue_line(raw_line):
+                            return
+            else:
+                while not self._closed:
+                    raw = self._stdin_buf.readline()
+                    if not raw:
+                        break
+                    if not self._enqueue_line(raw):
+                        return
+        except (OSError, ValueError):
+            pass
+        finally:
+            self._signal_stop_threadsafe()
+
+    def _write_line_sync(self, text: str) -> None:
+        payload = (text + "\n").encode("utf-8")
+        with self._write_lock:
+            if self._closed or self._writer.closed:
+                raise BrokenPipeError("pipe transport is closed")
+            view = memoryview(payload)
+            written_total = 0
+            while written_total < len(view):
+                written = self._writer.write(view[written_total:])
+                if not written:
+                    raise BrokenPipeError("pipe write returned 0 bytes")
+                written_total += written
+            try:
+                self._writer.flush()
+            except (OSError, ValueError):
+                pass
+
+    async def send(self, text: str) -> None:
+        try:
+            self._write_line_sync(text)
+        except (BrokenPipeError, OSError, ValueError):
+            self.close()
+            self._stop_event.set()
+            try:
+                self._queue.put_nowait(None)
+            except Exception:
+                pass
+
+    def __aiter__(self) -> _PipeTransport:
+        return self
+
+    async def __anext__(self) -> str:
+        item = await self._queue.get()
+        if item is None:
+            raise StopAsyncIteration
+        return item
+
+    def close(self) -> None:
+        with self._write_lock:
+            if self._closed:
+                return
+            self._closed = True
+            if not self._writer.closed:
+                try:
+                    self._writer.close()
+                except OSError:
+                    pass
+
+
 def _default_config_path() -> Path:
+    if getattr(sys, "frozen", False):
+        exe_candidate = Path(sys.executable).resolve().parent / "config.json"
+        if exe_candidate.is_file():
+            return exe_candidate
     cwd_candidate = Path("../config.json")
     if cwd_candidate.is_file():
         return cwd_candidate.resolve()
@@ -78,12 +298,12 @@ def _run_self_test() -> int:
         "overlay_headless_fallback": bool(headless_fallback),
         "status": "ok",
     }
-    print(json.dumps(payload))
+    print(json.dumps(payload), flush=True)
     return 0
 
 
 class VisionWorker:
-    """Long-running external capture + detection + overlay WebSocket client."""
+    """Long-running external capture + detection + overlay IPC worker."""
 
     def __init__(
         self,
@@ -93,6 +313,8 @@ class VisionWorker:
         source_override: str | None = None,
         no_overlay: bool = False,
         fps_override: float | None = None,
+        use_pipe: bool = False,
+        pipe_writer: io.BufferedWriter | None = None,
     ) -> None:
         self.ws_url = ws_url
         self.config_path = config_path
@@ -100,6 +322,8 @@ class VisionWorker:
         self.source_override = source_override
         self.no_overlay = bool(no_overlay)
         self.fps_override = fps_override
+        self.use_pipe = bool(use_pipe)
+        self._pipe_writer = pipe_writer
 
         self.config: dict[str, Any] = _load_config(config_path)
         self.stop_event = asyncio.Event()
@@ -201,6 +425,7 @@ class VisionWorker:
         return {
             "type": "vision_hello",
             "version": __version__,
+            "credits": __credits__,
             "backend": self.detector.backend,
             "onnx_loaded": self.detector.onnx_loaded,
             "loaded_models": list(self.detector.loaded_models),
@@ -303,7 +528,64 @@ class VisionWorker:
                 except asyncio.TimeoutError:
                     pass
 
-    async def run(self) -> int:
+    async def _run_pipe(self) -> int:
+        owns_session = False
+        pipe_writer = self._pipe_writer
+        orig_stdout: Any = None
+        saved_stdout_fd: int | None = None
+        target_stdout_fd: int | None = None
+        transport: _PipeTransport | None = None
+
+        try:
+            if sys.stdin is None or getattr(sys.stdin, "buffer", None) is None:
+                print("stdin binary buffer is required for --pipe mode", file=sys.stderr)
+                return 1
+            if pipe_writer is None:
+                try:
+                    pipe_writer, orig_stdout, saved_stdout_fd, target_stdout_fd = _open_pipe_session()
+                    owns_session = True
+                except (AttributeError, OSError, RuntimeError, ValueError, io.UnsupportedOperation) as exc:
+                    print(f"failed to initialize --pipe stdio: {exc}", file=sys.stderr)
+                    return 1
+
+            loop = asyncio.get_running_loop()
+            transport = _PipeTransport(sys.stdin.buffer, pipe_writer, loop, self.stop_event)
+            transport.start()
+
+            if self.stop_event.is_set():
+                return 0
+
+            await asyncio.wait_for(
+                transport.send(json.dumps(self._hello_payload())),
+                timeout=2.0,
+            )
+            if self.stop_event.is_set():
+                return 0
+
+            listener = asyncio.create_task(self._listener_loop(transport))
+            sender = asyncio.create_task(self._sender_loop(transport))
+            done, pending = await asyncio.wait(
+                {listener, sender},
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            for task in pending:
+                task.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
+            for task in done:
+                exc = task.exception()
+                if exc is not None and not self.stop_event.is_set():
+                    raise exc
+            return 0
+        except asyncio.CancelledError:
+            return 0
+        finally:
+            if transport is not None:
+                transport.close()
+            if owns_session:
+                _close_pipe_session(pipe_writer, orig_stdout, saved_stdout_fd, target_stdout_fd)
+            self.close()
+
+    async def _run_ws(self) -> int:
         if websockets is None:
             print("websockets package is required for vision worker", file=sys.stderr)
             return 1
@@ -353,6 +635,11 @@ class VisionWorker:
             self.close()
         return 0
 
+    async def run(self) -> int:
+        if self.use_pipe:
+            return await self._run_pipe()
+        return await self._run_ws()
+
     def close(self) -> None:
         if self._capture is not None:
             self._capture.close()
@@ -365,6 +652,11 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         description=f"{APP_NAME} v{__version__} (Credits: {__credits__})",
     )
     parser.add_argument("--ws-url", default=DEFAULT_WS_URL, help="Go IPC /ws/vision URL")
+    parser.add_argument(
+        "--pipe",
+        action="store_true",
+        help="Use anonymous stdin/stdout NDJSON pipe IPC instead of WebSocket",
+    )
     parser.add_argument("--config", default=None, help="Path to external desktop/config.json")
     parser.add_argument(
         "--source",
@@ -379,37 +671,58 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = _parse_args(argv)
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    _guard_stdio("--pipe" in raw_argv)
+    args = _parse_args(raw_argv)
     enable_dpi_awareness()
     if args.self_test:
         return _run_self_test()
 
-    cfg_path = Path(args.config).resolve() if args.config else _default_config_path()
-    worker = VisionWorker(
-        ws_url=args.ws_url,
-        config_path=cfg_path,
-        source_override=args.source,
-        no_overlay=bool(args.no_overlay),
-        fps_override=args.fps,
-    )
+    pipe_writer: io.BufferedWriter | None = None
+    orig_stdout: Any = None
+    saved_stdout_fd: int | None = None
+    target_stdout_fd: int | None = None
 
-    async def _entry() -> int:
-        loop = asyncio.get_running_loop()
-        for sig_name in ("SIGINT", "SIGTERM"):
-            sig = getattr(signal, sig_name, None)
-            if sig is not None:
-                try:
-                    loop.add_signal_handler(sig, worker.stop_event.set)
-                except (NotImplementedError, RuntimeError):
-                    pass
-        return await worker.run()
+    if args.pipe:
+        try:
+            pipe_writer, orig_stdout, saved_stdout_fd, target_stdout_fd = _open_pipe_session()
+        except (AttributeError, OSError, RuntimeError, ValueError, io.UnsupportedOperation) as exc:
+            print(f"failed to initialize --pipe stdio: {exc}", file=sys.stderr)
+            return 1
 
     try:
-        return asyncio.run(_entry())
-    except KeyboardInterrupt:
-        worker.close()
-        return 0
+        cfg_path = Path(args.config).resolve() if args.config else _default_config_path()
+        worker = VisionWorker(
+            ws_url=args.ws_url,
+            config_path=cfg_path,
+            source_override=args.source,
+            no_overlay=bool(args.no_overlay),
+            fps_override=args.fps,
+            use_pipe=bool(args.pipe),
+            pipe_writer=pipe_writer,
+        )
+
+        async def _entry() -> int:
+            loop = asyncio.get_running_loop()
+            for sig_name in ("SIGINT", "SIGTERM"):
+                sig = getattr(signal, sig_name, None)
+                if sig is not None:
+                    try:
+                        loop.add_signal_handler(sig, worker.stop_event.set)
+                    except (NotImplementedError, RuntimeError):
+                        pass
+            return await worker.run()
+
+        try:
+            return asyncio.run(_entry())
+        except KeyboardInterrupt:
+            worker.close()
+            return 0
+    finally:
+        if args.pipe:
+            _close_pipe_session(pipe_writer, orig_stdout, saved_stdout_fd, target_stdout_fd)
 
 
 if __name__ == "__main__":
+    multiprocessing.freeze_support()
     raise SystemExit(main())

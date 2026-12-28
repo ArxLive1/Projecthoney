@@ -2,10 +2,11 @@
 
 **Created & Credited to ARX** · **License: MIT**
 
-Projecthoney Desktop is a lightweight, transparent, external Roblox automation controller built with a **pure-stdlib Go backend** (`desktop/go/`), an **embedded modern Web UI** (`desktop/go/uiassets/`), and a **Python OpenCV + ONNX Runtime vision worker** (`desktop/vision/`).
+Projecthoney Desktop runs as its **own native Windows PC application window** powered by Microsoft Edge WebView2 (`github.com/jchv/go-webview2`), a **Go control backend** (`desktop/go/`), an **in-memory embedded UI** (`desktop/go/uiassets/`), and a **Python OpenCV + ONNX Runtime vision worker** (`desktop/vision/`).
 
+- **True Native Desktop Window on Windows:** Zero browser tabs, zero localhost website, zero listening TCP ports, and zero black console windows (`-ldflags="-H=windowsgui -s -w"` + `CREATE_NO_WINDOW`).
+- **Anonymous OS Pipe IPC:** Go communicates directly with the bundled `projecthoney-vision.exe` (or fallback Python worker) over anonymous `stdin`/`stdout` NDJSON pipes (`--pipe`) — closing the desktop app immediately closes the pipe with zero orphan processes.
 - **100% External Automation:** Uses OS screen capture (`mss` / Win32 client rect) and OS input (`SendInput` scan codes) only. Zero Roblox client modification or memory injection.
-- **Zero Black Console Windows on Windows:** Built with `-ldflags="-H=windowsgui -s -w"` and `CREATE_NO_WINDOW` subprocess spawning.
 - **Instant Safety First:** Dedicated global **`F3` Emergency Stop** hotkey, automatic focus-loss pausing, and sub-millisecond held-key release.
 
 ---
@@ -14,19 +15,35 @@ Projecthoney Desktop is a lightweight, transparent, external Roblox automation c
 
 | Component | Path | Responsibility |
 | --- | --- | --- |
-| Go Control Backend | `desktop/go/` | Pure-stdlib HTTP/WS server (`:8787`), Win32 DPI-aware Roblox window locator, non-blocking input controller (`SendInput` scan codes), global hotkeys (`F1`/`F2`/`F3`), Python worker supervisor |
-| Embedded GUI | `desktop/go/uiassets/` | 4-tab Obsidian & Honey Amber interface (`Dashboard`, `Vision & AI`, `Settings`, `Troubleshooting Guide`) embedded via `go:embed` |
-| Python Vision Worker | `desktop/vision/` | Per-Monitor V2 DPI-aware `mss` capture, YOLOv8/v11 ONNX Runtime detector, automatic OpenCV HSV fallback, click-through transparent overlay, synthetic test feed |
-| External Config | `desktop/config.json` | Editable runtime configuration (validated & saved atomically by the Go server) |
+| Native Go Desktop App | `desktop/go/` | WebView2 native window (`SetHtml` + `__phBridgeCall` in-memory RPC), Win32 DPI-aware Roblox window locator, non-blocking input controller (`SendInput` scan codes), global hotkeys (`F1`/`F2`/`F3`), anonymous pipe worker supervisor, plus optional `--headless-server` mode for Linux/CI |
+| Embedded GUI | `desktop/go/uiassets/` | 4-tab Obsidian & Honey Amber interface (`Dashboard`, `Vision & AI`, `Settings`, `Troubleshooting Guide`) compiled via `go:embed` and inlined into a single HTML document by `BuildNativeHTML()` |
+| Standalone Vision Worker | `desktop/vision/` | Per-Monitor V2 DPI-aware `mss` capture, YOLOv8/v11 ONNX Runtime detector, automatic OpenCV HSV fallback, click-through transparent overlay, synthetic test feed; packages into standalone `projecthoney-vision.exe` |
+| External Config | `desktop/config.json` | Editable runtime configuration (validated & saved atomically by the Go backend) |
+
+---
+
+## Windows Download & Prebuilt Releases (GitHub Actions)
+
+The workflow [`.github/workflows/desktop.yml`](../.github/workflows/desktop.yml) (**Build Projecthoney Desktop Native App**) runs on `windows-latest` whenever `desktop/` or the workflow file changes (or via manual `workflow_dispatch`).
+
+It builds, verifies PE `Subsystem == 2` (`IMAGE_SUBSYSTEM_WINDOWS_GUI`) and `--self-test` JSON on both executables, and publishes the **`Projecthoney-Desktop-Windows-x64`** workflow artifact containing:
+
+- `Projecthoney-Desktop.exe` — native WebView2 Windows PC desktop application
+- `projecthoney-vision.exe` — standalone PyInstaller `--onefile --noconsole` vision worker
+- `config.json` — default runtime configuration
+- `README.md` — this guide
+
+> **WebView2 Runtime:** Windows 11 and modern Windows 10 systems include Microsoft Edge WebView2 Runtime out of the box. If it is missing on an older system, Projecthoney Desktop shows a native Win32 dialog instead of opening a web browser tab.
 
 ---
 
 ## Prerequisites & Dependencies
 
-### Go Backend (zero external Go packages)
-- **Go 1.24+** (uses only the Go standard library — no `go get` dependencies)
+### Go Backend
+- **Go 1.24+**
+- Uses `github.com/jchv/go-webview2` for the native Windows WebView2 window; all IPC, Win32, hotkey, input, config, and headless WebSocket packages are pure Go standard library.
 
-### Python Vision Worker
+### Python Vision Worker (Development / Source Builds)
 - **Python 3.12+**
 - Packages installed in the repository virtualenv (`.venv/`):
   - `opencv-python-headless`
@@ -34,6 +51,8 @@ Projecthoney Desktop is a lightweight, transparent, external Roblox automation c
   - `numpy`
   - `mss`
   - `websockets`
+  - `pillow`
+  - `pyinstaller` (for building standalone `projecthoney-vision.exe`)
   - `pytest` (for running the test suite)
 
 Install OpenCV headless if missing:
@@ -46,9 +65,9 @@ uv pip install --python .venv/bin/python opencv-python-headless
 
 ## Building From Source
 
-### Windows Executable (no black console window)
+### Windows Native Desktop Executable (`Projecthoney-Desktop.exe`)
 
-Build directly from `desktop/go/` with `-ldflags="-H=windowsgui -s -w"` so Windows launches the binary with PE Subsystem `2` (`IMAGE_SUBSYSTEM_WINDOWS_GUI`):
+Build directly from `desktop/go/` with `-ldflags="-H=windowsgui -s -w"` so Windows launches the binary with PE Subsystem `2` (`IMAGE_SUBSYSTEM_WINDOWS_GUI`) and no console window:
 
 ```bat
 cd desktop\go
@@ -60,14 +79,36 @@ go build -ldflags="-H=windowsgui -s -w" -o ..\dist\Projecthoney-Desktop.exe ./cm
 
 Or use the helper scripts in `desktop/scripts/`:
 - `desktop/scripts/build_windows.bat` — builds `desktop/dist/Projecthoney-Desktop.exe`
-- `desktop/scripts/run_desktop.bat` — launches the desktop app cleanly on Windows
+- `desktop/scripts/run_desktop.bat` — launches the native desktop app cleanly on Windows
 - `desktop/scripts/build_all.sh` — cross-compiles both `Projecthoney-Desktop.exe` and `projecthoney-desktop-linux-amd64`
 
-### Linux Executable
+### Standalone Vision Worker (`projecthoney-vision.exe`)
+
+Bundle `desktop/vision/worker.py` into a standalone `--onefile --noconsole` executable (works on Windows and Linux via `sys.executable -m PyInstaller`):
+
+```bash
+python desktop/scripts/build_pyinstaller_vision.py
+```
+
+Output lands in `desktop/dist/projecthoney-vision.exe` (Windows) or `desktop/dist/projecthoney-vision` (Linux). Place `projecthoney-vision.exe` next to `Projecthoney-Desktop.exe` — the Go supervisor automatically discovers and launches it directly over anonymous `stdin`/`stdout` pipes before falling back to `.venv` Python.
+
+### Linux Executable (Headless / CI)
 
 ```bash
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go -C desktop/go build -ldflags="-s -w" -o ../dist/projecthoney-desktop-linux-amd64 ./cmd/projecthoney-desktop
 ```
+
+### CLI Flags
+
+| Flag | Purpose |
+| --- | --- |
+| *(none on Windows)* | Launches the native WebView2 desktop window with zero TCP ports and `--pipe` IPC to the vision worker |
+| `--headless-server` | Runs the loopback HTTP/WebSocket control server instead of a native WebView2 window (required on Linux/macOS and automated CI tests) |
+| `--config <path>` | Overrides the default `desktop/config.json` path |
+| `--port <n>` | Overrides the loopback port in headless mode (`> 0` selects headless server mode) |
+| `--no-browser` | Disables browser launching (forces headless server mode on Windows) |
+| `--no-spawn-vision` | Disables automatic spawning of the vision worker subprocess |
+| `--self-test` | Emits JSON health check (`"credits": "ARX"`, `"status": "ok"`) and exits |
 
 ### Quick Self-Test
 
@@ -114,9 +155,9 @@ Default location: `desktop/config.json` (override with `--config <path>`).
 | `name` | `"Projecthoney Desktop"` | Application display name |
 | `version` | `"1.0.0"` | Application version |
 | `credits` | `"ARX"` | Creator attribution |
-| `host` | `"127.0.0.1"` | Local loopback bind address |
-| `port` | `8787` | HTTP & WebSocket server port |
-| `open_gui_on_start` | `true` | Automatically open default browser to the GUI |
+| `host` | `"127.0.0.1"` | Loopback bind address (`--headless-server` mode only; unused in native WebView2 mode) |
+| `port` | `8787` | HTTP & WebSocket port (`--headless-server` mode only; zero TCP ports in native mode) |
+| `open_gui_on_start` | `true` | Startup GUI preference (headless compatibility; native mode always opens its desktop window) |
 
 ### `keybinds`
 | Key | Default | Description |
@@ -171,12 +212,12 @@ Normalized `{ label, enabled, x, y, w, h }` rectangles relative to the physical 
 
 ## Troubleshooting Summary
 
-See the **Troubleshooting Guide** tab inside the GUI for full expandable steps:
+See the **Troubleshooting Guide** tab inside the desktop app for full expandable steps:
 
 1. **DPI & Scaling:** Match physical pixel capture with Per-Monitor V2 awareness; prefer windowed/borderless Roblox and recalibrate normalized `screen_regions` if HUD layouts differ.
 2. **Permissions & UIPI Focus:** Run Projecthoney Desktop at the same elevation level as Roblox (standard user recommended). On macOS enable Screen Recording & Accessibility; on Linux use X11/XWayland for live capture (`synthetic` works headless and on Wayland).
 3. **Antivirus & SmartScreen False Positives:** Unsigned Go `windowsgui` and Python/PyInstaller builds often trigger heuristic warnings. Verify SHA-256 checksums against GitHub Releases, build from source for full transparency, submit false positives to Microsoft Defender, or optionally add a folder exclusion in Windows Security at your own discretion.
-4. **ONNX Models & Transparent Overlay:** Drop YOLOv8/v11 `.onnx` models (with optional `<stem>.classes.json`) into `models/`, or rely on automatic OpenCV HSV fallback. Windows overlays use `WS_EX_TRANSPARENT | WS_EX_NOACTIVATE` so clicks pass through without stealing focus; headless Linux safely degrades to metadata tracking.
+4. **ONNX Models, WebView2 & Transparent Overlay:** Drop YOLOv8/v11 `.onnx` models (with optional `<stem>.classes.json`) into `models/`, or rely on automatic OpenCV HSV fallback. Windows 10/11 includes WebView2 for the native window; overlays use `WS_EX_TRANSPARENT | WS_EX_NOACTIVATE` so clicks pass through without stealing focus, while headless Linux safely degrades to metadata tracking.
 
 ---
 

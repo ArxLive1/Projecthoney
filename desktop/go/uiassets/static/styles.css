@@ -792,6 +792,12 @@ html.no-native-switch input[type="checkbox"][switch]:checked::before {
   gap: 0.65rem;
 }
 
+.two-field-row[hidden],
+.dirty-badge[hidden],
+.status-banner[hidden] {
+  display: none;
+}
+
 .block-label,
 .range-field {
   display: flex;

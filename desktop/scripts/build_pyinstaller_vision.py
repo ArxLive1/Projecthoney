@@ -1,0 +1,132 @@
+"""Build standalone Projecthoney Desktop vision worker with PyInstaller.
+
+Credits: ARX
+Produces desktop/dist/projecthoney-vision.exe on Windows or
+desktop/dist/projecthoney-vision on Linux/macOS using --onefile --noconsole.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import subprocess
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+DESKTOP_DIR = REPO_ROOT / "desktop"
+DIST_DIR = DESKTOP_DIR / "dist"
+WORK_DIR = DESKTOP_DIR / "build" / "pyinstaller"
+ENTRYPOINT = DESKTOP_DIR / "vision" / "worker.py"
+BINARY_NAME = "projecthoney-vision"
+
+REQUIRED_HIDDEN_IMPORTS = (
+    "desktop",
+    "desktop.vision",
+    "desktop.vision.capture",
+    "desktop.vision.detector",
+    "desktop.vision.overlay",
+)
+
+OPTIONAL_HIDDEN_IMPORTS = (
+    "cv2",
+    "onnxruntime",
+    "mss",
+    "websockets",
+    "websockets.asyncio.client",
+    "numpy",
+    "PIL",
+    "PIL.Image",
+    "tkinter",
+)
+
+OPTIONAL_COLLECT_ALL = (
+    "onnxruntime",
+)
+
+OPTIONAL_COLLECT_SUBMODULES = (
+    "mss",
+)
+
+
+def _module_available(module_name: str) -> bool:
+    try:
+        return importlib.util.find_spec(module_name) is not None
+    except (ImportError, ModuleNotFoundError, ValueError):
+        return False
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def build() -> Path:
+    if not _module_available("PyInstaller"):
+        print("PyInstaller is not installed. Install it with: pip install pyinstaller", file=sys.stderr)
+        sys.exit(1)
+
+    DIST_DIR.mkdir(parents=True, exist_ok=True)
+    WORK_DIR.mkdir(parents=True, exist_ok=True)
+
+    hidden_imports = list(REQUIRED_HIDDEN_IMPORTS)
+    skipped_optional: list[str] = []
+    for mod in OPTIONAL_HIDDEN_IMPORTS:
+        if _module_available(mod):
+            hidden_imports.append(mod)
+        else:
+            skipped_optional.append(mod)
+
+    collect_all = [pkg for pkg in OPTIONAL_COLLECT_ALL if _module_available(pkg)]
+    collect_submodules = [pkg for pkg in OPTIONAL_COLLECT_SUBMODULES if _module_available(pkg)]
+
+    if skipped_optional:
+        print(f"[build] Skipping unavailable optional module(s): {', '.join(skipped_optional)}")
+
+    cmd = [
+        sys.executable,
+        "-m",
+        "PyInstaller",
+        "--onefile",
+        "--noconsole",
+        "--clean",
+        "--noconfirm",
+        "--name",
+        BINARY_NAME,
+        "--distpath",
+        str(DIST_DIR),
+        "--workpath",
+        str(WORK_DIR),
+        "--specpath",
+        str(WORK_DIR),
+        "--paths",
+        str(REPO_ROOT),
+    ]
+    for pkg in collect_all:
+        cmd.extend(["--collect-all", pkg])
+    for pkg in collect_submodules:
+        cmd.extend(["--collect-submodules", pkg])
+    for mod in hidden_imports:
+        cmd.extend(["--hidden-import", mod])
+    cmd.append(str(ENTRYPOINT))
+
+    out_filename = f"{BINARY_NAME}.exe" if sys.platform == "win32" else BINARY_NAME
+    print(f"[build] Projecthoney Desktop Vision (ARX) -> desktop/dist/{out_filename}")
+    subprocess.run(cmd, cwd=REPO_ROOT, check=True)
+
+    out_path = DIST_DIR / out_filename
+    if not out_path.is_file():
+        print(f"Expected output binary not found: {out_path}", file=sys.stderr)
+        sys.exit(1)
+
+    sha256 = _sha256_file(out_path)
+    size_mib = out_path.stat().st_size / (1024 * 1024)
+    print(f"[done] Built {out_path.relative_to(REPO_ROOT)} size={size_mib:.2f} MiB sha256={sha256}")
+    return out_path
+
+
+if __name__ == "__main__":
+    build()

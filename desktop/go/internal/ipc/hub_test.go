@@ -4,6 +4,10 @@
 package ipc
 
 import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"io"
 	"path/filepath"
 	"testing"
 	"time"
@@ -124,5 +128,144 @@ func TestPickPriorityTargetOrdering(t *testing.T) {
 	got := pickPriorityTarget(objs, []string{"token_link", "rare_drop", "pollen_bubble"})
 	if got == nil || got.Label != "token_link" {
 		t.Fatalf("expected token_link, got %+v", got)
+	}
+}
+
+func TestServeVisionPipe(t *testing.T) {
+	hub := NewHub(config.Default(), "", nil)
+
+	// fromWorker -> hub (stdin of ServeVisionPipe)
+	workerOutR, workerOutW := io.Pipe()
+	// hub -> worker (stdout/writer of ServeVisionPipe)
+	workerInR, workerInW := io.Pipe()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	nativeCh := make(chan StatusSnapshot, 4)
+	go hub.SubscribeNativeUI(ctx, func(s StatusSnapshot) {
+		select {
+		case nativeCh <- s:
+		default:
+		}
+	})
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		hub.ServeVisionPipe(workerOutR, workerInW)
+	}()
+
+	// Verify initial config_update NDJSON line arrives immediately.
+	sc := bufio.NewScanner(workerInR)
+	if !sc.Scan() {
+		t.Fatalf("expected initial config_update line, err=%v", sc.Err())
+	}
+	var initMsg map[string]any
+	if err := json.Unmarshal(sc.Bytes(), &initMsg); err != nil {
+		t.Fatalf("invalid initial config_update JSON: %v", err)
+	}
+	if initMsg["type"] != "config_update" {
+		t.Fatalf("expected config_update, got %+v", initMsg)
+	}
+
+	// Send vision_hello + blank line + detections over NDJSON pipe.
+	_, err := io.WriteString(workerOutW,
+		`{"type":"vision_hello","version":"1.0.0","backend":"synthetic_pipe","onnx_loaded":false,"loaded_models":[],"opencv_version":"4.10.0","overlay_supported":false}`+"\n\n"+
+			`{"type":"detections","seq":7,"fps":30.0,"inference_ms":2.5,"backend":"synthetic_pipe","overlay_active":false,"objects":[{"label":"token_link","confidence":0.88,"nx":0.5,"ny":0.5,"nw":0.04,"nh":0.04,"region":"field_play_area","source":"synthetic"}]}`+"\n",
+	)
+	if err != nil {
+		t.Fatalf("write vision pipe messages: %v", err)
+	}
+
+	deadline := time.After(2 * time.Second)
+	for {
+		st := hub.Status()
+		if st.VisionConnected && st.FrameSeq == 7 && st.VisionBackend == "synthetic_pipe" {
+			break
+		}
+		select {
+		case <-deadline:
+			t.Fatalf("timed out waiting for detections over pipe: %+v", hub.Status())
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+
+	// Trigger broadcast and verify worker receives emergency_stop JSON line.
+	hub.EmergencyStop("pipe estop test")
+	if !sc.Scan() {
+		t.Fatalf("expected emergency_stop line on worker pipe, err=%v", sc.Err())
+	}
+	var estopMsg map[string]any
+	if err := json.Unmarshal(sc.Bytes(), &estopMsg); err != nil {
+		t.Fatalf("invalid emergency_stop JSON: %v", err)
+	}
+	if estopMsg["type"] != "emergency_stop" {
+		t.Fatalf("expected emergency_stop, got %+v", estopMsg)
+	}
+
+	// Close worker output (EOF) and verify ServeVisionPipe exits and resets visionConnected.
+	_ = workerOutW.Close()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("ServeVisionPipe did not exit after EOF")
+	}
+	if hub.Status().VisionConnected {
+		t.Fatalf("expected visionConnected=false after pipe EOF")
+	}
+	_ = workerInR.Close()
+}
+
+func TestSubscribeNativeUI(t *testing.T) {
+	hub := NewHub(config.Default(), "", nil)
+	ctx, cancel := context.WithCancel(context.Background())
+
+	gotCh := make(chan StatusSnapshot, 8)
+	subDone := make(chan struct{})
+	go func() {
+		defer close(subDone)
+		hub.SubscribeNativeUI(ctx, func(snap StatusSnapshot) {
+			gotCh <- snap
+		})
+	}()
+
+	// Initial snapshot should arrive immediately.
+	select {
+	case snap := <-gotCh:
+		if snap.State != StateIdle {
+			t.Fatalf("expected initial idle state, got %q", snap.State)
+		}
+	case <-time.After(time.Second):
+		t.Fatalf("timed out waiting for initial native UI snapshot")
+	}
+
+	// State mutation should push updated snapshot to native UI subscriber.
+	hub.Pause("native UI test")
+	deadline := time.After(time.Second)
+	for {
+		select {
+		case snap := <-gotCh:
+			if snap.State == StatePaused {
+				goto pausedSeen
+			}
+		case <-deadline:
+			t.Fatalf("timed out waiting for paused snapshot on native UI")
+		}
+	}
+
+pausedSeen:
+	cancel()
+	select {
+	case <-subDone:
+	case <-time.After(time.Second):
+		t.Fatalf("SubscribeNativeUI did not exit after context cancel")
+	}
+
+	// Verify subscriber was removed from hub map.
+	hub.clientsMu.RLock()
+	remaining := len(hub.nativeUISubs)
+	hub.clientsMu.RUnlock()
+	if remaining != 0 {
+		t.Fatalf("expected 0 remaining nativeUISubs, got %d", remaining)
 	}
 }

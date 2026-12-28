@@ -4,9 +4,12 @@
 package ipc
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"runtime"
 	"strings"
 	"sync"
@@ -29,9 +32,12 @@ const (
 	uiChannelCap   = 1
 	visionChanCap  = 8
 	uiBroadcastInt = 250 * time.Millisecond
+
+	pipeScannerInitBuf = 64 * 1024
+	pipeScannerMaxBuf  = 2 * 1024 * 1024
 )
 
-// Detection mirrors the normalized + pixel bounding-box contract from Python /ws/vision.
+// Detection mirrors the normalized + pixel bounding-box contract from Python vision workers.
 type Detection struct {
 	Label      string  `json:"label"`
 	Confidence float64 `json:"confidence"`
@@ -54,7 +60,7 @@ type LogEntry struct {
 	Msg   string `json:"msg"`
 }
 
-// StatusSnapshot matches the exact JSON payload returned by GET /api/status and /ws/ui.
+// StatusSnapshot matches the exact JSON payload returned by GET /api/status, /ws/ui, and native bridge.
 type StatusSnapshot struct {
 	App              string              `json:"app"`
 	Version          string              `json:"version"`
@@ -76,8 +82,15 @@ type StatusSnapshot struct {
 }
 
 type visionClient struct {
-	conn   *ws.Conn
-	sendCh chan []byte
+	writeMu   sync.Mutex
+	writeLine func([]byte) error
+	sendCh    chan []byte
+}
+
+func (vc *visionClient) send(payload []byte) error {
+	vc.writeMu.Lock()
+	defer vc.writeMu.Unlock()
+	return vc.writeLine(payload)
 }
 
 type uiClient struct {
@@ -85,7 +98,11 @@ type uiClient struct {
 	sendCh chan []byte // size-1 drop-stale channel so slow browsers never stall input/vision
 }
 
-// Hub coordinates config, safety state machine, input controller, Roblox window state, and WS clients.
+type nativeUISub struct {
+	ch chan StatusSnapshot // size-1 drop-stale channel so slow WebView UI never stalls input/vision
+}
+
+// Hub coordinates config, safety state machine, input controller, Roblox window state, and IPC clients.
 type Hub struct {
 	configPath string
 	inputCtrl  *input.Controller
@@ -117,6 +134,7 @@ type Hub struct {
 	clientsMu     sync.RWMutex
 	visionClients map[*visionClient]struct{}
 	uiClients     map[*uiClient]struct{}
+	nativeUISubs  map[*nativeUISub]struct{}
 }
 
 // NewHub initializes a state hub wired to an input controller and config file path.
@@ -138,6 +156,7 @@ func NewHub(cfg config.Config, configPath string, inputCtrl *input.Controller) *
 		logs:          make([]LogEntry, 0, 32),
 		visionClients: make(map[*visionClient]struct{}),
 		uiClients:     make(map[*uiClient]struct{}),
+		nativeUISubs:  make(map[*nativeUISub]struct{}),
 	}
 	h.AddLog("info", "Projecthoney Desktop initialized (ARX)")
 	return h
@@ -496,7 +515,7 @@ func (h *Hub) RunMonitor(ctx context.Context) {
 			h.checkLiveWindowFocus()
 		case <-uiTicker.C:
 			h.clientsMu.RLock()
-			hasUI := len(h.uiClients) > 0
+			hasUI := len(h.uiClients) > 0 || len(h.nativeUISubs) > 0
 			h.clientsMu.RUnlock()
 			if hasUI {
 				h.pushUIStatus()
@@ -583,35 +602,91 @@ func (h *Hub) broadcastVision(msg any) {
 	h.clientsMu.RUnlock()
 }
 
+// SubscribeNativeUI streams throttled status snapshots to a native desktop UI callback
+// using a size-1 drop-stale channel so a slow UI never stalls input or vision loops.
+func (h *Hub) SubscribeNativeUI(ctx context.Context, onStatus func(StatusSnapshot)) {
+	if onStatus == nil {
+		return
+	}
+	sub := &nativeUISub{
+		ch: make(chan StatusSnapshot, uiChannelCap),
+	}
+	h.clientsMu.Lock()
+	h.nativeUISubs[sub] = struct{}{}
+	h.clientsMu.Unlock()
+
+	defer func() {
+		h.clientsMu.Lock()
+		delete(h.nativeUISubs, sub)
+		h.clientsMu.Unlock()
+	}()
+
+	// Queue an immediate initial snapshot non-blockingly.
+	select {
+	case sub.ch <- h.Status():
+	default:
+	}
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case snap := <-sub.ch:
+			onStatus(snap)
+		}
+	}
+}
+
 func (h *Hub) pushUIStatus() {
 	h.clientsMu.RLock()
-	if len(h.uiClients) == 0 {
-		h.clientsMu.RUnlock()
-		return
-	}
+	hasWS := len(h.uiClients) > 0
+	hasNative := len(h.nativeUISubs) > 0
 	h.clientsMu.RUnlock()
-
-	msg := map[string]any{
-		"type": "status",
-		"data": h.Status(),
-	}
-	data, err := json.Marshal(msg)
-	if err != nil {
+	if !hasWS && !hasNative {
 		return
+	}
+
+	snap := h.Status()
+	var data []byte
+	if hasWS {
+		msg := map[string]any{
+			"type": "status",
+			"data": snap,
+		}
+		if encoded, err := json.Marshal(msg); err == nil {
+			data = encoded
+		}
 	}
 
 	h.clientsMu.RLock()
-	for uc := range h.uiClients {
-		// Non-blocking size-1 channel: drop stale snapshot if browser is slow.
+	if data != nil {
+		for uc := range h.uiClients {
+			// Non-blocking size-1 channel: drop stale snapshot if browser is slow.
+			select {
+			case uc.sendCh <- data:
+			default:
+				select {
+				case <-uc.sendCh:
+				default:
+				}
+				select {
+				case uc.sendCh <- data:
+				default:
+				}
+			}
+		}
+	}
+	for sub := range h.nativeUISubs {
+		// Non-blocking size-1 channel: drop stale snapshot if native UI is slow.
 		select {
-		case uc.sendCh <- data:
+		case sub.ch <- snap:
 		default:
 			select {
-			case <-uc.sendCh:
+			case <-sub.ch:
 			default:
 			}
 			select {
-			case uc.sendCh <- data:
+			case sub.ch <- snap:
 			default:
 			}
 		}
@@ -619,11 +694,10 @@ func (h *Hub) pushUIStatus() {
 	h.clientsMu.RUnlock()
 }
 
-// ServeVisionWS manages one Python /ws/vision WebSocket connection until disconnect.
-func (h *Hub) ServeVisionWS(conn *ws.Conn) {
+func (h *Hub) registerVisionClient(writeLine func([]byte) error, label string) (*visionClient, []byte) {
 	vc := &visionClient{
-		conn:   conn,
-		sendCh: make(chan []byte, visionChanCap),
+		writeLine: writeLine,
+		sendCh:    make(chan []byte, visionChanCap),
 	}
 	h.clientsMu.Lock()
 	h.visionClients[vc] = struct{}{}
@@ -636,26 +710,52 @@ func (h *Hub) ServeVisionWS(conn *ws.Conn) {
 	estop := h.emergencyStopped
 	win := h.lastWindow
 	h.mu.Unlock()
-	h.AddLog("info", "Vision worker connected on /ws/vision")
+	h.AddLog("info", fmt.Sprintf("Vision worker connected on %s", label))
+
+	initData, _ := json.Marshal(map[string]any{
+		"type":              "config_update",
+		"config":            cfg,
+		"state":             state,
+		"emergency_stopped": estop,
+		"window":            win,
+	})
+	return vc, initData
+}
+
+func (h *Hub) unregisterVisionClient(vc *visionClient) int {
+	h.clientsMu.Lock()
+	delete(h.visionClients, vc)
+	remaining := len(h.visionClients)
+	h.clientsMu.Unlock()
+	return remaining
+}
+
+func (h *Hub) finalizeVisionDisconnect(remaining int, label string) {
+	h.mu.Lock()
+	if remaining == 0 {
+		h.visionConnected = false
+	}
+	h.mu.Unlock()
+	h.AddLog("info", fmt.Sprintf("Vision worker disconnected from %s", label))
+	h.pushUIStatus()
+}
+
+// ServeVisionWS manages one Python /ws/vision WebSocket connection until disconnect.
+func (h *Hub) ServeVisionWS(conn *ws.Conn) {
+	vc, initData := h.registerVisionClient(conn.WriteText, "/ws/vision")
 
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		for payload := range vc.sendCh {
-			if err := conn.WriteText(payload); err != nil {
+			if err := vc.send(payload); err != nil {
 				return
 			}
 		}
 	}()
 
 	// Send initial config + state immediately upon connection.
-	if initData, err := json.Marshal(map[string]any{
-		"type":              "config_update",
-		"config":            cfg,
-		"state":             state,
-		"emergency_stopped": estop,
-		"window":            win,
-	}); err == nil {
+	if len(initData) > 0 {
 		select {
 		case vc.sendCh <- initData:
 		default:
@@ -664,22 +764,11 @@ func (h *Hub) ServeVisionWS(conn *ws.Conn) {
 	h.pushUIStatus()
 
 	defer func() {
-		h.clientsMu.Lock()
-		delete(h.visionClients, vc)
-		remaining := len(h.visionClients)
-		h.clientsMu.Unlock()
-
+		remaining := h.unregisterVisionClient(vc)
 		close(vc.sendCh)
 		<-done
 		_ = conn.Close(ws.CloseNormal, "bye")
-
-		h.mu.Lock()
-		if remaining == 0 {
-			h.visionConnected = false
-		}
-		h.mu.Unlock()
-		h.AddLog("info", "Vision worker disconnected from /ws/vision")
-		h.pushUIStatus()
+		h.finalizeVisionDisconnect(remaining, "/ws/vision")
 	}()
 
 	for {
@@ -691,6 +780,86 @@ func (h *Hub) ServeVisionWS(conn *ws.Conn) {
 			continue
 		}
 		h.handleVisionMessage(payload)
+	}
+}
+
+// ServeVisionPipe manages one anonymous OS pipe (NDJSON over stdin/stdout) vision worker session.
+func (h *Hub) ServeVisionPipe(r io.Reader, w io.WriteCloser) {
+	var closeOnce sync.Once
+	closeWriter := func() {
+		if w != nil {
+			closeOnce.Do(func() {
+				_ = w.Close()
+			})
+		}
+	}
+	if r == nil {
+		h.AddLog("warn", "Vision pipe started with nil reader")
+		closeWriter()
+		return
+	}
+
+	writeLine := func(payload []byte) error {
+		if w == nil {
+			return io.ErrClosedPipe
+		}
+		line := make([]byte, len(payload)+1)
+		copy(line, payload)
+		line[len(payload)] = '\n'
+		n, err := w.Write(line)
+		if err != nil {
+			return err
+		}
+		if n != len(line) {
+			return io.ErrShortWrite
+		}
+		return nil
+	}
+
+	vc, initData := h.registerVisionClient(writeLine, "stdio pipe")
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for payload := range vc.sendCh {
+			if err := vc.send(payload); err != nil {
+				return
+			}
+		}
+	}()
+
+	if len(initData) > 0 {
+		select {
+		case vc.sendCh <- initData:
+		default:
+		}
+	}
+	h.pushUIStatus()
+
+	defer func() {
+		remaining := h.unregisterVisionClient(vc)
+		close(vc.sendCh)
+		select {
+		case <-done:
+		case <-time.After(250 * time.Millisecond):
+			closeWriter()
+			<-done
+		}
+		closeWriter()
+		h.finalizeVisionDisconnect(remaining, "stdio pipe")
+	}()
+
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, pipeScannerInitBuf), pipeScannerMaxBuf)
+	for sc.Scan() {
+		line := bytes.TrimSpace(sc.Bytes())
+		if len(line) == 0 {
+			continue
+		}
+		h.handleVisionMessage(line)
+	}
+	if err := sc.Err(); err != nil {
+		h.AddLog("warn", fmt.Sprintf("Vision pipe read error: %v", err))
 	}
 }
 

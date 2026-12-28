@@ -393,7 +393,7 @@
                       <input id="cfg-release-pause" type="checkbox" switch checked>
                     </label>
                     <label class="switch-row" for="cfg-open-gui">
-                      <span>Open Browser GUI on Startup</span>
+                      <span>Open GUI Window on Startup</span>
                       <input id="cfg-open-gui" type="checkbox" switch checked>
                     </label>
                   </div>
@@ -405,13 +405,13 @@
                     <span>Roblox Process Names (comma-separated)</span>
                     <input id="cfg-proc-names" type="text" value="RobloxPlayerBeta.exe, Windows10Universal.exe">
                   </label>
-                  <div class="two-field-row">
+                  <div class="two-field-row" id="headless-network-row">
                     <label class="block-label" for="cfg-app-host">
-                      <span>Local Host</span>
+                      <span>Local Host (Headless)</span>
                       <input id="cfg-app-host" type="text" value="127.0.0.1" readonly>
                     </label>
                     <label class="block-label" for="cfg-app-port">
-                      <span>HTTP/WS Port</span>
+                      <span>HTTP/WS Port (Headless)</span>
                       <input id="cfg-app-port" type="number" min="1024" max="65535" value="8787">
                     </label>
                   </div>
@@ -531,7 +531,7 @@
                   <ul>
                     <li><strong>Why Unsigned Binaries Trigger Warnings:</strong> Projecthoney Desktop ships open-source Go <code>-ldflags="-H=windowsgui"</code> executables and Python/PyInstaller vision workers without an expensive commercial EV code-signing certificate. Combined with screen capture and <code>SendInput</code> APIs, heuristic scanners and SmartScreen frequently flag newly compiled builds as unknown or suspicious even though the code performs zero Roblox client or memory injection.</li>
                     <li><strong>Verify SHA-256 Checksums:</strong> Always compare downloaded executables against the published <code>SHA256SUMS.txt</code> from GitHub Releases before launching (on Windows PowerShell: <code>Get-FileHash .\Projecthoney-Desktop.exe -Algorithm SHA256</code>).</li>
-                    <li><strong>Build Directly From Source:</strong> The most transparent option is auditing the source code and compiling locally using <code>desktop/scripts/build_windows.bat</code> or <code>desktop/scripts/build_all.sh</code>. Every Go file is pure stdlib with zero third-party Go dependencies.</li>
+                    <li><strong>Build Directly From Source:</strong> The most transparent option is auditing the source code and compiling locally using <code>desktop/scripts/build_windows.bat</code> or <code>desktop/scripts/build_all.sh</code>, plus <code>desktop/scripts/build_pyinstaller_vision.py</code> for the standalone vision worker. The backend uses <code>go-webview2</code> for the native Windows window and pure Go stdlib for IPC and Win32 control layers.</li>
                     <li><strong>Submit False Positives &amp; Optional Exclusions:</strong> If Microsoft Defender quarantines a verified build, you can submit the file directly to Microsoft Security Intelligence as a false positive. Users who have verified the binary checksum or built it from source may also optionally add a folder exclusion in <em>Windows Security → Virus &amp; threat protection → Manage settings → Exclusions</em> at their own discretion.</li>
                   </ul>
                 </div>
@@ -566,7 +566,7 @@
         <h1 id="shutdown-dialog-title">Shut down Projecthoney Desktop?</h1>
       </div>
       <p class="dialog-copy">
-        This immediately releases all held keyboard and mouse inputs, terminates the Python vision worker, and stops the local HTTP/WebSocket control server.
+        This immediately releases all held keyboard and mouse inputs, terminates the vision worker, and shuts down Projecthoney Desktop.
       </p>
       <form method="dialog" class="dialog-actions">
         <button type="submit" value="cancel" class="btn" autofocus>Cancel</button>

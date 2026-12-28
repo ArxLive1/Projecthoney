@@ -114,6 +114,7 @@
   let pollTimer = null;
   let shutdownRequested = false;
 
+  const isNativeApp = Boolean(window.__PH_NATIVE_APP || typeof window.__phBridgeCall === 'function');
   const hasNativeSwitch = 'switch' in HTMLInputElement.prototype;
   const hasNativeFocusGroup = Object.hasOwn(HTMLElement.prototype, 'focusGroup');
   const hasInvokerCommands = Object.hasOwn(HTMLButtonElement.prototype, 'commandForElement');
@@ -364,8 +365,27 @@
     if (flag) flag.hidden = !dirty;
   }
 
-  // ---- HTTP Helpers ----
+  // ---- IPC / HTTP Helpers ----
   async function apiRequest(url, options = {}) {
+    if (typeof window.__phBridgeCall === 'function') {
+      const method = options.method || 'GET';
+      const bodyStr =
+        typeof options.body === 'string'
+          ? options.body
+          : options.body
+            ? JSON.stringify(options.body)
+            : '';
+      const raw = await window.__phBridgeCall(url, method, bodyStr);
+      const data = typeof raw === 'string' ? (raw ? JSON.parse(raw) : null) : raw;
+      if (data && data.ok === false && data.error) {
+        throw new Error(data.error);
+      }
+      return data;
+    }
+    if (isNativeApp) {
+      throw new Error('Native desktop bridge is unavailable.');
+    }
+
     const opts = {
       headers: { 'Content-Type': 'application/json' },
       ...options,
@@ -418,7 +438,12 @@
         body: JSON.stringify({ action: 'shutdown' }),
       });
       setConnectionState('offline', 'Shut down');
-      setText('dash-state-reason', 'Desktop app is shutting down. You may close this tab.');
+      setText(
+        'dash-state-reason',
+        isNativeApp
+          ? 'Projecthoney Desktop is closing. All inputs released.'
+          : 'Desktop app is shutting down. You may close this tab.'
+      );
       showSettingsBanner('Shutdown signal sent. All held inputs released.', 'ok');
     } catch (err) {
       shutdownRequested = false;
@@ -1210,17 +1235,32 @@
     });
   }
 
-  // ---- WebSocket + Polling Fallback ----
+  // ---- WebSocket + Polling Fallback (Headless) & Native Push Bridge ----
+  window.__phReceiveStatus = (snap) => {
+    if (shutdownRequested) return;
+    try {
+      const obj = typeof snap === 'string' ? JSON.parse(snap) : snap;
+      renderStatus(obj);
+      setConnectionState('ws', 'Native App');
+    } catch {
+      // Ignore malformed status snapshot
+    }
+  };
+
   async function refreshStatusOnce() {
     if (shutdownRequested) return;
     try {
       const snap = await apiRequest('/api/status', { method: 'GET' });
       renderStatus(snap);
-      if (!ws || ws.readyState !== WebSocket.OPEN) {
+      if (isNativeApp) {
+        setConnectionState('ws', 'Native App');
+      } else if (!ws || ws.readyState !== WebSocket.OPEN) {
         setConnectionState('polling', 'Polling');
       }
     } catch {
-      if (!ws || ws.readyState !== WebSocket.OPEN) {
+      if (isNativeApp) {
+        setConnectionState('offline', 'Bridge Error');
+      } else if (!ws || ws.readyState !== WebSocket.OPEN) {
         setConnectionState('offline', 'Offline');
       }
     }
@@ -1381,6 +1421,24 @@
     byId('btn-reset-config')?.addEventListener('click', resetConfigDefaults);
   }
 
+  function disableBrowserisms() {
+    document.addEventListener('contextmenu', (e) => {
+      const target = e.target;
+      if (target instanceof Element && target.closest('input, textarea, [contenteditable]')) {
+        return;
+      }
+      e.preventDefault();
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (capturingKey) return;
+      const key = e.key ? e.key.toLowerCase() : '';
+      if (e.key === 'F5' || ((e.ctrlKey || e.metaKey) && key === 'r')) {
+        e.preventDefault();
+      }
+    });
+  }
+
   // ---- Boot ----
   function init() {
     syncSwitchFallback();
@@ -1392,6 +1450,16 @@
     populateConfigForms(currentConfig);
     wireEvents();
     drawVisionCanvas();
+
+    if (isNativeApp) {
+      setConnectionState('ws', 'Native App');
+      const netRow = byId('headless-network-row');
+      if (netRow) netRow.hidden = true;
+      disableBrowserisms();
+      fetchConfig();
+      refreshStatusOnce();
+      return;
+    }
 
     // Load initial config and status, then attach live WS (with polling fallback)
     fetchConfig();

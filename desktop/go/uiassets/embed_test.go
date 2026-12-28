@@ -1,0 +1,74 @@
+// Projecthoney Desktop — Embedded GUI Asset Tests
+// Created & Credited to ARX
+// SPDX-License-Identifier: MIT
+
+package uiassets
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestBuildNativeHTML(t *testing.T) {
+	doc, err := BuildNativeHTML()
+	if err != nil {
+		t.Fatalf("BuildNativeHTML() failed: %v", err)
+	}
+
+	if len(doc) == 0 {
+		t.Fatal("BuildNativeHTML() returned empty document")
+	}
+	if len(doc) >= 300000 {
+		t.Fatalf("BuildNativeHTML() document too large: %d bytes (limit < 300000)", len(doc))
+	}
+
+	forbiddenTags := []string{
+		`/styles.css`,
+		`/app.js`,
+	}
+	for _, tag := range forbiddenTags {
+		if strings.Contains(doc, tag) {
+			t.Errorf("BuildNativeHTML() still contains external asset reference %q", tag)
+		}
+	}
+
+	requiredTokens := []string{
+		"ARX",
+		"Dashboard",
+		"Vision &amp; AI",
+		"Settings",
+		"Troubleshooting Guide",
+		"headless-network-row",
+		"__phBridgeCall",
+		"__phReceiveStatus",
+		"<style>",
+		"</style>",
+		"<script>",
+		"</script>",
+	}
+	for _, tok := range requiredTokens {
+		if !strings.Contains(doc, tok) {
+			t.Errorf("BuildNativeHTML() missing required token %q", tok)
+		}
+	}
+
+	// Ensure script block only closes once (at the end of the inlined app.js).
+	if count := strings.Count(strings.ToLower(doc), "</script"); count != 1 {
+		t.Errorf("BuildNativeHTML() expected exactly 1 closing script tag, got %d", count)
+	}
+}
+
+func TestSubFS(t *testing.T) {
+	sub, err := SubFS()
+	if err != nil {
+		t.Fatalf("SubFS() failed: %v", err)
+	}
+	for _, name := range []string{"index.html", "styles.css", "app.js"} {
+		f, err := sub.Open(name)
+		if err != nil {
+			t.Errorf("SubFS().Open(%q) failed: %v", name, err)
+			continue
+		}
+		_ = f.Close()
+	}
+}

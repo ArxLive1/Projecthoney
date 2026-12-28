@@ -1,4 +1,4 @@
-// Projecthoney Desktop - Main Entrypoint
+// Projecthoney Desktop - Main Entrypoint (Native WebView2 & Headless IPC)
 // MIT License - Copyright (c) 2026 ARX
 
 package main
@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"sync"
 	"syscall"
@@ -78,11 +79,12 @@ func runSelfTest() {
 
 func main() {
 	var (
-		configFlag    = flag.String("config", "", "Path to external config.json")
-		portFlag      = flag.Int("port", 0, "Override listening port (1-65535)")
-		noBrowser     = flag.Bool("no-browser", false, "Do not open dashboard browser automatically")
-		noSpawnVision = flag.Bool("no-spawn-vision", false, "Do not spawn the Python vision worker")
-		selfTest      = flag.Bool("self-test", false, "Print self-test JSON and exit 0")
+		configFlag     = flag.String("config", "", "Path to external config.json")
+		portFlag       = flag.Int("port", 0, "Override listening port (1-65535; implies headless server mode)")
+		noBrowser      = flag.Bool("no-browser", false, "Do not open dashboard browser automatically (implies headless server mode)")
+		headlessServer = flag.Bool("headless-server", false, "Run headless loopback IPC server instead of native desktop window (for CI/tests)")
+		noSpawnVision  = flag.Bool("no-spawn-vision", false, "Do not spawn the Python vision worker")
+		selfTest       = flag.Bool("self-test", false, "Print self-test JSON and exit 0")
 	)
 	flag.Parse()
 
@@ -109,11 +111,6 @@ func main() {
 			log.Fatalf("invalid --port %d (must be 1..65535)", *portFlag)
 		}
 		cfg.App.Port = *portFlag
-	}
-
-	webFS, err := uiassets.SubFS()
-	if err != nil {
-		log.Fatalf("failed to mount embedded uiassets: %v", err)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -149,18 +146,82 @@ func main() {
 	_ = hk.Start(ctx)
 	defer hk.Stop()
 
+	sigCh := make(chan os.Signal, 2)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sigCh)
+
+	nativeMode := runtime.GOOS == "windows" && !*headlessServer && !*noBrowser && *portFlag == 0
+	if nativeMode {
+		go func() {
+			select {
+			case sig := <-sigCh:
+				hub.AddLog("info", fmt.Sprintf("Received signal %s; shutting down", sig))
+				hub.BroadcastShutdown()
+				triggerShutdown()
+			case <-ctx.Done():
+			}
+		}()
+
+		var sup *proc.Supervisor
+		if !*noSpawnVision {
+			sup = proc.NewSupervisor(proc.Options{
+				UsePipe:       true,
+				PipeHandler:   hub.ServeVisionPipe,
+				ConfigPath:    configPath,
+				CaptureSource: cfg.Vision.CaptureSource,
+				Overlay:       cfg.Vision.OverlayEnabled,
+				LogFn:         hub.AddLog,
+			})
+			sup.Start(ctx)
+		}
+
+		htmlDoc, buildErr := uiassets.BuildNativeHTML()
+		if buildErr != nil {
+			_ = inputCtrl.ReleaseAll()
+			if sup != nil {
+				sup.Stop()
+			}
+			log.Fatalf("failed to build embedded native UI HTML: %v", buildErr)
+		}
+
+		uiSrv := ui.NewServer(hub, nil)
+		hub.AddLog("info", fmt.Sprintf("%s v%s starting native desktop window (Credits: %s)", cfg.App.Name, cfg.App.Version, cfg.App.Credits))
+		nativeErr := ui.RunNativeWindow(ctx, cfg, hub, uiSrv, htmlDoc, func() {
+			hub.BroadcastShutdown()
+			triggerShutdown()
+		})
+
+		hub.BroadcastShutdown()
+		triggerShutdown()
+		_ = inputCtrl.ReleaseAll()
+		if sup != nil {
+			sup.Stop()
+		}
+		_ = inputCtrl.ReleaseAll()
+		if nativeErr != nil {
+			log.Fatalf("native desktop window error: %v", nativeErr)
+		}
+		return
+	}
+
+	// Headless loopback IPC server mode (CI, E2E tests, Linux/macOS dev).
+	webFS, err := uiassets.SubFS()
+	if err != nil {
+		log.Fatalf("failed to mount embedded uiassets: %v", err)
+	}
+
 	addr := net.JoinHostPort(cfg.App.Host, strconv.Itoa(cfg.App.Port))
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		log.Fatalf("failed to bind %s: %v", addr, err)
 	}
 	baseURL := "http://" + ln.Addr().String()
-	wsVisionURL := "ws://" + ln.Addr().String() + "/ws/vision"
 
 	var sup *proc.Supervisor
 	if !*noSpawnVision {
 		sup = proc.NewSupervisor(proc.Options{
-			WSURL:         wsVisionURL,
+			UsePipe:       true,
+			PipeHandler:   hub.ServeVisionPipe,
 			ConfigPath:    configPath,
 			CaptureSource: cfg.Vision.CaptureSource,
 			Overlay:       cfg.Vision.OverlayEnabled,
@@ -182,16 +243,12 @@ func main() {
 		}
 	}()
 
-	hub.AddLog("info", fmt.Sprintf("%s v%s listening on %s (Credits: %s)", cfg.App.Name, cfg.App.Version, baseURL, cfg.App.Credits))
-	if !*noBrowser && cfg.App.OpenGUIOnStart {
+	hub.AddLog("info", fmt.Sprintf("%s v%s headless IPC server listening on %s (Credits: %s)", cfg.App.Name, cfg.App.Version, baseURL, cfg.App.Credits))
+	if runtime.GOOS != "windows" && !*headlessServer && !*noBrowser && cfg.App.OpenGUIOnStart {
 		if openErr := ui.OpenBrowser(baseURL); openErr != nil {
 			hub.AddLog("warn", fmt.Sprintf("Could not open browser automatically: %v", openErr))
 		}
 	}
-
-	sigCh := make(chan os.Signal, 2)
-	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
-	defer signal.Stop(sigCh)
 
 	select {
 	case sig := <-sigCh:
