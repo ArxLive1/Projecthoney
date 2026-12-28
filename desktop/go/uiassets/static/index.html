@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <meta name="author" content="ARX">
+  <meta name="description" content="Projecthoney Desktop — External Roblox automation control center created and credited to ARX.">
+  <title>Projecthoney Desktop — by ARX</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpolygon points='16,2 28,9 28,23 16,30 4,23 4,9' fill='%23d4921e'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23141311'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <div class="brand-lockup">
+        <svg class="brand-mark" viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
+          <polygon points="16,2 28,9 28,23 16,30 4,23 4,9" fill="currentColor" opacity="0.16"/>
+          <polygon points="16,4.5 26,10.2 26,21.8 16,27.5 6,21.8 6,10.2" fill="none" stroke="currentColor" stroke-width="2"/>
+          <circle cx="16" cy="16" r="4.5" fill="currentColor"/>
+        </svg>
+        <div class="brand-copy">
+          <div class="brand-title-row">
+            <h1 class="brand-title">Projecthoney Desktop</h1>
+            <span class="credits-pill">Credits: ARX</span>
+          </div>
+          <p class="brand-sub">External automation &amp; vision control · v<span id="app-version">1.0.0</span> · Created by ARX</p>
+        </div>
+      </div>
+
+      <div class="header-meta">
+        <span class="conn-chip" id="conn-chip" data-conn="connecting">
+          <span class="conn-indicator" aria-hidden="true"></span>
+          <span id="conn-label">Connecting</span>
+        </span>
+        <span class="state-chip" id="header-state-chip" data-state="idle">
+          <span class="state-symbol" id="header-state-symbol" aria-hidden="true">●</span>
+          <span id="header-state-text">IDLE</span>
+        </span>
+        <button type="button" class="btn btn-danger btn-estop-header" id="btn-estop-header">
+          <kbd>F3</kbd> E-Stop
+        </button>
+      </div>
+    </header>
+
+    <div class="tabs-shell">
+      <div class="tablist" focusgroup="tablist nomemory" role="tablist" aria-label="Projecthoney Desktop sections">
+        <button type="button" role="tab" id="tab-btn-dashboard" data-panel="panel-dashboard" aria-selected="true" focusgroupstart>Dashboard</button>
+        <button type="button" role="tab" id="tab-btn-vision" data-panel="panel-vision" aria-selected="false">Vision &amp; AI</button>
+        <button type="button" role="tab" id="tab-btn-settings" data-panel="panel-settings" aria-selected="false">Settings</button>
+        <button type="button" role="tab" id="tab-btn-troubleshooting" data-panel="panel-troubleshooting" aria-selected="false">Troubleshooting Guide</button>
+      </div>
+
+      <main class="panels-stage" id="panels-stage">
+        <!-- TAB 1: DASHBOARD -->
+        <section role="tabpanel" id="panel-dashboard" aria-labelledby="tab-btn-dashboard">
+          <div class="panel-inner">
+            <section class="surface control-bar" aria-label="Macro runtime controls">
+              <div class="control-status">
+                <div class="status-badge-row">
+                  <span class="status-badge-lg" id="dash-state-badge" data-state="idle">
+                    <span class="state-symbol" id="dash-state-symbol" aria-hidden="true">●</span>
+                    <span id="dash-state-label">Idle</span>
+                  </span>
+                  <span class="muted mono" id="dash-config-path">config.json</span>
+                </div>
+                <p class="status-reason" id="dash-state-reason">Ready. Press Start or configure Vision &amp; AI settings.</p>
+              </div>
+              <div class="control-actions">
+                <button type="button" class="btn btn-primary" id="btn-start">Start</button>
+                <button type="button" class="btn" id="btn-pause">Pause</button>
+                <button type="button" class="btn" id="btn-resume">Resume</button>
+                <button type="button" class="btn btn-danger btn-estop-lg" id="btn-estop">
+                  Emergency Stop <kbd id="estop-key-badge">F3</kbd>
+                </button>
+              </div>
+            </section>
+
+            <div class="kpi-strip" aria-label="Live runtime metrics">
+              <div class="kpi-cell">
+                <span class="kpi-label">State</span>
+                <span class="kpi-value" id="kpi-state">Idle</span>
+                <span class="kpi-sub" id="kpi-estop">Kill-switch armed</span>
+              </div>
+              <div class="kpi-cell">
+                <span class="kpi-label">Vision FPS</span>
+                <span class="kpi-value mono" id="kpi-fps">0.0</span>
+                <span class="kpi-sub" id="kpi-backend">Backend: —</span>
+              </div>
+              <div class="kpi-cell">
+                <span class="kpi-label">Detections</span>
+                <span class="kpi-value mono" id="kpi-detections">0</span>
+                <span class="kpi-sub" id="kpi-inference">0.0 ms inference</span>
+              </div>
+              <div class="kpi-cell">
+                <span class="kpi-label">Input Ticks</span>
+                <span class="kpi-value mono" id="kpi-ticks">0</span>
+                <span class="kpi-sub" id="kpi-queue">Queue depth: 0</span>
+              </div>
+            </div>
+
+            <div class="two-col">
+              <section class="surface" aria-labelledby="window-card-title">
+                <div class="card-head">
+                  <h2 id="window-card-title">Roblox Window &amp; DPI Telemetry</h2>
+                  <button type="button" class="btn" id="btn-locate-window">Locate Window</button>
+                </div>
+                <div class="telemetry-badges">
+                  <span class="pill" id="win-found-pill" data-ok="false">Not Found</span>
+                  <span class="pill" id="win-focus-pill" data-ok="false">Unfocused</span>
+                  <span class="pill" id="win-min-pill" data-ok="true">Normal</span>
+                </div>
+                <dl class="kv-grid">
+                  <div class="kv-item">
+                    <dt>Window Title</dt>
+                    <dd class="mono" id="win-title">—</dd>
+                  </div>
+                  <div class="kv-item">
+                    <dt>Process</dt>
+                    <dd class="mono" id="win-process">—</dd>
+                  </div>
+                  <div class="kv-item">
+                    <dt>Client Rect (X, Y)</dt>
+                    <dd class="mono" id="win-xy">0, 0</dd>
+                  </div>
+                  <div class="kv-item">
+                    <dt>Client Size (W × H)</dt>
+                    <dd class="mono" id="win-wh">0 × 0</dd>
+                  </div>
+                  <div class="kv-item">
+                    <dt>DPI &amp; Scale Factor</dt>
+                    <dd class="mono" id="win-dpi">96 DPI (100%)</dd>
+                  </div>
+                  <div class="kv-item">
+                    <dt>Class / HWND</dt>
+                    <dd class="mono" id="win-class-hwnd">—</dd>
+                  </div>
+                </dl>
+                <div class="quick-toggles">
+                  <label class="switch-row" for="quick-overlay-switch">
+                    <span>Transparent Overlay</span>
+                    <input id="quick-overlay-switch" type="checkbox" switch>
+                  </label>
+                  <label class="switch-row" for="quick-focus-pause-switch">
+                    <span>Pause on Focus Loss</span>
+                    <input id="quick-focus-pause-switch" type="checkbox" switch checked>
+                  </label>
+                </div>
+              </section>
+
+              <section class="surface" aria-labelledby="input-card-title">
+                <div class="card-head">
+                  <h2 id="input-card-title">Input Controller State</h2>
+                  <span class="pill mono" id="input-mouse-pill" data-ok="false">Mouse Up</span>
+                </div>
+                <dl class="kv-grid">
+                  <div class="kv-item">
+                    <dt>Active Step</dt>
+                    <dd class="mono" id="input-step">—</dd>
+                  </div>
+                  <div class="kv-item">
+                    <dt>Last Target</dt>
+                    <dd class="mono" id="input-target">—</dd>
+                  </div>
+                  <div class="kv-item">
+                    <dt>Queue Depth</dt>
+                    <dd class="mono" id="input-queue-depth">0</dd>
+                  </div>
+                  <div class="kv-item">
+                    <dt>Ticks Total</dt>
+                    <dd class="mono" id="input-ticks-total">0</dd>
+                  </div>
+                </dl>
+                <div class="held-keys-block">
+                  <span class="field-caption">Held Keys</span>
+                  <div class="chip-strip" id="held-keys-list">
+                    <span class="muted">None (all released)</span>
+                  </div>
+                </div>
+                <p class="helper-text">
+                  Press <kbd id="dash-f1-hint">F1</kbd> to pause/resume, <kbd id="dash-f2-hint">F2</kbd> to toggle the click-through overlay, or <kbd id="dash-f3-hint">F3</kbd> for instant emergency stop and key release.
+                </p>
+              </section>
+            </div>
+
+            <section class="surface" aria-labelledby="log-card-title">
+              <div class="card-head">
+                <h2 id="log-card-title">Live Event Log</h2>
+                <span class="muted mono" id="log-count">0 entries</span>
+              </div>
+              <div class="log-list" id="log-list" role="log" aria-live="polite" aria-relevant="additions">
+                <div class="log-empty muted">Waiting for backend telemetry…</div>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <!-- TAB 2: VISION & AI -->
+        <section role="tabpanel" id="panel-vision" aria-labelledby="tab-btn-vision" hidden="until-found">
+          <div class="panel-inner">
+            <div class="vision-layout">
+              <section class="surface" aria-labelledby="vision-preview-title">
+                <div class="card-head">
+                  <h2 id="vision-preview-title">Normalized Regions &amp; Detection Preview</h2>
+                  <span class="muted mono" id="canvas-cursor-readout">Cursor: —</span>
+                </div>
+                <div class="canvas-frame">
+                  <canvas id="vision-canvas" width="960" height="540" aria-label="Normalized screen regions and live AI detection preview"></canvas>
+                </div>
+                <div class="legend-row" aria-label="Canvas color legend">
+                  <span class="legend-item"><span class="swatch swatch-capture"></span>Active Capture</span>
+                  <span class="legend-item"><span class="swatch swatch-field"></span>Field Play Area</span>
+                  <span class="legend-item"><span class="swatch swatch-hud"></span>Top HUD Bars</span>
+                  <span class="legend-item"><span class="swatch swatch-hotbar"></span>Hotbar Slots</span>
+                  <span class="legend-item"><span class="swatch swatch-onnx"></span>ONNX Box</span>
+                  <span class="legend-item"><span class="swatch swatch-hsv"></span>HSV Fallback Box</span>
+                </div>
+              </section>
+
+              <div class="vision-sidebar">
+                <section class="surface" aria-labelledby="vision-stats-title">
+                  <div class="card-head">
+                    <h2 id="vision-stats-title">Vision Worker Stats</h2>
+                    <span class="pill" id="vision-conn-pill" data-ok="false">Disconnected</span>
+                  </div>
+                  <dl class="kv-grid">
+                    <div class="kv-item">
+                      <dt>Backend</dt>
+                      <dd class="mono" id="vis-backend">—</dd>
+                    </div>
+                    <div class="kv-item">
+                      <dt>FPS</dt>
+                      <dd class="mono" id="vis-fps">0.0</dd>
+                    </div>
+                    <div class="kv-item">
+                      <dt>Inference Latency</dt>
+                      <dd class="mono" id="vis-inf-ms">0.0 ms</dd>
+                    </div>
+                    <div class="kv-item">
+                      <dt>Frame Sequence</dt>
+                      <dd class="mono" id="vis-frame-seq">0</dd>
+                    </div>
+                    <div class="kv-item">
+                      <dt>Overlay Status</dt>
+                      <dd class="mono" id="vis-overlay-status">Inactive</dd>
+                    </div>
+                    <div class="kv-item">
+                      <dt>Objects Detected</dt>
+                      <dd class="mono" id="vis-det-count">0</dd>
+                    </div>
+                  </dl>
+                </section>
+
+                <section class="surface" aria-labelledby="vision-controls-title">
+                  <div class="card-head">
+                    <h2 id="vision-controls-title">Detection &amp; Overlay Controls</h2>
+                  </div>
+                  <form id="vision-form" class="form-stack">
+                    <label class="range-field" for="vis-conf-slider">
+                      <span class="range-head">
+                        <span>Confidence Threshold</span>
+                        <span class="mono" id="vis-conf-val">0.40</span>
+                      </span>
+                      <input id="vis-conf-slider" type="range" min="0.05" max="0.95" step="0.01" value="0.40">
+                    </label>
+
+                    <label class="range-field" for="vis-iou-slider">
+                      <span class="range-head">
+                        <span>IoU Threshold (NMS)</span>
+                        <span class="mono" id="vis-iou-val">0.45</span>
+                      </span>
+                      <input id="vis-iou-slider" type="range" min="0.10" max="0.90" step="0.01" value="0.45">
+                    </label>
+
+                    <div class="two-field-row">
+                      <label class="block-label" for="vis-target-fps">
+                        <span>Target FPS</span>
+                        <input id="vis-target-fps" type="number" min="1" max="120" step="1" value="30">
+                      </label>
+                      <label class="block-label" for="vis-capture-source">
+                        <span>Capture Source</span>
+                        <select id="vis-capture-source">
+                          <option value="roblox">roblox (Live Window)</option>
+                          <option value="synthetic">synthetic (Demo Feed)</option>
+                        </select>
+                      </label>
+                    </div>
+
+                    <label class="block-label" for="vis-model-path">
+                      <span>ONNX Model Path</span>
+                      <input id="vis-model-path" type="text" value="../models/yolov8n_bss.onnx" placeholder="../models/yolov8n_bss.onnx">
+                    </label>
+
+                    <label class="switch-row" for="vis-hybrid-switch">
+                      <span>Hybrid CV Fallback (OpenCV HSV)</span>
+                      <input id="vis-hybrid-switch" type="checkbox" switch checked>
+                    </label>
+
+                    <label class="switch-row" for="vis-overlay-switch">
+                      <span>Transparent Click-Through Overlay</span>
+                      <input id="vis-overlay-switch" type="checkbox" switch>
+                    </label>
+
+                    <label class="range-field" for="vis-opacity-slider">
+                      <span class="range-head">
+                        <span>Overlay Opacity</span>
+                        <span class="mono" id="vis-opacity-val">0.88</span>
+                      </span>
+                      <input id="vis-opacity-slider" type="range" min="0.10" max="1.00" step="0.02" value="0.88">
+                    </label>
+
+                    <div class="form-actions">
+                      <button type="submit" class="btn btn-primary" id="btn-apply-vision">Apply &amp; Save Vision Settings</button>
+                      <span class="muted" id="vision-save-msg" role="status" aria-live="polite"></span>
+                    </div>
+                  </form>
+                </section>
+              </div>
+            </div>
+
+            <section class="surface" aria-labelledby="detections-table-title">
+              <div class="card-head">
+                <h2 id="detections-table-title">Live Detections</h2>
+                <span class="muted mono" id="det-table-count">0 objects</span>
+              </div>
+              <div class="table-wrapper">
+                <table class="data-table detections-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Class Label</th>
+                      <th scope="col">Confidence</th>
+                      <th scope="col">Source</th>
+                      <th scope="col">Region</th>
+                      <th scope="col">Normalized (x, y, w, h)</th>
+                      <th scope="col">Pixels (x, y, w, h)</th>
+                    </tr>
+                  </thead>
+                  <tbody id="detections-tbody">
+                    <tr>
+                      <td colspan="6" class="empty-cell muted">No detections reported yet.</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <!-- TAB 3: SETTINGS -->
+        <section role="tabpanel" id="panel-settings" aria-labelledby="tab-btn-settings" hidden="until-found">
+          <div class="panel-inner">
+            <section class="surface settings-toolbar" aria-label="Configuration actions">
+              <div>
+                <h2 class="section-heading">External Configuration (<code>config.json</code>)</h2>
+                <p class="helper-text">
+                  Editing <span class="mono" id="settings-config-path">desktop/config.json</span>. Changes are validated and saved atomically.
+                  <span id="settings-dirty-flag" class="dirty-badge" hidden>Unsaved changes</span>
+                </p>
+              </div>
+              <div class="toolbar-buttons">
+                <button type="button" class="btn btn-primary" id="btn-save-config">Save to config.json</button>
+                <button type="button" class="btn" id="btn-reset-config">Reset Defaults</button>
+                <button type="button" class="btn btn-danger" id="btn-open-shutdown" command="show-modal" commandfor="shutdown-dialog">Shutdown App</button>
+              </div>
+            </section>
+            <div class="status-banner" id="settings-feedback" role="status" aria-live="polite" hidden></div>
+
+            <form id="settings-form" class="form-sections">
+              <section class="surface" aria-labelledby="keybinds-heading">
+                <div class="card-head">
+                  <h2 id="keybinds-heading">Interactive Keybind Capture</h2>
+                  <span class="muted">Click any key button, then press a key (<kbd>Esc</kbd> cancels)</span>
+                </div>
+                <div class="keybind-grid" id="keybind-grid">
+                  <!-- Populated cleanly via app.js -->
+                </div>
+              </section>
+
+              <div class="two-col">
+                <section class="surface" aria-labelledby="safety-heading">
+                  <h2 id="safety-heading" class="section-heading">Safety &amp; Focus Protection</h2>
+                  <div class="switch-stack">
+                    <label class="switch-row" for="cfg-pause-focus">
+                      <span>Pause on Focus Loss</span>
+                      <input id="cfg-pause-focus" type="checkbox" switch checked>
+                    </label>
+                    <label class="switch-row" for="cfg-auto-resume">
+                      <span>Auto-Resume on Focus Return</span>
+                      <input id="cfg-auto-resume" type="checkbox" switch>
+                    </label>
+                    <label class="switch-row" for="cfg-release-pause">
+                      <span>Release Held Inputs on Pause</span>
+                      <input id="cfg-release-pause" type="checkbox" switch checked>
+                    </label>
+                    <label class="switch-row" for="cfg-open-gui">
+                      <span>Open Browser GUI on Startup</span>
+                      <input id="cfg-open-gui" type="checkbox" switch checked>
+                    </label>
+                  </div>
+                  <label class="block-label" for="cfg-win-titles">
+                    <span>Roblox Window Titles (comma-separated)</span>
+                    <input id="cfg-win-titles" type="text" value="Roblox">
+                  </label>
+                  <label class="block-label" for="cfg-proc-names">
+                    <span>Roblox Process Names (comma-separated)</span>
+                    <input id="cfg-proc-names" type="text" value="RobloxPlayerBeta.exe, Windows10Universal.exe">
+                  </label>
+                  <div class="two-field-row">
+                    <label class="block-label" for="cfg-app-host">
+                      <span>Local Host</span>
+                      <input id="cfg-app-host" type="text" value="127.0.0.1" readonly>
+                    </label>
+                    <label class="block-label" for="cfg-app-port">
+                      <span>HTTP/WS Port</span>
+                      <input id="cfg-app-port" type="number" min="1024" max="65535" value="8787">
+                    </label>
+                  </div>
+                </section>
+
+                <section class="surface" aria-labelledby="automation-heading">
+                  <h2 id="automation-heading" class="section-heading">Automation Settings</h2>
+                  <div class="two-field-row">
+                    <label class="block-label" for="cfg-pattern">
+                      <span>Gather Pattern</span>
+                      <select id="cfg-pattern">
+                        <option value="e_lol">e_lol</option>
+                        <option value="pine_tide_drift">pine_tide_drift</option>
+                        <option value="stationary_mark">stationary_mark</option>
+                        <option value="super_cat">super_cat</option>
+                        <option value="corner_x_snake">corner_x_snake</option>
+                        <option value="diamonds">diamonds</option>
+                        <option value="kettle">kettle</option>
+                        <option value="figure_eight">figure_eight</option>
+                      </select>
+                    </label>
+                    <label class="block-label" for="cfg-pattern-width">
+                      <span>Pattern Width</span>
+                      <input id="cfg-pattern-width" type="number" min="1" max="20" step="1" value="5">
+                    </label>
+                  </div>
+                  <label class="block-label" for="cfg-move-speed">
+                    <span>Base Move Speed (studs/sec)</span>
+                    <input id="cfg-move-speed" type="number" min="1" max="100" step="0.5" value="28.0">
+                  </label>
+                  <div class="switch-stack">
+                    <label class="switch-row" for="cfg-mouse-gather">
+                      <span>Hold Left Mouse to Gather</span>
+                      <input id="cfg-mouse-gather" type="checkbox" switch checked>
+                    </label>
+                    <label class="switch-row" for="cfg-seek-tokens">
+                      <span>Seek Detected Tokens</span>
+                      <input id="cfg-seek-tokens" type="checkbox" switch checked>
+                    </label>
+                  </div>
+                  <label class="block-label" for="cfg-target-priority">
+                    <span>Target Priority Order (comma-separated)</span>
+                    <input id="cfg-target-priority" type="text" value="token_link, ability_token, rare_drop, beesmas_snowflake, pollen_bubble, hazard">
+                  </label>
+                </section>
+              </div>
+
+              <section class="surface" aria-labelledby="regions-heading">
+                <div class="card-head">
+                  <h2 id="regions-heading">Editable Screen Regions (Normalized 0.00 – 1.00)</h2>
+                  <span class="muted">Coordinates are relative to the physical Roblox client rect</span>
+                </div>
+                <div class="table-wrapper">
+                  <table class="data-table regions-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Region</th>
+                        <th scope="col">Enabled</th>
+                        <th scope="col">X</th>
+                        <th scope="col">Y</th>
+                        <th scope="col">Width (W)</th>
+                        <th scope="col">Height (H)</th>
+                      </tr>
+                    </thead>
+                    <tbody id="regions-tbody">
+                      <!-- Populated cleanly via app.js -->
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </form>
+          </div>
+        </section>
+
+        <!-- TAB 4: TROUBLESHOOTING GUIDE -->
+        <section role="tabpanel" id="panel-troubleshooting" aria-labelledby="tab-btn-troubleshooting" hidden="until-found">
+          <div class="panel-inner">
+            <section class="accordion" id="troubleshooting-accordion" aria-labelledby="troubleshooting-heading">
+              <div class="card-head accordion-header">
+                <div>
+                  <h2 id="troubleshooting-heading" class="section-heading">Troubleshooting Guide</h2>
+                  <p class="helper-text">Practical fixes for DPI scaling, permissions, antivirus warnings, ONNX vision, and transparent overlays.</p>
+                </div>
+                <button type="button" class="btn" id="btn-toggle-all" commandfor="troubleshooting-accordion" command="--toggle-all" aria-expanded="false">
+                  <span class="expand-label">Expand all</span>
+                  <span class="collapse-label">Collapse all</span>
+                </button>
+              </div>
+
+              <details class="guide-item" open>
+                <summary>Screen Scaling &amp; Windows DPI (100%–200%, Multi-Monitor)</summary>
+                <div class="guide-body">
+                  <ul>
+                    <li><strong>Per-Monitor V2 DPI Awareness:</strong> Both the Go locator and Python capture worker call <code>SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)</code> with fallbacks to <code>shcore.SetProcessDpiAwareness(2)</code> and <code>user32.SetProcessDPIAware()</code>. That ensures client rect dimensions match real physical pixels at <strong>100%, 125%, 150%, 175%, and 200%</strong> Windows display scaling.</li>
+                    <li><strong>Multi-Monitor Negative Coordinates:</strong> Secondary monitors placed left of or above your primary display have negative X/Y screen coordinates (for example, <code>client_x: -1920</code>). Region mapping clamps capture rectangles against the virtual desktop bounds so <code>mss</code> grabs stay valid without crashing.</li>
+                    <li><strong>Windowed vs Fullscreen Roblox:</strong> Borderless or standard windowed mode produces the most reliable client rect measurements (excluding title bars and window borders via <code>GetClientRect</code> + <code>ClientToScreen</code>). Exclusive fullscreen can interfere with topmost transparent overlays and screenshot capture on certain GPU drivers.</li>
+                    <li><strong>Recalibrating <code>screen_regions</code>:</strong> All zones (<code>active_capture</code>, <code>field_play_area</code>, <code>top_hud_bars</code>, <code>hotbar_slots</code>) are stored as normalized ratios in <code>[0.0, 1.0]</code>. Open the <strong>Vision &amp; AI</strong> tab and hover over the preview canvas to read exact normalized cursor coordinates, then adjust X/Y/W/H in <strong>Settings</strong> and click <strong>Save to config.json</strong>.</li>
+                  </ul>
+                </div>
+              </details>
+
+              <details class="guide-item">
+                <summary>Permissions, UIPI Focus &amp; Global F3 Emergency Stop</summary>
+                <div class="guide-body">
+                  <ul>
+                    <li><strong>Matching Elevation Levels (Windows UIPI):</strong> Windows User Interface Privilege Isolation blocks standard-user processes from sending synthetic input (<code>SendInput</code>) or registering hotkeys above an Administrator window. If Roblox runs as a standard user (recommended), run Projecthoney Desktop as a standard user too. Avoid elevating Roblox unless necessary.</li>
+                    <li><strong>Global F3 Emergency Stop:</strong> <code>F3</code> (customizable in <strong>Settings</strong>) is registered via Win32 <code>RegisterHotKey</code> on a dedicated OS thread message loop so it fires even while Roblox holds focus. Triggering it immediately flushes the input queue, releases every held key and mouse button, sets state to <code>emergency_stopped</code>, and notifies the vision worker.</li>
+                    <li><strong>Focus-Loss Auto-Pause:</strong> When <em>Pause on Focus Loss</em> is enabled (default), clicking away from Roblox transitions the macro to <code>paused_focus_loss</code> and releases all active keys so stray inputs never land in browsers, chat apps, or editors. Enable <em>Auto-Resume on Focus Return</em> only if you want unattended resumption.</li>
+                    <li><strong>macOS &amp; Linux Permissions (Wayland vs X11):</strong> On macOS, grant <strong>Screen Recording</strong> and <strong>Accessibility</strong> permissions in System Settings. On Linux, live capture and global hotkeys require an <strong>X11 / XWayland</strong> session; pure Wayland restricts arbitrary global key capture and cross-window screen grabs for security. Use <code>capture_source: "synthetic"</code> for headless CI or Wayland testing.</li>
+                  </ul>
+                </div>
+              </details>
+
+              <details class="guide-item">
+                <summary>Antivirus &amp; Windows SmartScreen False Positives</summary>
+                <div class="guide-body">
+                  <ul>
+                    <li><strong>Why Unsigned Binaries Trigger Warnings:</strong> Projecthoney Desktop ships open-source Go <code>-ldflags="-H=windowsgui"</code> executables and Python/PyInstaller vision workers without an expensive commercial EV code-signing certificate. Combined with screen capture and <code>SendInput</code> APIs, heuristic scanners and SmartScreen frequently flag newly compiled builds as unknown or suspicious even though the code performs zero Roblox client or memory injection.</li>
+                    <li><strong>Verify SHA-256 Checksums:</strong> Always compare downloaded executables against the published <code>SHA256SUMS.txt</code> from GitHub Releases before launching (on Windows PowerShell: <code>Get-FileHash .\Projecthoney-Desktop.exe -Algorithm SHA256</code>).</li>
+                    <li><strong>Build Directly From Source:</strong> The most transparent option is auditing the source code and compiling locally using <code>desktop/scripts/build_windows.bat</code> or <code>desktop/scripts/build_all.sh</code>. Every Go file is pure stdlib with zero third-party Go dependencies.</li>
+                    <li><strong>Submit False Positives &amp; Optional Exclusions:</strong> If Microsoft Defender quarantines a verified build, you can submit the file directly to Microsoft Security Intelligence as a false positive. Users who have verified the binary checksum or built it from source may also optionally add a folder exclusion in <em>Windows Security → Virus &amp; threat protection → Manage settings → Exclusions</em> at their own discretion.</li>
+                  </ul>
+                </div>
+              </details>
+
+              <details class="guide-item">
+                <summary>ONNX Models, OpenCV &amp; Transparent Overlay</summary>
+                <div class="guide-body">
+                  <ul>
+                    <li><strong>Drop-In YOLOv8 / YOLOv11 ONNX Models:</strong> Place your exported <code>.onnx</code> model at the path configured in <code>vision.model_path</code> (default <code>../models/yolov8n_bss.onnx</code>). Both anchor-free <code>[1, 4+C, N]</code> and end-to-end <code>[1, N, 6]</code> outputs are supported. You can include an optional sibling <code>&lt;model-stem&gt;.classes.json</code> array to map class IDs to readable labels.</li>
+                    <li><strong>Automatic Hybrid CV Fallback:</strong> When no <code>.onnx</code> model exists on disk (or when <em>Hybrid CV Fallback</em> is enabled), the worker automatically runs OpenCV HSV color/contour detection so token tracking, rare drops, snowflakes, pollen bubbles, and hazards continue working locally on CPU with zero GPU requirement.</li>
+                    <li><strong>Click-Through Transparent Overlay:</strong> On Windows, the overlay applies <code>WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE</code>. Mouse clicks pass straight through the overlay into Roblox and toggling it never steals window focus. Adjust opacity smoothly in <strong>Vision &amp; AI</strong>.</li>
+                    <li><strong>Headless Linux Behavior:</strong> When <code>DISPLAY</code> and <code>WAYLAND_DISPLAY</code> are unset (such as servers, containers, or CI), the overlay degrades cleanly to headless metadata tracking (<code>is_headless=True</code>) without throwing Tcl/Tk crashes.</li>
+                  </ul>
+                </div>
+              </details>
+            </section>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <footer class="app-footer">
+      <p>Projecthoney Desktop v1.0.0 — Created &amp; Credited to <strong>ARX</strong> — Local External Automation Only</p>
+    </footer>
+  </div>
+
+  <!-- Native Modal Confirmation Dialog for App Shutdown -->
+  <dialog id="shutdown-dialog" aria-labelledby="shutdown-dialog-title">
+    <div class="dialog-inner">
+      <div class="dialog-head">
+        <h1 id="shutdown-dialog-title">Shut down Projecthoney Desktop?</h1>
+      </div>
+      <p class="dialog-copy">
+        This immediately releases all held keyboard and mouse inputs, terminates the Python vision worker, and stops the local HTTP/WebSocket control server.
+      </p>
+      <form method="dialog" class="dialog-actions">
+        <button type="submit" value="cancel" class="btn" autofocus>Cancel</button>
+        <button type="submit" value="confirm" class="btn btn-danger">Shutdown App</button>
+      </form>
+    </div>
+  </dialog>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>

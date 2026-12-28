@@ -1,0 +1,594 @@
+"""External Roblox window locator, DPI helpers, mss capture, and synthetic frames.
+
+Credits: ARX
+Strictly external screen capture (Win32 client rect + mss BGRA->BGR).
+Zero Roblox process injection or memory access.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import math
+import os
+import sys
+import time
+from dataclasses import asdict, dataclass
+from typing import Any, Mapping, Sequence
+
+import cv2
+import numpy as np
+
+try:
+    import mss  # type: ignore[import-untyped]
+except Exception:  # pragma: no cover - optional runtime dependency guard
+    mss = None  # type: ignore[assignment]
+
+__credits__ = "ARX"
+
+_DEFAULT_DPI = 96
+_DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
+_PROCESS_PER_MONITOR_DPI_AWARE = 2
+_dpi_initialized = False
+
+
+@dataclass(slots=True)
+class WindowRect:
+    """Physical pixel client rectangle and window metadata for the target window."""
+
+    found: bool = False
+    hwnd: int = 0
+    title: str = ""
+    class_name: str = ""
+    process_name: str = ""
+    client_x: int = 0
+    client_y: int = 0
+    client_w: int = 0
+    client_h: int = 0
+    dpi: int = _DEFAULT_DPI
+    scale_factor: float = 1.0
+    is_focused: bool = False
+    is_minimized: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize matching the Go/Python/UI IPC contract."""
+        data = asdict(self)
+        data["hwnd"] = f"0x{self.hwnd:X}" if self.hwnd else ""
+        return data
+
+
+def compute_scale_factor(dpi: int | float) -> float:
+    """Convert Win32 DPI (e.g. 96, 120, 144, 168, 192) to scale factor (1.0..2.0)."""
+    try:
+        value = float(dpi)
+    except (TypeError, ValueError):
+        return 1.0
+    if not math.isfinite(value) or value <= 0.0:
+        return 1.0
+    return value / float(_DEFAULT_DPI)
+
+
+def logical_to_physical_rect(
+    rect: Sequence[float] | Mapping[str, float],
+    scale_factor: float,
+) -> tuple[int, int, int, int]:
+    """Scale a logical (x, y, w, h) rect to integer physical pixels."""
+    if not math.isfinite(scale_factor) or scale_factor <= 0.0:
+        scale_factor = 1.0
+    if isinstance(rect, Mapping):
+        x = float(rect.get("x", rect.get("left", 0.0)))
+        y = float(rect.get("y", rect.get("top", 0.0)))
+        w = float(rect.get("w", rect.get("width", 0.0)))
+        h = float(rect.get("h", rect.get("height", 0.0)))
+    else:
+        x, y, w, h = (float(rect[0]), float(rect[1]), float(rect[2]), float(rect[3]))
+    px = int(round(x * scale_factor))
+    py = int(round(y * scale_factor))
+    pw = max(0, int(round(w * scale_factor)))
+    ph = max(0, int(round(h * scale_factor)))
+    return (px, py, pw, ph)
+
+
+def clamp_capture_region(
+    rect: Sequence[int] | Mapping[str, int] | WindowRect,
+    virtual_monitor: Sequence[int] | Mapping[str, int],
+) -> dict[str, int] | None:
+    """Clamp a capture rect inside virtual desktop bounds (handles negative coordinates).
+
+    Returns an mss-compatible ``{"left", "top", "width", "height"}`` dict,
+    or ``None`` if the intersection is empty.
+    """
+    if isinstance(rect, WindowRect):
+        x, y, w, h = rect.client_x, rect.client_y, rect.client_w, rect.client_h
+    elif isinstance(rect, Mapping):
+        x = int(rect.get("left", rect.get("x", rect.get("client_x", 0))))
+        y = int(rect.get("top", rect.get("y", rect.get("client_y", 0))))
+        w = int(rect.get("width", rect.get("w", rect.get("client_w", 0))))
+        h = int(rect.get("height", rect.get("h", rect.get("client_h", 0))))
+    else:
+        x, y, w, h = int(rect[0]), int(rect[1]), int(rect[2]), int(rect[3])
+
+    if isinstance(virtual_monitor, Mapping):
+        vx = int(virtual_monitor.get("left", virtual_monitor.get("x", 0)))
+        vy = int(virtual_monitor.get("top", virtual_monitor.get("y", 0)))
+        vw = int(virtual_monitor.get("width", virtual_monitor.get("w", 0)))
+        vh = int(virtual_monitor.get("height", virtual_monitor.get("h", 0)))
+    else:
+        vx, vy, vw, vh = (
+            int(virtual_monitor[0]),
+            int(virtual_monitor[1]),
+            int(virtual_monitor[2]),
+            int(virtual_monitor[3]),
+        )
+
+    if w <= 0 or h <= 0 or vw <= 0 or vh <= 0:
+        return None
+
+    clamped_left = max(x, vx)
+    clamped_top = max(y, vy)
+    clamped_right = min(x + w, vx + vw)
+    clamped_bottom = min(y + h, vy + vh)
+
+    width = clamped_right - clamped_left
+    height = clamped_bottom - clamped_top
+    if width <= 0 or height <= 0:
+        return None
+
+    return {
+        "left": int(clamped_left),
+        "top": int(clamped_top),
+        "width": int(width),
+        "height": int(height),
+    }
+
+
+def resolve_region_box(
+    client_rect: WindowRect | Sequence[int],
+    norm_region: Mapping[str, float],
+    *,
+    screen_space: bool = False,
+) -> tuple[int, int, int, int]:
+    """Map normalized ``{x, y, w, h}`` in ``[0, 1]`` to an integer physical pixel box.
+
+    The returned ``(x, y, w, h)`` box is strictly clamped inside ``client_rect``.
+    When ``screen_space=False`` (default), coordinates are relative to the client
+    frame origin ``(0, 0)``. When ``screen_space=True``, ``client_x/client_y`` are added.
+    """
+    if isinstance(client_rect, WindowRect):
+        ox, oy, cw, ch = (
+            client_rect.client_x,
+            client_rect.client_y,
+            max(0, client_rect.client_w),
+            max(0, client_rect.client_h),
+        )
+    else:
+        ox = int(client_rect[0])
+        oy = int(client_rect[1])
+        cw = max(0, int(client_rect[2]))
+        ch = max(0, int(client_rect[3]))
+
+    if cw == 0 or ch == 0:
+        return (ox, oy, 0, 0) if screen_space else (0, 0, 0, 0)
+
+    nx = max(0.0, min(1.0, float(norm_region.get("x", 0.0))))
+    ny = max(0.0, min(1.0, float(norm_region.get("y", 0.0))))
+    nw = max(0.0, float(norm_region.get("w", 0.0)))
+    nh = max(0.0, float(norm_region.get("h", 0.0)))
+
+    nx2 = max(nx, min(1.0, nx + nw))
+    ny2 = max(ny, min(1.0, ny + nh))
+
+    x1 = max(0, min(cw, int(round(nx * cw))))
+    y1 = max(0, min(ch, int(round(ny * ch))))
+    x2 = max(x1, min(cw, int(round(nx2 * cw))))
+    y2 = max(y1, min(ch, int(round(ny2 * ch))))
+
+    pw = x2 - x1
+    ph = y2 - y1
+    if screen_space:
+        return (ox + x1, oy + y1, pw, ph)
+    return (x1, y1, pw, ph)
+
+
+def enable_dpi_awareness() -> str:
+    """Enable Windows Per-Monitor DPI Awareness V2 safely (no-op on non-Windows).
+
+    Tries ``SetProcessDpiAwarenessContext(-4)``, falling back to
+    ``shcore.SetProcessDpiAwareness(2)`` and ``user32.SetProcessDPIAware()``.
+    """
+    global _dpi_initialized
+    if sys.platform != "win32":
+        return "noop_non_windows"
+    if _dpi_initialized:
+        return "already_initialized"
+
+    try:  # pragma: no cover - Windows-only Win32 API path
+        user32 = ctypes.windll.user32
+        user32.SetProcessDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+        user32.SetProcessDpiAwarenessContext.restype = ctypes.c_int
+        if user32.SetProcessDpiAwarenessContext(
+            ctypes.c_void_p(_DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
+        ):
+            _dpi_initialized = True
+            return "per_monitor_v2"
+    except Exception:
+        pass
+
+    try:  # pragma: no cover - Windows-only fallback
+        shcore = ctypes.windll.shcore
+        shcore.SetProcessDpiAwareness.argtypes = [ctypes.c_int]
+        shcore.SetProcessDpiAwareness.restype = ctypes.c_long
+        hr = shcore.SetProcessDpiAwareness(_PROCESS_PER_MONITOR_DPI_AWARE)
+        # S_OK (0) or E_ACCESSDENIED (already set in manifest/host)
+        if hr in (0, -2147024891):
+            _dpi_initialized = True
+            return "per_monitor_v1"
+    except Exception:
+        pass
+
+    try:  # pragma: no cover - legacy Windows fallback
+        user32 = ctypes.windll.user32
+        if user32.SetProcessDPIAware():
+            _dpi_initialized = True
+            return "system_aware"
+    except Exception:
+        pass
+
+    return "unavailable"
+
+
+def mss_available() -> bool:
+    """Return True if the mss library can be imported."""
+    return mss is not None
+
+
+class _Win32Point(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+
+
+class _Win32Rect(ctypes.Structure):
+    _fields_ = [
+        ("left", ctypes.c_long),
+        ("top", ctypes.c_long),
+        ("right", ctypes.c_long),
+        ("bottom", ctypes.c_long),
+    ]
+
+
+class RobloxWindowCapture:
+    """External screen capture restricted to the Roblox client area.
+
+    On Windows, locates the Roblox HWND via ctypes Win32 APIs and captures its
+    DPI-aware physical client area via ``mss``. On Linux/headless environments,
+    degrades cleanly without crashing.
+    """
+
+    def __init__(
+        self,
+        window_titles: Sequence[str] | None = None,
+        process_names: Sequence[str] | None = None,
+    ) -> None:
+        self.window_titles = tuple(t.lower() for t in (window_titles or ("Roblox",)))
+        self.process_names = tuple(
+            p.lower()
+            for p in (process_names or ("RobloxPlayerBeta.exe", "Windows10Universal.exe"))
+        )
+        self._sct: Any = None
+        self._last_rect = WindowRect()
+        self._is_windows = sys.platform == "win32"
+        self._display_available = self._is_windows or bool(
+            os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
+        )
+        if self._is_windows:
+            enable_dpi_awareness()
+
+    def _ensure_mss(self) -> Any:
+        if mss is None:
+            return None
+        if self._sct is not None:
+            return self._sct
+        if not self._display_available:
+            return None
+        try:
+            self._sct = mss.mss()
+            return self._sct
+        except Exception:
+            self._sct = None
+            return None
+
+    def _get_process_name_win32(self, pid: int) -> str:  # pragma: no cover - Win32 only
+        if not pid:
+            return ""
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return ""
+        try:
+            buf_len = ctypes.c_ulong(512)
+            buf = ctypes.create_unicode_buffer(buf_len.value)
+            if kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(buf_len)):
+                return os.path.basename(buf.value)
+            return ""
+        finally:
+            kernel32.CloseHandle(handle)
+
+    def _get_window_dpi_win32(self, hwnd: int) -> int:  # pragma: no cover - Win32 only
+        try:
+            user32 = ctypes.windll.user32
+            user32.GetDpiForWindow.argtypes = [ctypes.c_void_p]
+            user32.GetDpiForWindow.restype = ctypes.c_uint
+            dpi = int(user32.GetDpiForWindow(ctypes.c_void_p(hwnd)))
+            if dpi > 0:
+                return dpi
+        except Exception:
+            pass
+        return _DEFAULT_DPI
+
+    def locate(self) -> WindowRect:
+        """Locate the Roblox window and return its physical client rect metadata."""
+        if not self._is_windows:
+            self._last_rect = WindowRect(found=False)
+            return self._last_rect
+
+        try:  # pragma: no cover - Windows-only enumeration
+            user32 = ctypes.windll.user32
+            matches: list[tuple[int, WindowRect]] = []
+            fg_hwnd = int(user32.GetForegroundWindow() or 0)
+
+            WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
+
+            def _enum_cb(hwnd_ptr: int, _lparam: int) -> int:
+                hwnd = int(hwnd_ptr or 0)
+                if not hwnd or not user32.IsWindowVisible(ctypes.c_void_p(hwnd)):
+                    return 1
+
+                title_len = int(user32.GetWindowTextLengthW(ctypes.c_void_p(hwnd)))
+                title_buf = ctypes.create_unicode_buffer(max(1, title_len + 1))
+                user32.GetWindowTextW(ctypes.c_void_p(hwnd), title_buf, len(title_buf))
+                title = title_buf.value.strip()
+
+                cls_buf = ctypes.create_unicode_buffer(256)
+                user32.GetClassNameW(ctypes.c_void_p(hwnd), cls_buf, len(cls_buf))
+                class_name = cls_buf.value.strip()
+
+                pid = ctypes.c_ulong(0)
+                user32.GetWindowThreadProcessId(ctypes.c_void_p(hwnd), ctypes.byref(pid))
+                proc_name = self._get_process_name_win32(int(pid.value))
+
+                title_l = title.lower()
+                proc_l = proc_name.lower()
+                proc_match = any(p and p == proc_l for p in self.process_names)
+                title_match = any(t and t in title_l for t in self.window_titles)
+                if not (proc_match or title_match):
+                    return 1
+
+                is_minimized = bool(user32.IsIconic(ctypes.c_void_p(hwnd)))
+                crect = _Win32Rect()
+                user32.GetClientRect(ctypes.c_void_p(hwnd), ctypes.byref(crect))
+                origin = _Win32Point(0, 0)
+                user32.ClientToScreen(ctypes.c_void_p(hwnd), ctypes.byref(origin))
+                cw = max(0, int(crect.right - crect.left))
+                ch = max(0, int(crect.bottom - crect.top))
+                dpi = self._get_window_dpi_win32(hwnd)
+                scale = compute_scale_factor(dpi)
+                rect = WindowRect(
+                    found=True,
+                    hwnd=hwnd,
+                    title=title,
+                    class_name=class_name,
+                    process_name=proc_name,
+                    client_x=int(origin.x),
+                    client_y=int(origin.y),
+                    client_w=cw,
+                    client_h=ch,
+                    dpi=dpi,
+                    scale_factor=scale,
+                    is_focused=(hwnd == fg_hwnd),
+                    is_minimized=is_minimized,
+                )
+                score = (4 if proc_match else 0) + (2 if rect.is_focused else 0) + (1 if not is_minimized else 0)
+                matches.append((score, rect))
+                return 1
+
+            cb = WNDENUMPROC(_enum_cb)
+            user32.EnumWindows(cb, 0)
+            if matches:
+                matches.sort(key=lambda item: item[0], reverse=True)
+                self._last_rect = matches[0][1]
+                return self._last_rect
+        except Exception:
+            pass
+
+        self._last_rect = WindowRect(found=False)
+        return self._last_rect
+
+    def capture(self) -> tuple[np.ndarray | None, WindowRect]:
+        """Capture the clamped Roblox client rect as a BGR uint8 numpy array."""
+        rect = self.locate()
+        if not rect.found or rect.is_minimized or rect.client_w <= 0 or rect.client_h <= 0:
+            return None, rect
+
+        sct = self._ensure_mss()
+        if sct is None:
+            return None, rect
+
+        try:
+            virtual_mon = sct.monitors[0]
+            clamped = clamp_capture_region(rect, virtual_mon)
+            if clamped is None:
+                return None, rect
+            shot = sct.grab(clamped)
+            bgra = np.asarray(shot, dtype=np.uint8)
+            bgr = cv2.cvtColor(bgra, cv2.COLOR_BGRA2BGR)
+            return bgr, rect
+        except Exception:
+            return None, rect
+
+    def close(self) -> None:
+        if self._sct is not None:
+            try:
+                self._sct.close()
+            except Exception:
+                pass
+            self._sct = None
+
+
+class SyntheticRobloxCapture:
+    """Deterministic animated 640x360 BGR frame generator for headless demos & E2E tests.
+
+    Renders a dark field grid, top pollen/health HUD strip, bottom action hotbar,
+    moving ability tokens, a rare drop, a beesmas snowflake, a pollen bubble,
+    and a hazard spike so both HybridCVDetector and IPC pipelines see real detections.
+    """
+
+    def __init__(self, width: int = 640, height: int = 360) -> None:
+        self.width = max(160, int(width))
+        self.height = max(120, int(height))
+        self._frame_idx = 0
+        self._start_ts = time.monotonic()
+
+    def locate(self) -> WindowRect:
+        return WindowRect(
+            found=True,
+            hwnd=0,
+            title="Roblox [Synthetic]",
+            class_name="WINDOWSCLIENT",
+            process_name="synthetic",
+            client_x=0,
+            client_y=0,
+            client_w=self.width,
+            client_h=self.height,
+            dpi=_DEFAULT_DPI,
+            scale_factor=1.0,
+            is_focused=True,
+            is_minimized=False,
+        )
+
+    def _draw_snowflake(
+        self,
+        frame: np.ndarray,
+        cx: int,
+        cy: int,
+        radius: int,
+        color: tuple[int, int, int],
+    ) -> None:
+        for angle_deg in (0, 60, 120):
+            rad = math.radians(angle_deg)
+            dx = int(round(math.cos(rad) * radius))
+            dy = int(round(math.sin(rad) * radius))
+            cv2.line(frame, (cx - dx, cy - dy), (cx + dx, cy + dy), color, 3, cv2.LINE_AA)
+        cv2.circle(frame, (cx, cy), max(4, radius // 2), color, -1, cv2.LINE_AA)
+
+    def capture(self) -> tuple[np.ndarray, WindowRect]:
+        w, h = self.width, self.height
+        t = self._frame_idx * 0.14
+        self._frame_idx += 1
+
+        # Dark neutral-green field background for crisp contrast against tokens/hazards
+        frame = np.full((h, w, 3), (28, 42, 26), dtype=np.uint8)
+
+        # Subtle field grid
+        grid_color = (38, 56, 36)
+        step = 40
+        for x in range(0, w, step):
+            cv2.line(frame, (x, 0), (x, h), grid_color, 1)
+        for y in range(0, h, step):
+            cv2.line(frame, (0, y), (w, y), grid_color, 1)
+
+        # Play area subtle border hint (0.06, 0.14, 0.88, 0.74)
+        fx1, fy1, fw, fh = resolve_region_box(
+            (0, 0, w, h), {"x": 0.06, "y": 0.14, "w": 0.88, "h": 0.74}
+        )
+        cv2.rectangle(frame, (fx1, fy1), (fx1 + fw, fy1 + fh), (48, 72, 46), 1)
+
+        # Top HUD strip: pollen & health bars (inside 0.20, 0.01, 0.60, 0.09)
+        hx1, hy1, hw, hh = resolve_region_box(
+            (0, 0, w, h), {"x": 0.20, "y": 0.01, "w": 0.60, "h": 0.09}
+        )
+        cv2.rectangle(frame, (hx1, hy1), (hx1 + hw, hy1 + hh), (30, 34, 40), -1)
+        bar_h = max(6, (hh - 10) // 2)
+        pollen_fill = 0.55 + 0.18 * math.sin(t * 0.4)
+        hp_fill = 0.82 + 0.10 * math.cos(t * 0.3)
+        cv2.rectangle(
+            frame,
+            (hx1 + 8, hy1 + 3),
+            (hx1 + 8 + int((hw - 16) * pollen_fill), hy1 + 3 + bar_h),
+            (40, 200, 240),
+            -1,
+        )
+        cv2.rectangle(
+            frame,
+            (hx1 + 8, hy1 + hh - 3 - bar_h),
+            (hx1 + 8 + int((hw - 16) * hp_fill), hy1 + hh - 3),
+            (70, 200, 80),
+            -1,
+        )
+
+        # Bottom action hotbar (inside 0.25, 0.89, 0.50, 0.10)
+        bx1, by1, bw, bh = resolve_region_box(
+            (0, 0, w, h), {"x": 0.25, "y": 0.89, "w": 0.50, "h": 0.10}
+        )
+        cv2.rectangle(frame, (bx1, by1), (bx1 + bw, by1 + bh), (26, 30, 36), -1)
+        slot_count = 6
+        slot_w = max(8, (bw - 14) // slot_count)
+        for i in range(slot_count):
+            sx = bx1 + 7 + i * slot_w
+            cv2.rectangle(
+                frame, (sx + 2, by1 + 4), (sx + slot_w - 4, by1 + bh - 4), (58, 66, 78), 1
+            )
+
+        # 1. Golden Token Link / Ability Token (vivid yellow in BGR: 0, 235, 255)
+        tx1 = int(fx1 + fw * (0.25 + 0.09 * math.sin(t)))
+        ty1 = int(fy1 + fh * (0.38 + 0.08 * math.cos(t * 0.9)))
+        cv2.circle(frame, (tx1, ty1), 16, (0, 235, 255), -1, cv2.LINE_AA)
+        cv2.circle(frame, (tx1, ty1), 16, (0, 170, 210), 2, cv2.LINE_AA)
+
+        # 2. Second Ability Token (vivid emerald-lime circle in BGR: 40, 235, 80)
+        tx2 = int(fx1 + fw * (0.45 + 0.08 * math.cos(t * 0.8)))
+        ty2 = int(fy1 + fh * (0.64 + 0.07 * math.sin(t * 1.1)))
+        cv2.circle(frame, (tx2, ty2), 14, (40, 235, 80), -1, cv2.LINE_AA)
+        cv2.circle(frame, (tx2, ty2), 14, (20, 150, 45), 2, cv2.LINE_AA)
+
+        # 3. Rare Drop (vivid magenta/purple in BGR: 235, 45, 230)
+        rx = int(fx1 + fw * (0.72 + 0.06 * math.sin(t * 0.7 + 1.0)))
+        ry = int(fy1 + fh * (0.35 + 0.09 * math.sin(t * 1.2)))
+        diamond = np.array(
+            [[rx, ry - 15], [rx + 15, ry], [rx, ry + 15], [rx - 15, ry]], dtype=np.int32
+        )
+        cv2.fillConvexPoly(frame, diamond, (235, 45, 230), cv2.LINE_AA)
+
+        # 4. Beesmas Snowflake (bright icy cyan-white in BGR: 255, 245, 175)
+        sx = int(fx1 + fw * (0.58 + 0.07 * math.sin(t * 0.55 + 2.0)))
+        sy = int(fy1 + fh * (0.28 + 0.06 * math.cos(t * 0.85)))
+        self._draw_snowflake(frame, sx, sy, 16, (255, 245, 175))
+
+        # 5. Pollen Bubble (vivid cobalt blue in BGR: 255, 120, 20)
+        pbx = int(fx1 + fw * (0.30 + 0.07 * math.cos(t * 0.65 + 0.5)))
+        pby = int(fy1 + fh * (0.70 + 0.06 * math.sin(t * 0.75)))
+        cv2.circle(frame, (pbx, pby), 15, (255, 120, 20), -1, cv2.LINE_AA)
+        cv2.circle(frame, (pbx - 5, pby - 5), 4, (255, 210, 140), -1, cv2.LINE_AA)
+
+        # 6. Hazard Spike (vivid crimson red triangle in BGR: 30, 30, 245)
+        hzx = int(fx1 + fw * (0.78 + 0.05 * math.cos(t * 1.05)))
+        hzy = int(fy1 + fh * (0.68 + 0.06 * math.sin(t * 0.6)))
+        tri = np.array(
+            [[hzx, hzy - 18], [hzx - 15, hzy + 14], [hzx + 15, hzy + 14]], dtype=np.int32
+        )
+        cv2.fillConvexPoly(frame, tri, (30, 30, 245), cv2.LINE_AA)
+
+        # Small corner label
+        cv2.putText(
+            frame,
+            f"SYNTH #{self._frame_idx}",
+            (10, 20),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.48,
+            (180, 200, 180),
+            1,
+            cv2.LINE_AA,
+        )
+
+        return frame, self.locate()
+
+    def close(self) -> None:
+        return None

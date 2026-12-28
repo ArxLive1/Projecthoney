@@ -1,0 +1,272 @@
+// Projecthoney Desktop - Embedded Web UI HTTP & WebSocket Server
+// MIT License - Copyright (c) 2026 ARX
+
+package ui
+
+import (
+	"encoding/json"
+	"io"
+	"io/fs"
+	"mime"
+	"net/http"
+	"path"
+	"strings"
+	"time"
+
+	"github.com/ArxLive1/Projecthoney/desktop/go/internal/config"
+	"github.com/ArxLive1/Projecthoney/desktop/go/internal/ipc"
+	"github.com/ArxLive1/Projecthoney/desktop/go/internal/ws"
+)
+
+const maxJSONBodyBytes = 1 << 20 // 1 MiB
+
+const fallbackIndexHTML = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>Projecthoney Desktop — ARX</title>
+</head>
+<body>
+<h1>Projecthoney Desktop</h1>
+<p>Created &amp; Credited to ARX — API active (static UI assets not injected).</p>
+</body>
+</html>
+`
+
+// Server serves the static dashboard FS and all REST/WebSocket control endpoints.
+type Server struct {
+	hub   *ipc.Hub
+	webFS fs.FS
+	mux   *http.ServeMux
+}
+
+// NewServer constructs the Projecthoney Desktop HTTP/WS handler.
+// When webFS is nil, a minimal inline HTML fallback is served for GET /.
+func NewServer(hub *ipc.Hub, webFS fs.FS) *Server {
+	s := &Server{
+		hub:   hub,
+		webFS: webFS,
+		mux:   http.NewServeMux(),
+	}
+	s.registerRoutes()
+	return s
+}
+
+// Handler returns the root http.Handler.
+func (s *Server) Handler() http.Handler {
+	return s.mux
+}
+
+func (s *Server) registerRoutes() {
+	s.mux.HandleFunc("GET /api/status", s.handleStatus)
+	s.mux.HandleFunc("GET /api/config", s.handleGetConfig)
+	s.mux.HandleFunc("POST /api/config", s.handlePostConfig)
+	s.mux.HandleFunc("POST /api/config/reset", s.handleResetConfig)
+	s.mux.HandleFunc("POST /api/control", s.handleControl)
+	s.mux.HandleFunc("POST /api/emergency-stop", s.handleEmergencyStop)
+	s.mux.HandleFunc("GET /api/window/locate", s.handleLocateWindow)
+
+	s.mux.HandleFunc("GET /ws/vision", s.handleVisionWS)
+	s.mux.HandleFunc("GET /ws/ui", s.handleUIWS)
+
+	s.mux.HandleFunc("GET /", s.handleStatic)
+}
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func writeError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]any{"ok": false, "error": msg})
+}
+
+func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, s.hub.Status())
+}
+
+func (s *Server) handleGetConfig(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, s.hub.Config())
+}
+
+func (s *Server) handlePostConfig(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "failed to read config body")
+		return
+	}
+	parsed, err := config.ParseJSON(body)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	saved, err := s.hub.UpdateConfig(parsed)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"config": saved,
+	})
+}
+
+func (s *Server) handleResetConfig(w http.ResponseWriter, _ *http.Request) {
+	saved, err := s.hub.ResetConfig()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"config": saved,
+	})
+}
+
+type controlRequest struct {
+	Action         string `json:"action"`
+	OverlayEnabled *bool  `json:"overlay_enabled"`
+	Focused        *bool  `json:"focused"`
+}
+
+func (s *Server) handleControl(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)
+	var req controlRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid control JSON")
+		return
+	}
+
+	switch strings.ToLower(strings.TrimSpace(req.Action)) {
+	case "start", "resume":
+		st := s.hub.StartOrResume()
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "state": st.State, "status": st})
+	case "pause":
+		st := s.hub.Pause("Paused via API")
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "state": st.State, "status": st})
+	case "toggle_pause":
+		st := s.hub.TogglePause()
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "state": st.State, "status": st})
+	case "set_overlay":
+		if req.OverlayEnabled == nil {
+			writeError(w, http.StatusBadRequest, "overlay_enabled is required for set_overlay")
+			return
+		}
+		st := s.hub.SetOverlay(*req.OverlayEnabled)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "overlay_active": st.OverlayActive, "status": st})
+	case "simulate_focus":
+		if req.Focused == nil {
+			writeError(w, http.StatusBadRequest, "focused is required for simulate_focus")
+			return
+		}
+		st := s.hub.SimulateFocus(*req.Focused)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "state": st.State, "focused": st.Window.IsFocused, "status": st})
+	case "shutdown":
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "state": "shutting_down"})
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		go func() {
+			time.Sleep(50 * time.Millisecond)
+			s.hub.RequestShutdown()
+		}()
+	default:
+		writeError(w, http.StatusBadRequest, "unsupported control action")
+	}
+}
+
+func (s *Server) handleEmergencyStop(w http.ResponseWriter, r *http.Request) {
+	reason := "Emergency stop triggered via API (F3)"
+	if r.Body != nil && r.ContentLength != 0 {
+		var body struct {
+			Reason string `json:"reason"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err == nil && strings.TrimSpace(body.Reason) != "" {
+			reason = body.Reason
+		}
+	}
+	s.hub.EmergencyStop(reason)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":    true,
+		"state": ipc.StateEmergencyStopped,
+	})
+}
+
+func (s *Server) handleLocateWindow(w http.ResponseWriter, _ *http.Request) {
+	win := s.hub.LocateWindow()
+	writeJSON(w, http.StatusOK, win)
+}
+
+func (s *Server) handleVisionWS(w http.ResponseWriter, r *http.Request) {
+	conn, err := ws.Upgrade(w, r)
+	if err != nil {
+		return
+	}
+	s.hub.ServeVisionWS(conn)
+}
+
+func (s *Server) handleUIWS(w http.ResponseWriter, r *http.Request) {
+	conn, err := ws.Upgrade(w, r)
+	if err != nil {
+		return
+	}
+	s.hub.ServeUIWS(conn)
+}
+
+func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	reqPath := path.Clean("/" + r.URL.Path)
+	if reqPath == "/" {
+		reqPath = "/index.html"
+	}
+	name := strings.TrimPrefix(reqPath, "/")
+
+	if s.webFS == nil {
+		if reqPath == "/index.html" {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.WriteString(w, fallbackIndexHTML)
+			return
+		}
+		http.NotFound(w, r)
+		return
+	}
+
+	data, err := fs.ReadFile(s.webFS, name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", detectContentType(name))
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
+}
+
+func detectContentType(name string) string {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".html":
+		return "text/html; charset=utf-8"
+	case ".css":
+		return "text/css; charset=utf-8"
+	case ".js", ".mjs":
+		return "application/javascript; charset=utf-8"
+	case ".json":
+		return "application/json; charset=utf-8"
+	case ".svg":
+		return "image/svg+xml"
+	case ".png":
+		return "image/png"
+	case ".ico":
+		return "image/x-icon"
+	}
+	if ct := mime.TypeByExtension(path.Ext(name)); ct != "" {
+		return ct
+	}
+	return "application/octet-stream"
+}

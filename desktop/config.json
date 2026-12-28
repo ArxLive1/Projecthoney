@@ -1,0 +1,94 @@
+{
+  "app": {
+    "name": "Projecthoney Desktop",
+    "version": "1.0.0",
+    "credits": "ARX",
+    "host": "127.0.0.1",
+    "port": 8787,
+    "open_gui_on_start": true
+  },
+  "keybinds": {
+    "emergency_stop": "F3",
+    "toggle_pause": "F1",
+    "toggle_overlay": "F2",
+    "move_forward": "W",
+    "move_left": "A",
+    "move_backward": "S",
+    "move_right": "D",
+    "jump": "Space",
+    "interact": "E",
+    "camera_left": ",",
+    "camera_right": "."
+  },
+  "safety": {
+    "pause_on_focus_loss": true,
+    "auto_resume_on_focus": false,
+    "release_inputs_on_pause": true,
+    "roblox_window_titles": [
+      "Roblox"
+    ],
+    "roblox_process_names": [
+      "RobloxPlayerBeta.exe",
+      "Windows10Universal.exe"
+    ]
+  },
+  "vision": {
+    "confidence_threshold": 0.40,
+    "iou_threshold": 0.45,
+    "target_fps": 30,
+    "model_path": "../models/yolov8n_bss.onnx",
+    "hybrid_cv_fallback": true,
+    "overlay_enabled": false,
+    "overlay_opacity": 0.88,
+    "capture_source": "roblox"
+  },
+  "screen_regions": {
+    "active_capture": {
+      "label": "Full Roblox Client Area",
+      "enabled": true,
+      "x": 0.0,
+      "y": 0.0,
+      "w": 1.0,
+      "h": 1.0
+    },
+    "field_play_area": {
+      "label": "Field & Token Detection Zone",
+      "enabled": true,
+      "x": 0.06,
+      "y": 0.14,
+      "w": 0.88,
+      "h": 0.74
+    },
+    "top_hud_bars": {
+      "label": "Pollen & Health HUD Strip",
+      "enabled": true,
+      "x": 0.20,
+      "y": 0.01,
+      "w": 0.60,
+      "h": 0.09
+    },
+    "hotbar_slots": {
+      "label": "Bottom Action Hotbar",
+      "enabled": true,
+      "x": 0.25,
+      "y": 0.89,
+      "w": 0.50,
+      "h": 0.10
+    }
+  },
+  "automation": {
+    "pattern": "e_lol",
+    "pattern_width": 5,
+    "move_speed": 28.0,
+    "mouse_hold_gather": true,
+    "seek_detected_tokens": true,
+    "target_priority": [
+      "token_link",
+      "ability_token",
+      "rare_drop",
+      "beesmas_snowflake",
+      "pollen_bubble",
+      "hazard"
+    ]
+  }
+}

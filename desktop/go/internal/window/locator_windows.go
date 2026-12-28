@@ -1,0 +1,247 @@
+//go:build windows
+
+// Projecthoney Desktop - Win32 Per-Monitor DPI V2 Window Locator
+// MIT License - Copyright (c) 2026 ARX
+
+package window
+
+import (
+	"fmt"
+	"path/filepath"
+	"sync"
+	"syscall"
+	"unsafe"
+)
+
+const (
+	processQueryLimitedInformation = 0x1000
+	dpiAwarenessPerMonitorV2       = ^uintptr(3) // (DPI_AWARENESS_CONTEXT)-4
+	processPerMonitorDPIAware      = 2
+)
+
+type winRect struct {
+	Left   int32
+	Top    int32
+	Right  int32
+	Bottom int32
+}
+
+type winPoint struct {
+	X int32
+	Y int32
+}
+
+var (
+	user32DLL                      = syscall.NewLazyDLL("user32.dll")
+	shcoreDLL                      = syscall.NewLazyDLL("shcore.dll")
+	kernel32DLL                    = syscall.NewLazyDLL("kernel32.dll")
+	procSetProcessDpiAwarenessCtx  = user32DLL.NewProc("SetProcessDpiAwarenessContext")
+	procSetProcessDpiAwareness     = shcoreDLL.NewProc("SetProcessDpiAwareness")
+	procSetProcessDPIAware         = user32DLL.NewProc("SetProcessDPIAware")
+	procEnumWindows                = user32DLL.NewProc("EnumWindows")
+	procIsWindowVisible            = user32DLL.NewProc("IsWindowVisible")
+	procIsIconic                   = user32DLL.NewProc("IsIconic")
+	procGetWindowTextW             = user32DLL.NewProc("GetWindowTextW")
+	procGetWindowTextLengthW       = user32DLL.NewProc("GetWindowTextLengthW")
+	procGetClassNameW              = user32DLL.NewProc("GetClassNameW")
+	procGetWindowThreadProcessId   = user32DLL.NewProc("GetWindowThreadProcessId")
+	procGetClientRect              = user32DLL.NewProc("GetClientRect")
+	procClientToScreen             = user32DLL.NewProc("ClientToScreen")
+	procGetForegroundWindow        = user32DLL.NewProc("GetForegroundWindow")
+	procGetDpiForWindow            = user32DLL.NewProc("GetDpiForWindow")
+	procOpenProcess                = kernel32DLL.NewProc("OpenProcess")
+	procQueryFullProcessImageNameW = kernel32DLL.NewProc("QueryFullProcessImageNameW")
+	procCloseHandle                = kernel32DLL.NewProc("CloseHandle")
+
+	dpiOnce sync.Once
+	dpiErr  error
+
+	// Allocate EnumWindows callback ONCE at package scope to avoid Go's Win32 callback slot limit.
+	enumMu          sync.Mutex
+	enumWindowsProc = syscall.NewCallback(enumWindowsCallback)
+	activeSearch    enumSearchState
+)
+
+type enumSearchState struct {
+	titles     []string
+	procs      []string
+	foreground uintptr
+	best       WindowInfo
+	bestScore  int
+}
+
+// EnableDPIAwareness enables Per-Monitor V2 DPI awareness once per process,
+// falling back gracefully on older Windows builds.
+func EnableDPIAwareness() error {
+	dpiOnce.Do(func() {
+		if procSetProcessDpiAwarenessCtx.Find() == nil {
+			r1, _, _ := procSetProcessDpiAwarenessCtx.Call(dpiAwarenessPerMonitorV2)
+			if r1 != 0 {
+				return
+			}
+		}
+		if procSetProcessDpiAwareness.Find() == nil {
+			hr, _, _ := procSetProcessDpiAwareness.Call(processPerMonitorDPIAware)
+			if hr == 0 {
+				return
+			}
+		}
+		if procSetProcessDPIAware.Find() == nil {
+			r1, _, err := procSetProcessDPIAware.Call()
+			if r1 == 0 {
+				dpiErr = err
+			}
+		}
+	})
+	return dpiErr
+}
+
+func init() {
+	_ = EnableDPIAwareness()
+}
+
+func getWindowText(hwnd uintptr) string {
+	length, _, _ := procGetWindowTextLengthW.Call(hwnd)
+	if length == 0 {
+		return ""
+	}
+	buf := make([]uint16, length+1)
+	ret, _, _ := procGetWindowTextW.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+	if ret == 0 {
+		return ""
+	}
+	return syscall.UTF16ToString(buf[:ret])
+}
+
+func getClassName(hwnd uintptr) string {
+	var buf [256]uint16
+	ret, _, _ := procGetClassNameW.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+	if ret == 0 {
+		return ""
+	}
+	return syscall.UTF16ToString(buf[:ret])
+}
+
+func getProcessName(hwnd uintptr) string {
+	var pid uint32
+	procGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+	if pid == 0 {
+		return ""
+	}
+	handle, _, _ := procOpenProcess.Call(processQueryLimitedInformation, 0, uintptr(pid))
+	if handle == 0 {
+		return ""
+	}
+	defer procCloseHandle.Call(handle)
+
+	var buf [512]uint16
+	size := uint32(len(buf))
+	r1, _, _ := procQueryFullProcessImageNameW.Call(handle, 0, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)))
+	if r1 == 0 || size == 0 {
+		return ""
+	}
+	full := syscall.UTF16ToString(buf[:size])
+	return filepath.Base(full)
+}
+
+func getClientRectScreen(hwnd uintptr) (x, y, w, h int, ok bool) {
+	var rc winRect
+	r1, _, _ := procGetClientRect.Call(hwnd, uintptr(unsafe.Pointer(&rc)))
+	if r1 == 0 {
+		return 0, 0, 0, 0, false
+	}
+	pt := winPoint{X: 0, Y: 0}
+	r2, _, _ := procClientToScreen.Call(hwnd, uintptr(unsafe.Pointer(&pt)))
+	if r2 == 0 {
+		return 0, 0, 0, 0, false
+	}
+	return int(pt.X), int(pt.Y), int(rc.Right - rc.Left), int(rc.Bottom - rc.Top), true
+}
+
+func getDPIForWindow(hwnd uintptr) int {
+	if procGetDpiForWindow.Find() == nil {
+		dpi, _, _ := procGetDpiForWindow.Call(hwnd)
+		if dpi > 0 {
+			return int(dpi)
+		}
+	}
+	return 96
+}
+
+func enumWindowsCallback(hwnd, _ uintptr) uintptr {
+	vis, _, _ := procIsWindowVisible.Call(hwnd)
+	if vis == 0 {
+		return 1
+	}
+	title := getWindowText(hwnd)
+	if title == "" {
+		return 1
+	}
+	procName := getProcessName(hwnd)
+	if !MatchesRobloxWindow(title, procName, activeSearch.titles, activeSearch.procs) {
+		return 1
+	}
+
+	iconic, _, _ := procIsIconic.Call(hwnd)
+	isMin := iconic != 0
+	isFocused := activeSearch.foreground != 0 && activeSearch.foreground == hwnd
+	cx, cy, cw, ch, ok := getClientRectScreen(hwnd)
+	if !isMin && (!ok || cw <= 0 || ch <= 0) {
+		return 1
+	}
+	dpi := getDPIForWindow(hwnd)
+	info := WindowInfo{
+		Found:       true,
+		HWND:        fmt.Sprintf("0x%X", hwnd),
+		Title:       title,
+		ClassName:   getClassName(hwnd),
+		ProcessName: procName,
+		ClientX:     cx,
+		ClientY:     cy,
+		ClientW:     cw,
+		ClientH:     ch,
+		DPI:         dpi,
+		ScaleFactor: ComputeScaleFactor(dpi),
+		IsFocused:   isFocused,
+		IsMinimized: isMin,
+	}
+
+	score := 1
+	if !isMin {
+		score += 10
+	}
+	if isFocused {
+		score += 100
+	}
+	if cw*ch > 0 {
+		score += 5
+	}
+	if score > activeSearch.bestScore {
+		activeSearch.best = info
+		activeSearch.bestScore = score
+	}
+	if isFocused && !isMin {
+		return 0
+	}
+	return 1
+}
+
+// LocateRobloxWindow enumerates visible top-level windows to locate Roblox and query its physical DPI rect.
+func LocateRobloxWindow(titles, processNames []string) WindowInfo {
+	_ = EnableDPIAwareness()
+	enumMu.Lock()
+	defer enumMu.Unlock()
+
+	fg, _, _ := procGetForegroundWindow.Call()
+	activeSearch = enumSearchState{
+		titles:     titles,
+		procs:      processNames,
+		foreground: fg,
+		best:       EmptyWindowInfo(),
+	}
+	procEnumWindows.Call(enumWindowsProc, 0)
+	result := activeSearch.best
+	activeSearch = enumSearchState{}
+	result.NormalizeDPI()
+	return result
+}

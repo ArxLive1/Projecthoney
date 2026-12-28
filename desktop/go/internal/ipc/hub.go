@@ -1,0 +1,853 @@
+// Projecthoney Desktop - Thread-Safe IPC State Hub & WebSocket Fanout
+// MIT License - Copyright (c) 2026 ARX
+
+package ipc
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/ArxLive1/Projecthoney/desktop/go/internal/config"
+	"github.com/ArxLive1/Projecthoney/desktop/go/internal/input"
+	"github.com/ArxLive1/Projecthoney/desktop/go/internal/window"
+	"github.com/ArxLive1/Projecthoney/desktop/go/internal/ws"
+)
+
+const (
+	StateIdle             = "idle"
+	StateRunning          = "running"
+	StatePaused           = "paused"
+	StatePausedFocusLoss  = "paused_focus_loss"
+	StateEmergencyStopped = "emergency_stopped"
+
+	maxLogEntries  = 200
+	uiChannelCap   = 1
+	visionChanCap  = 8
+	uiBroadcastInt = 250 * time.Millisecond
+)
+
+// Detection mirrors the normalized + pixel bounding-box contract from Python /ws/vision.
+type Detection struct {
+	Label      string  `json:"label"`
+	Confidence float64 `json:"confidence"`
+	NX         float64 `json:"nx"`
+	NY         float64 `json:"ny"`
+	NW         float64 `json:"nw"`
+	NH         float64 `json:"nh"`
+	PX         int     `json:"px"`
+	PY         int     `json:"py"`
+	PW         int     `json:"pw"`
+	PH         int     `json:"ph"`
+	Region     string  `json:"region"`
+	Source     string  `json:"source"`
+}
+
+// LogEntry represents a timestamped runtime event shown in the UI dashboard.
+type LogEntry struct {
+	TS    string `json:"ts"`
+	Level string `json:"level"`
+	Msg   string `json:"msg"`
+}
+
+// StatusSnapshot matches the exact JSON payload returned by GET /api/status and /ws/ui.
+type StatusSnapshot struct {
+	App              string              `json:"app"`
+	Version          string              `json:"version"`
+	Credits          string              `json:"credits"`
+	State            string              `json:"state"`
+	StateReason      string              `json:"state_reason"`
+	EmergencyStopped bool                `json:"emergency_stopped"`
+	VisionConnected  bool                `json:"vision_connected"`
+	VisionBackend    string              `json:"vision_backend"`
+	VisionFPS        float64             `json:"vision_fps"`
+	InferenceMs      float64             `json:"inference_ms"`
+	FrameSeq         uint64              `json:"frame_seq"`
+	OverlayActive    bool                `json:"overlay_active"`
+	Window           window.WindowInfo   `json:"window"`
+	Input            input.StatsSnapshot `json:"input"`
+	Detections       []Detection         `json:"detections"`
+	Logs             []LogEntry          `json:"logs"`
+	ConfigPath       string              `json:"config_path"`
+}
+
+type visionClient struct {
+	conn   *ws.Conn
+	sendCh chan []byte
+}
+
+type uiClient struct {
+	conn   *ws.Conn
+	sendCh chan []byte // size-1 drop-stale channel so slow browsers never stall input/vision
+}
+
+// Hub coordinates config, safety state machine, input controller, Roblox window state, and WS clients.
+type Hub struct {
+	configPath string
+	inputCtrl  *input.Controller
+	shutdownFn func()
+	locateFn   func(titles, procs []string) window.WindowInfo
+
+	mu               sync.RWMutex
+	cfg              config.Config
+	state            string
+	stateReason      string
+	emergencyStopped bool
+	focusOverride    *bool
+
+	visionConnected  bool
+	visionBackend    string
+	visionFPS        float64
+	inferenceMs      float64
+	frameSeq         uint64
+	overlayActive    bool
+	onnxLoaded       bool
+	loadedModels     []string
+	openCVVersion    string
+	overlaySupported bool
+
+	lastWindow window.WindowInfo
+	detections []Detection
+	logs       []LogEntry
+
+	clientsMu     sync.RWMutex
+	visionClients map[*visionClient]struct{}
+	uiClients     map[*uiClient]struct{}
+}
+
+// NewHub initializes a state hub wired to an input controller and config file path.
+func NewHub(cfg config.Config, configPath string, inputCtrl *input.Controller) *Hub {
+	cfg.Normalize()
+	if inputCtrl == nil {
+		inputCtrl = input.NewController(input.NewBackend(), cfg)
+	}
+	h := &Hub{
+		configPath:    configPath,
+		inputCtrl:     inputCtrl,
+		locateFn:      window.LocateRobloxWindow,
+		cfg:           cfg.Clone(),
+		state:         StateIdle,
+		stateReason:   "Ready",
+		overlayActive: cfg.Vision.OverlayEnabled,
+		lastWindow:    window.EmptyWindowInfo(),
+		detections:    []Detection{},
+		logs:          make([]LogEntry, 0, 32),
+		visionClients: make(map[*visionClient]struct{}),
+		uiClients:     make(map[*uiClient]struct{}),
+	}
+	h.AddLog("info", "Projecthoney Desktop initialized (ARX)")
+	return h
+}
+
+// SetShutdownHandler registers the callback invoked on /api/control {"action":"shutdown"}.
+func (h *Hub) SetShutdownHandler(fn func()) {
+	h.mu.Lock()
+	h.shutdownFn = fn
+	h.mu.Unlock()
+}
+
+// SetWindowLocator overrides the window probe function (used by unit tests).
+func (h *Hub) SetWindowLocator(fn func(titles, procs []string) window.WindowInfo) {
+	h.mu.Lock()
+	if fn != nil {
+		h.locateFn = fn
+	}
+	h.mu.Unlock()
+}
+
+// RequestShutdown broadcasts shutdown to vision workers and triggers the host shutdown handler.
+func (h *Hub) RequestShutdown() {
+	h.AddLog("info", "Shutdown requested")
+	h.BroadcastShutdown()
+	h.mu.RLock()
+	fn := h.shutdownFn
+	h.mu.RUnlock()
+	if fn != nil {
+		fn()
+	}
+}
+
+// AddLog appends a bounded timestamped event entry.
+func (h *Hub) AddLog(level, msg string) {
+	entry := LogEntry{
+		TS:    time.Now().UTC().Format(time.RFC3339),
+		Level: level,
+		Msg:   msg,
+	}
+	h.mu.Lock()
+	if len(h.logs) >= maxLogEntries {
+		copy(h.logs, h.logs[1:])
+		h.logs[len(h.logs)-1] = entry
+	} else {
+		h.logs = append(h.logs, entry)
+	}
+	h.mu.Unlock()
+}
+
+// Config returns a deep copy of the active runtime configuration.
+func (h *Hub) Config() config.Config {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.cfg.Clone()
+}
+
+// UpdateConfig validates, atomically writes config.json, updates input/runtime state, and broadcasts updates.
+func (h *Hub) UpdateConfig(next config.Config) (config.Config, error) {
+	next.Normalize()
+	if err := next.Validate(); err != nil {
+		return config.Config{}, err
+	}
+	if h.configPath != "" {
+		if err := config.SaveAtomic(h.configPath, next); err != nil {
+			return config.Config{}, err
+		}
+	}
+	h.mu.Lock()
+	h.cfg = next.Clone()
+	h.overlayActive = next.Vision.OverlayEnabled
+	state := h.state
+	win := h.lastWindow
+	h.mu.Unlock()
+
+	h.inputCtrl.UpdateConfig(next)
+	h.AddLog("info", "Configuration saved and broadcast")
+	h.broadcastVision(map[string]any{
+		"type":   "config_update",
+		"config": next,
+		"state":  state,
+		"window": win,
+	})
+	h.pushUIStatus()
+	return next.Clone(), nil
+}
+
+// ResetConfig restores default configuration, writes it atomically, and notifies all clients.
+func (h *Hub) ResetConfig() (config.Config, error) {
+	def := config.Default()
+	res, err := h.UpdateConfig(def)
+	if err != nil {
+		return config.Config{}, err
+	}
+	h.AddLog("info", "Configuration reset to defaults")
+	h.pushUIStatus()
+	return res, nil
+}
+
+// LocateWindow probes the Roblox window + DPI immediately and updates cached telemetry.
+func (h *Hub) LocateWindow() window.WindowInfo {
+	h.mu.RLock()
+	titles := append([]string(nil), h.cfg.Safety.RobloxWindowTitles...)
+	procs := append([]string(nil), h.cfg.Safety.RobloxProcessNames...)
+	override := h.focusOverride
+	locate := h.locateFn
+	h.mu.RUnlock()
+
+	win := locate(titles, procs)
+	win.NormalizeDPI()
+	if override != nil {
+		win.IsFocused = *override
+	}
+	h.mu.Lock()
+	h.lastWindow = win
+	h.mu.Unlock()
+	return win
+}
+
+// StartOrResume clears emergency stop and enters running unless focus-loss safety pauses immediately.
+func (h *Hub) StartOrResume() StatusSnapshot {
+	h.mu.RLock()
+	cfg := h.cfg.Clone()
+	override := h.focusOverride
+	win := h.lastWindow
+	locate := h.locateFn
+	h.mu.RUnlock()
+
+	if override == nil && runtime.GOOS == "windows" && strings.EqualFold(cfg.Vision.CaptureSource, "roblox") {
+		win = locate(cfg.Safety.RobloxWindowTitles, cfg.Safety.RobloxProcessNames)
+		win.NormalizeDPI()
+	}
+
+	shouldPauseFocus := false
+	reason := "Running"
+	if cfg.Safety.PauseOnFocusLoss {
+		if override != nil && !*override {
+			shouldPauseFocus = true
+			reason = "Paused: simulated focus loss"
+		} else if override == nil && runtime.GOOS == "windows" && strings.EqualFold(cfg.Vision.CaptureSource, "roblox") && !win.IsFocused {
+			shouldPauseFocus = true
+			reason = "Paused: Roblox window is not focused"
+		}
+	}
+
+	newState := StateRunning
+	if shouldPauseFocus {
+		newState = StatePausedFocusLoss
+	}
+
+	h.mu.Lock()
+	h.emergencyStopped = false
+	h.state = newState
+	h.stateReason = reason
+	h.lastWindow = win
+	if override != nil {
+		h.lastWindow.IsFocused = *override
+	}
+	winOut := h.lastWindow
+	h.mu.Unlock()
+
+	h.inputCtrl.SetState(newState, false)
+	if shouldPauseFocus {
+		_ = h.inputCtrl.ReleaseAll()
+		h.AddLog("warn", reason)
+	} else {
+		h.AddLog("info", "Automation running")
+	}
+
+	h.broadcastStateUpdate(newState, false, winOut)
+	h.pushUIStatus()
+	return h.Status()
+}
+
+// Pause halts automation and releases inputs when configured.
+func (h *Hub) Pause(reason string) StatusSnapshot {
+	if reason == "" {
+		reason = "Paused by user"
+	}
+	h.mu.Lock()
+	cfg := h.cfg.Clone()
+	h.state = StatePaused
+	h.stateReason = reason
+	win := h.lastWindow
+	estop := h.emergencyStopped
+	h.mu.Unlock()
+
+	h.inputCtrl.SetState(StatePaused, estop)
+	if cfg.Safety.ReleaseInputsOnPause {
+		_ = h.inputCtrl.ReleaseAll()
+	}
+	h.AddLog("info", reason)
+	h.broadcastStateUpdate(StatePaused, estop, win)
+	h.pushUIStatus()
+	return h.Status()
+}
+
+// TogglePause toggles between running and paused (refusing to bypass an active F3 emergency stop).
+func (h *Hub) TogglePause() StatusSnapshot {
+	h.mu.RLock()
+	state := h.state
+	estop := h.emergencyStopped
+	h.mu.RUnlock()
+
+	if estop || state == StateEmergencyStopped {
+		h.AddLog("warn", "Emergency stop active — use Start/Resume to clear F3 latch")
+		h.pushUIStatus()
+		return h.Status()
+	}
+	if state == StateRunning {
+		return h.Pause("Paused by toggle")
+	}
+	return h.StartOrResume()
+}
+
+// SetOverlay updates overlay_enabled in runtime config and notifies vision workers.
+func (h *Hub) SetOverlay(enabled bool) StatusSnapshot {
+	h.mu.Lock()
+	h.cfg.Vision.OverlayEnabled = enabled
+	h.overlayActive = enabled
+	cfg := h.cfg.Clone()
+	state := h.state
+	win := h.lastWindow
+	h.mu.Unlock()
+
+	if h.configPath != "" {
+		_ = config.SaveAtomic(h.configPath, cfg)
+	}
+	h.AddLog("info", fmt.Sprintf("Overlay enabled set to %v", enabled))
+	h.broadcastVision(map[string]any{
+		"type":   "config_update",
+		"config": cfg,
+		"state":  state,
+		"window": win,
+	})
+	h.pushUIStatus()
+	return h.Status()
+}
+
+// ToggleOverlay flips the transparent overlay enabled flag.
+func (h *Hub) ToggleOverlay() StatusSnapshot {
+	h.mu.RLock()
+	cur := h.cfg.Vision.OverlayEnabled
+	h.mu.RUnlock()
+	return h.SetOverlay(!cur)
+}
+
+// SimulateFocus sets an explicit focus override for deterministic focus-loss testing and safety checks.
+func (h *Hub) SimulateFocus(focused bool) StatusSnapshot {
+	val := focused
+	h.mu.Lock()
+	h.focusOverride = &val
+	h.lastWindow.IsFocused = focused
+	cfg := h.cfg.Clone()
+	state := h.state
+	win := h.lastWindow
+	estop := h.emergencyStopped
+	h.mu.Unlock()
+
+	if !focused && cfg.Safety.PauseOnFocusLoss && state == StateRunning {
+		h.mu.Lock()
+		h.state = StatePausedFocusLoss
+		h.stateReason = "Focus lost (simulated)"
+		h.mu.Unlock()
+
+		h.inputCtrl.SetState(StatePausedFocusLoss, estop)
+		_ = h.inputCtrl.ReleaseAll()
+		h.AddLog("warn", "Auto-paused due to simulated focus loss; all inputs released")
+		h.broadcastStateUpdate(StatePausedFocusLoss, estop, win)
+	} else if focused && cfg.Safety.AutoResumeOnFocus && state == StatePausedFocusLoss && !estop {
+		return h.StartOrResume()
+	} else {
+		h.AddLog("info", fmt.Sprintf("Simulated focus state set to %v", focused))
+	}
+	h.pushUIStatus()
+	return h.Status()
+}
+
+// EmergencyStop triggers the instant F3 kill-switch: flushes queue, releases all inputs, and notifies clients.
+func (h *Hub) EmergencyStop(reason string) StatusSnapshot {
+	if strings.TrimSpace(reason) == "" {
+		reason = "Emergency stop triggered (F3)"
+	}
+	h.mu.Lock()
+	h.state = StateEmergencyStopped
+	h.emergencyStopped = true
+	h.stateReason = reason
+	h.mu.Unlock()
+
+	h.inputCtrl.SetState(StateEmergencyStopped, true)
+	_ = h.inputCtrl.ReleaseAll()
+	h.AddLog("error", reason)
+	h.broadcastVision(map[string]any{
+		"type":   "emergency_stop",
+		"reason": reason,
+	})
+	h.pushUIStatus()
+	return h.Status()
+}
+
+// Status returns a consistent point-in-time snapshot for /api/status and /ws/ui.
+func (h *Hub) Status() StatusSnapshot {
+	inStats := h.inputCtrl.Stats()
+
+	h.mu.RLock()
+	dets := make([]Detection, len(h.detections))
+	copy(dets, h.detections)
+	logs := make([]LogEntry, len(h.logs))
+	copy(logs, h.logs)
+	snap := StatusSnapshot{
+		App:              h.cfg.App.Name,
+		Version:          h.cfg.App.Version,
+		Credits:          h.cfg.App.Credits,
+		State:            h.state,
+		StateReason:      h.stateReason,
+		EmergencyStopped: h.emergencyStopped,
+		VisionConnected:  h.visionConnected,
+		VisionBackend:    h.visionBackend,
+		VisionFPS:        h.visionFPS,
+		InferenceMs:      h.inferenceMs,
+		FrameSeq:         h.frameSeq,
+		OverlayActive:    h.overlayActive,
+		Window:           h.lastWindow,
+		Input:            inStats,
+		Detections:       dets,
+		Logs:             logs,
+		ConfigPath:       h.configPath,
+	}
+	h.mu.RUnlock()
+	if snap.Detections == nil {
+		snap.Detections = []Detection{}
+	}
+	if snap.Logs == nil {
+		snap.Logs = []LogEntry{}
+	}
+	return snap
+}
+
+// RunMonitor periodically updates window focus checks and pushes throttled /ws/ui status snapshots.
+func (h *Hub) RunMonitor(ctx context.Context) {
+	uiTicker := time.NewTicker(uiBroadcastInt)
+	defer uiTicker.Stop()
+
+	winEvery := time.Second
+	if runtime.GOOS == "windows" {
+		winEvery = 500 * time.Millisecond
+	}
+	winTicker := time.NewTicker(winEvery)
+	defer winTicker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-winTicker.C:
+			h.checkLiveWindowFocus()
+		case <-uiTicker.C:
+			h.clientsMu.RLock()
+			hasUI := len(h.uiClients) > 0
+			h.clientsMu.RUnlock()
+			if hasUI {
+				h.pushUIStatus()
+			}
+		}
+	}
+}
+
+func (h *Hub) checkLiveWindowFocus() {
+	h.mu.RLock()
+	override := h.focusOverride
+	cfg := h.cfg.Clone()
+	state := h.state
+	estop := h.emergencyStopped
+	locate := h.locateFn
+	h.mu.RUnlock()
+
+	if override != nil {
+		return
+	}
+	win := locate(cfg.Safety.RobloxWindowTitles, cfg.Safety.RobloxProcessNames)
+	win.NormalizeDPI()
+
+	h.mu.Lock()
+	// Keep cached synthetic window dimensions if live host has no Roblox window.
+	if win.Found || runtime.GOOS == "windows" {
+		h.lastWindow = win
+	}
+	h.mu.Unlock()
+
+	if runtime.GOOS == "windows" && strings.EqualFold(cfg.Vision.CaptureSource, "roblox") && cfg.Safety.PauseOnFocusLoss {
+		if state == StateRunning && !win.IsFocused {
+			h.mu.Lock()
+			h.state = StatePausedFocusLoss
+			h.stateReason = "Auto-paused: Roblox window lost focus"
+			h.mu.Unlock()
+
+			h.inputCtrl.SetState(StatePausedFocusLoss, estop)
+			_ = h.inputCtrl.ReleaseAll()
+			h.AddLog("warn", "Auto-paused: Roblox window lost focus; all inputs released")
+			h.broadcastStateUpdate(StatePausedFocusLoss, estop, win)
+			h.pushUIStatus()
+		} else if state == StatePausedFocusLoss && win.IsFocused && cfg.Safety.AutoResumeOnFocus && !estop {
+			h.StartOrResume()
+		}
+	}
+}
+
+// BroadcastShutdown asks connected vision workers to exit cleanly.
+func (h *Hub) BroadcastShutdown() {
+	h.broadcastVision(map[string]any{"type": "shutdown"})
+}
+
+func (h *Hub) broadcastStateUpdate(state string, estop bool, win window.WindowInfo) {
+	h.broadcastVision(map[string]any{
+		"type":              "state_update",
+		"state":             state,
+		"emergency_stopped": estop,
+		"window":            win,
+	})
+}
+
+func (h *Hub) broadcastVision(msg any) {
+	data, err := json.Marshal(msg)
+	if err != nil {
+		return
+	}
+	h.clientsMu.RLock()
+	for vc := range h.visionClients {
+		select {
+		case vc.sendCh <- data:
+		default:
+			// Drop oldest queued message to keep latest control/config event.
+			select {
+			case <-vc.sendCh:
+			default:
+			}
+			select {
+			case vc.sendCh <- data:
+			default:
+			}
+		}
+	}
+	h.clientsMu.RUnlock()
+}
+
+func (h *Hub) pushUIStatus() {
+	h.clientsMu.RLock()
+	if len(h.uiClients) == 0 {
+		h.clientsMu.RUnlock()
+		return
+	}
+	h.clientsMu.RUnlock()
+
+	msg := map[string]any{
+		"type": "status",
+		"data": h.Status(),
+	}
+	data, err := json.Marshal(msg)
+	if err != nil {
+		return
+	}
+
+	h.clientsMu.RLock()
+	for uc := range h.uiClients {
+		// Non-blocking size-1 channel: drop stale snapshot if browser is slow.
+		select {
+		case uc.sendCh <- data:
+		default:
+			select {
+			case <-uc.sendCh:
+			default:
+			}
+			select {
+			case uc.sendCh <- data:
+			default:
+			}
+		}
+	}
+	h.clientsMu.RUnlock()
+}
+
+// ServeVisionWS manages one Python /ws/vision WebSocket connection until disconnect.
+func (h *Hub) ServeVisionWS(conn *ws.Conn) {
+	vc := &visionClient{
+		conn:   conn,
+		sendCh: make(chan []byte, visionChanCap),
+	}
+	h.clientsMu.Lock()
+	h.visionClients[vc] = struct{}{}
+	h.clientsMu.Unlock()
+
+	h.mu.Lock()
+	h.visionConnected = true
+	cfg := h.cfg.Clone()
+	state := h.state
+	estop := h.emergencyStopped
+	win := h.lastWindow
+	h.mu.Unlock()
+	h.AddLog("info", "Vision worker connected on /ws/vision")
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for payload := range vc.sendCh {
+			if err := conn.WriteText(payload); err != nil {
+				return
+			}
+		}
+	}()
+
+	// Send initial config + state immediately upon connection.
+	if initData, err := json.Marshal(map[string]any{
+		"type":              "config_update",
+		"config":            cfg,
+		"state":             state,
+		"emergency_stopped": estop,
+		"window":            win,
+	}); err == nil {
+		select {
+		case vc.sendCh <- initData:
+		default:
+		}
+	}
+	h.pushUIStatus()
+
+	defer func() {
+		h.clientsMu.Lock()
+		delete(h.visionClients, vc)
+		remaining := len(h.visionClients)
+		h.clientsMu.Unlock()
+
+		close(vc.sendCh)
+		<-done
+		_ = conn.Close(ws.CloseNormal, "bye")
+
+		h.mu.Lock()
+		if remaining == 0 {
+			h.visionConnected = false
+		}
+		h.mu.Unlock()
+		h.AddLog("info", "Vision worker disconnected from /ws/vision")
+		h.pushUIStatus()
+	}()
+
+	for {
+		op, payload, err := conn.ReadMessage()
+		if err != nil {
+			return
+		}
+		if op != ws.OpText {
+			continue
+		}
+		h.handleVisionMessage(payload)
+	}
+}
+
+type visionEnvelope struct {
+	Type             string             `json:"type"`
+	Version          string             `json:"version"`
+	Backend          string             `json:"backend"`
+	ONNXLoaded       bool               `json:"onnx_loaded"`
+	LoadedModels     []string           `json:"loaded_models"`
+	OpenCVVersion    string             `json:"opencv_version"`
+	OverlaySupported bool               `json:"overlay_supported"`
+	Seq              uint64             `json:"seq"`
+	FPS              float64            `json:"fps"`
+	InferenceMs      float64            `json:"inference_ms"`
+	OverlayActive    bool               `json:"overlay_active"`
+	Window           *window.WindowInfo `json:"window"`
+	Objects          []Detection        `json:"objects"`
+}
+
+func (h *Hub) handleVisionMessage(payload []byte) {
+	var env visionEnvelope
+	if err := json.Unmarshal(payload, &env); err != nil {
+		return
+	}
+
+	switch env.Type {
+	case "vision_hello":
+		h.mu.Lock()
+		h.visionConnected = true
+		if env.Backend != "" {
+			h.visionBackend = env.Backend
+		}
+		h.onnxLoaded = env.ONNXLoaded
+		h.loadedModels = append([]string(nil), env.LoadedModels...)
+		h.openCVVersion = env.OpenCVVersion
+		h.overlaySupported = env.OverlaySupported
+		h.mu.Unlock()
+		h.AddLog("info", fmt.Sprintf("Vision hello: backend=%s onnx=%v cv=%s", env.Backend, env.ONNXLoaded, env.OpenCVVersion))
+		h.pushUIStatus()
+
+	case "detections":
+		h.mu.Lock()
+		h.visionConnected = true
+		if env.Backend != "" {
+			h.visionBackend = env.Backend
+		}
+		h.visionFPS = env.FPS
+		h.inferenceMs = env.InferenceMs
+		h.frameSeq = env.Seq
+		h.overlayActive = env.OverlayActive
+		if env.Window != nil && env.Window.Found {
+			w := *env.Window
+			w.NormalizeDPI()
+			if h.focusOverride != nil {
+				w.IsFocused = *h.focusOverride
+			}
+			h.lastWindow = w
+		}
+		if env.Objects != nil {
+			h.detections = env.Objects
+		} else {
+			h.detections = []Detection{}
+		}
+		priorities := append([]string(nil), h.cfg.Automation.TargetPriority...)
+		h.mu.Unlock()
+
+		best := pickPriorityTarget(env.Objects, priorities)
+		if best != nil {
+			h.inputCtrl.EnqueueTarget(&input.DetectionRef{
+				Label:      best.Label,
+				Confidence: best.Confidence,
+				NX:         best.NX,
+				NY:         best.NY,
+				NW:         best.NW,
+				NH:         best.NH,
+				Region:     best.Region,
+			})
+		}
+		h.pushUIStatus()
+	}
+}
+
+func pickPriorityTarget(objects []Detection, priorities []string) *Detection {
+	if len(objects) == 0 {
+		return nil
+	}
+	rank := make(map[string]int, len(priorities))
+	for i, lbl := range priorities {
+		rank[strings.ToLower(strings.TrimSpace(lbl))] = i
+	}
+	var best *Detection
+	bestRank := len(priorities) + 100
+	for i := range objects {
+		obj := &objects[i]
+		r, ok := rank[strings.ToLower(strings.TrimSpace(obj.Label))]
+		if !ok {
+			r = len(priorities) + 10
+		}
+		if best == nil || r < bestRank || (r == bestRank && obj.Confidence > best.Confidence) {
+			best = obj
+			bestRank = r
+		}
+	}
+	return best
+}
+
+// ServeUIWS manages one browser /ws/ui WebSocket connection with non-blocking size-1 fanout.
+func (h *Hub) ServeUIWS(conn *ws.Conn) {
+	uc := &uiClient{
+		conn:   conn,
+		sendCh: make(chan []byte, uiChannelCap),
+	}
+	h.clientsMu.Lock()
+	h.uiClients[uc] = struct{}{}
+	h.clientsMu.Unlock()
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for payload := range uc.sendCh {
+			if err := conn.WriteText(payload); err != nil {
+				return
+			}
+		}
+	}()
+
+	// Push immediate status snapshot on connect.
+	h.pushUIStatus()
+
+	defer func() {
+		h.clientsMu.Lock()
+		delete(h.uiClients, uc)
+		h.clientsMu.Unlock()
+		close(uc.sendCh)
+		<-done
+		_ = conn.Close(ws.CloseNormal, "bye")
+	}()
+
+	for {
+		op, payload, err := conn.ReadMessage()
+		if err != nil {
+			return
+		}
+		if op != ws.OpText {
+			continue
+		}
+		var cmd struct {
+			Type string `json:"type"`
+		}
+		if err := json.Unmarshal(payload, &cmd); err != nil {
+			continue
+		}
+		switch cmd.Type {
+		case "emergency_stop":
+			h.EmergencyStop("Emergency stop triggered from UI WebSocket")
+		case "toggle_pause":
+			h.TogglePause()
+		}
+	}
+}
