@@ -99,7 +99,7 @@ func TestHubFocusLossEmergencyStopAndConfig(t *testing.T) {
 
 func TestHubVisionMessageHandlingAndPriority(t *testing.T) {
 	hub := NewHub(config.Default(), "", nil)
-	hub.handleVisionMessage([]byte(`{"type":"vision_hello","version":"1.0.0","backend":"hybrid_cv","onnx_loaded":false,"loaded_models":[],"opencv_version":"4.10.0","overlay_supported":false}`))
+	hub.handleVisionMessage([]byte(`{"type":"vision_hello","version":"0.5.0","backend":"hybrid_cv","onnx_loaded":false,"loaded_models":[],"opencv_version":"4.10.0","overlay_supported":false}`))
 	hub.handleVisionMessage([]byte(`{"type":"detections","seq":42,"ts_ms":1000,"fps":29.5,"inference_ms":4.2,"backend":"hybrid_cv","overlay_active":true,"window":{"found":true,"hwnd":"0x10","title":"Roblox","client_w":640,"client_h":360,"dpi":120,"scale_factor":1.25,"is_focused":true},"objects":[{"label":"pollen_bubble","confidence":0.95,"nx":0.2,"ny":0.2,"nw":0.05,"nh":0.05,"region":"field_play_area","source":"hsv"},{"label":"token_link","confidence":0.60,"nx":0.8,"ny":0.4,"nw":0.05,"nh":0.05,"region":"field_play_area","source":"hsv"}]}`))
 
 	st := hub.Status()
@@ -170,7 +170,7 @@ func TestServeVisionPipe(t *testing.T) {
 
 	// Send vision_hello + blank line + detections over NDJSON pipe.
 	_, err := io.WriteString(workerOutW,
-		`{"type":"vision_hello","version":"1.0.0","backend":"synthetic_pipe","onnx_loaded":false,"loaded_models":[],"opencv_version":"4.10.0","overlay_supported":false}`+"\n\n"+
+		`{"type":"vision_hello","version":"0.5.0","backend":"synthetic_pipe","onnx_loaded":false,"loaded_models":[],"opencv_version":"4.10.0","overlay_supported":false}`+"\n\n"+
 			`{"type":"detections","seq":7,"fps":30.0,"inference_ms":2.5,"backend":"synthetic_pipe","overlay_active":false,"objects":[{"label":"token_link","confidence":0.88,"nx":0.5,"ny":0.5,"nw":0.04,"nh":0.04,"region":"field_play_area","source":"synthetic"}]}`+"\n",
 	)
 	if err != nil {

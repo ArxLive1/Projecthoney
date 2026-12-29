@@ -1,8 +1,8 @@
-# Projecthoney — Install & Setup Guide (`v0.4.0`)
+# Projecthoney — Install & Setup Guide (`v0.5.0`)
 
 **Credits: ARX**
 
-Welcome! This beginner-friendly guide walks you through downloading, running, and configuring **Projecthoney** — a 100% local, open-source AI Bee Swarm Simulator macro with **Beesmas 2026 & Blooms** support.
+Welcome! This beginner-friendly guide walks you through downloading, running, and configuring **Projecthoney** — a 100% local, open-source AI Bee Swarm Simulator macro with the **Native Windows Desktop App** and **Beesmas 2026 & Blooms** Studio support.
 
 > **Safety note:** Projecthoney is **100% external automation** (screen capture + OS keyboard/mouse input only). It requires **zero Roblox client modification**, **zero memory injection**, **zero Roblox cookies**, and **zero paid cloud API keys**.
 
@@ -14,7 +14,8 @@ Visit the **[Latest GitHub Release](https://github.com/ArxLive1/Projecthoney/rel
 
 | Platform | Recommended File | Python Required? | Notes |
 | --- | --- | --- | --- |
-| **Windows (x64)** | `Projecthoney.exe` | **No** | All-in-one standalone bundle (Python 3.12 + AI vision + Studio UI + `mss`/`pynput` built in) |
+| **Windows (x64) Native App** | `Projecthoney-Desktop-Windows-x64.zip` | **No** | Native WebView2 desktop window (Go backend + OpenCV/ONNX vision worker + transparent overlay + global `F3` stop, zero browser/localhost) |
+| **Windows (x64) Studio** | `Projecthoney.exe` | **No** | All-in-one standalone Studio bundle (Python 3.12 + AI vision + Beesmas 2026 Studio UI + `mss`/`pynput` built in) |
 | **Windows (x64) Lightweight** | `Projecthoney-WebInstaller.exe` | Auto-installed | Tiny ~2.8 MB Go launcher; downloads standalone Python 3.12 via `uv` if needed |
 | **macOS (Apple Silicon)** | `Projecthoney-macos-arm64` | **No** | Standalone binary for M1 / M2 / M3 / M4 Macs *(attached asynchronously after main release)* |
 | **Linux (x64)** | `Projecthoney-Standalone-linux-amd64` | **No** | Standalone binary (X11 / XWayland required for live desktop control) |
@@ -26,6 +27,13 @@ Visit the **[Latest GitHub Release](https://github.com/ArxLive1/Projecthoney/rel
 
 ## 1. Windows 1-Click Install (Recommended — No Python Required)
 
+### Option A: Native Windows Desktop App (`Projecthoney-Desktop-Windows-x64.zip`)
+1. Go to **[Releases (Latest)](https://github.com/ArxLive1/Projecthoney/releases/latest)** and download **`Projecthoney-Desktop-Windows-x64.zip`**.
+2. Right-click the `.zip` and choose **Extract All…** into a folder you want to keep (for example, `C:\Tools\Projecthoney-Desktop\`). Keep `Projecthoney-Desktop.exe`, `projecthoney-vision.exe`, and `config.json` together in the same folder.
+3. Double-click **`Projecthoney-Desktop.exe`**. It opens its own **native WebView2 desktop window** with the bundled OpenCV/ONNX vision worker, click-through transparent overlay, and global **`F3`** emergency stop — **no Python, no browser tab, and no localhost port**.
+4. *(If Windows SmartScreen warns on an unsigned open-source build, click **More info → Run anyway** after verifying `SHA256SUMS.txt` below.)*
+
+### Option B: Standalone Studio Bundle (`Projecthoney.exe`)
 1. Go to **[Releases (Latest)](https://github.com/ArxLive1/Projecthoney/releases/latest)** and download **`Projecthoney.exe`**.
    - **You do NOT need to install Python.** Python 3.12, the FastAPI + WebSocket Studio UI, AI vision (`numpy`/Pillow/ONNX), and desktop capture (`mss`/`pynput`) are all bundled inside the single `.exe`.
 2. Double-click **`Projecthoney.exe`** to launch it.
@@ -206,7 +214,7 @@ You can test that the executable unpacks properly and contains the Studio UI + a
 
 Expected output for the standalone binary:
 ```json
-{"app": "Projecthoney", "version": "0.4.0", "credits": "ARX", "frozen": true, "status": "ok"}
+{"app": "Projecthoney", "version": "0.5.0", "credits": "ARX", "frozen": true, "status": "ok"}
 ```
 *(The Go WebInstaller outputs the same fields with `"embedded_files": <count>` instead of `"frozen": true`.)*
 

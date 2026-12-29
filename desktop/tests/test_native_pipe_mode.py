@@ -66,7 +66,7 @@ def _sample_config(port: int) -> dict[str, Any]:
     return {
         "app": {
             "name": "Projecthoney Desktop",
-            "version": "1.0.0",
+            "version": "0.5.0",
             "credits": "ARX",
             "host": "127.0.0.1",
             "port": port,

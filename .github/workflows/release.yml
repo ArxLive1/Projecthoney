@@ -24,10 +24,10 @@ jobs:
             extras: "mss pyinstaller"
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -108,7 +108,7 @@ jobs:
           }
 
       - name: Upload standalone artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: standalone-${{ matrix.asset }}
           path: dist/${{ matrix.asset }}
@@ -118,15 +118,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
       - name: Setup Go 1.24
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version: "1.24"
           cache: false
@@ -137,7 +137,7 @@ jobs:
           ./dist/Projecthoney-linux-amd64 --self-test
 
       - name: Upload WebInstaller artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: webinstaller-binaries
           path: |
@@ -145,14 +145,168 @@ jobs:
             dist/Projecthoney-linux-amd64
           if-no-files-found: error
 
+  desktop-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Go 1.24
+        uses: actions/setup-go@v7
+        with:
+          go-version: "1.24"
+          cache: false
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install Python vision dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          pip install opencv-python-headless onnxruntime mss websockets numpy pillow pyinstaller
+
+      - name: Build Go native desktop app
+        shell: pwsh
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: "0"
+        run: |
+          New-Item -ItemType Directory -Force -Path desktop\dist | Out-Null
+          go -C desktop/go build -ldflags="-H=windowsgui -s -w" -o ../dist/Projecthoney-Desktop.exe ./cmd/projecthoney-desktop
+
+      - name: Build standalone vision worker (PyInstaller)
+        shell: pwsh
+        run: python desktop/scripts/build_pyinstaller_vision.py
+
+      - name: Stage Windows desktop package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (Test-Path desktop\package) {
+            Remove-Item -Recurse -Force desktop\package
+          }
+          New-Item -ItemType Directory -Force -Path desktop\package | Out-Null
+          Copy-Item -Path desktop\dist\Projecthoney-Desktop.exe -Destination desktop\package\Projecthoney-Desktop.exe -Force
+          Copy-Item -Path desktop\dist\projecthoney-vision.exe -Destination desktop\package\projecthoney-vision.exe -Force
+          Copy-Item -Path desktop\config.json -Destination desktop\package\config.json -Force
+          Copy-Item -Path desktop\README.md -Destination desktop\package\README.md -Force
+
+      - name: Verify PE GUI subsystem, .rsrc section, and --self-test outputs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          function Assert-PeGuiSubsystem {
+            param(
+              [Parameter(Mandatory = $true)][string]$ExePath,
+              [switch]$RequireRsrc
+            )
+            $fullExe = [System.IO.Path]::GetFullPath($ExePath)
+            if (-not [System.IO.File]::Exists($fullExe)) {
+              throw "Missing executable: $ExePath"
+            }
+            $bytes = [System.IO.File]::ReadAllBytes($fullExe)
+            if ($bytes.Length -lt 64 -or $bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) {
+              throw "Invalid MZ header in $ExePath"
+            }
+            $peOffset = [System.BitConverter]::ToInt32($bytes, 0x3C)
+            if ($peOffset -lt 0 -or ($peOffset + 24 + 70) -gt $bytes.Length) {
+              throw "Truncated PE header in $ExePath"
+            }
+            $sig = [System.BitConverter]::ToUInt32($bytes, $peOffset)
+            if ($sig -ne 0x00004550) {
+              throw "Invalid PE signature in $ExePath"
+            }
+            $subsystem = [System.BitConverter]::ToUInt16($bytes, $peOffset + 24 + 68)
+            $numSections = [System.BitConverter]::ToUInt16($bytes, $peOffset + 6)
+            $optSize = [System.BitConverter]::ToUInt16($bytes, $peOffset + 20)
+            $tableStart = $peOffset + 24 + $optSize
+            if ($tableStart + ($numSections * 40) -gt $bytes.Length) {
+              throw "Truncated PE section table in $ExePath"
+            }
+            $hasRsrc = $false
+            for ($i = 0; $i -lt $numSections; $i++) {
+              $entryOffset = $tableStart + ($i * 40)
+              $secName = ([System.Text.Encoding]::ASCII.GetString($bytes, $entryOffset, 8)) -replace '\x00+$', ''
+              if ($secName -eq ".rsrc") {
+                $hasRsrc = $true
+              }
+            }
+            Write-Host "$ExePath -> PE Subsystem = $subsystem, sections = $numSections, hasRsrc = $hasRsrc"
+            if ($subsystem -ne 2) {
+              throw "Expected IMAGE_SUBSYSTEM_WINDOWS_GUI (2) for $ExePath, got $subsystem"
+            }
+            if ($RequireRsrc -and -not $hasRsrc) {
+              throw "Expected .rsrc section in $ExePath (embedded icon/manifest missing)"
+            }
+          }
+
+          function Assert-SelfTestJson {
+            param(
+              [Parameter(Mandatory = $true)][string]$ExePath,
+              [Parameter(Mandatory = $true)][string]$Label
+            )
+            $outFile = Join-Path $env:RUNNER_TEMP "$Label-selftest.out.json"
+            $errFile = Join-Path $env:RUNNER_TEMP "$Label-selftest.err.txt"
+            if (Test-Path $outFile) { Remove-Item -Force $outFile }
+            if (Test-Path $errFile) { Remove-Item -Force $errFile }
+
+            $fullExe = [System.IO.Path]::GetFullPath($ExePath)
+            $workDir = [System.IO.Path]::GetDirectoryName($fullExe)
+            $proc = Start-Process -FilePath $fullExe `
+              -ArgumentList "--self-test" `
+              -WorkingDirectory $workDir `
+              -Wait -PassThru `
+              -RedirectStandardOutput $outFile `
+              -RedirectStandardError $errFile
+
+            $stdout = if ([System.IO.File]::Exists($outFile)) { ([System.IO.File]::ReadAllText($outFile)) -replace '^\s+|\s+$', '' } else { "" }
+            $stderr = if ([System.IO.File]::Exists($errFile)) { ([System.IO.File]::ReadAllText($errFile)) -replace '^\s+|\s+$', '' } else { "" }
+            Write-Host "$Label exit=$($proc.ExitCode) outLen=$($stdout.Length) errLen=$($stderr.Length)"
+            if ($proc.ExitCode -ne 0) {
+              throw "$ExePath --self-test exited with $($proc.ExitCode). stdout=$stdout stderr=$stderr"
+            }
+            if ([string]::IsNullOrWhiteSpace($stdout)) {
+              throw "$ExePath --self-test produced empty stdout. stderr=$stderr"
+            }
+            Write-Host "$Label --self-test: $stdout"
+            $parsed = $stdout | ConvertFrom-Json
+            if ($parsed.status -ne "ok" -or $parsed.credits -ne "ARX" -or $parsed.version -ne "0.5.0") {
+              throw "Unexpected --self-test JSON from $ExePath : $stdout"
+            }
+          }
+
+          Assert-PeGuiSubsystem -ExePath "desktop\dist\Projecthoney-Desktop.exe" -RequireRsrc
+          Assert-PeGuiSubsystem -ExePath "desktop\dist\projecthoney-vision.exe"
+          Assert-SelfTestJson -ExePath "desktop\dist\Projecthoney-Desktop.exe" -Label "desktop-go"
+          Assert-SelfTestJson -ExePath "desktop\dist\projecthoney-vision.exe" -Label "vision-py"
+
+      - name: Package Projecthoney-Desktop-Windows-x64.zip
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path desktop\package\* -DestinationPath dist\Projecthoney-Desktop-Windows-x64.zip -Force
+
+      - name: Upload desktop-windows-app artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-windows-app
+          path: dist/Projecthoney-Desktop-Windows-x64.zip
+          if-no-files-found: error
+
   release:
-    needs: [standalone, webinstaller]
+    needs: [standalone, webinstaller, desktop-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - name: Download all build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: release_raw
           merge-multiple: true
@@ -164,7 +318,7 @@ jobs:
           cd release_raw
           ls -la
           for f in *; do
-            if [ -f "$f" ] && [[ "$f" != *.exe ]] && [ "$f" != "SHA256SUMS.txt" ]; then
+            if [ -f "$f" ] && [[ "$f" != *.exe ]] && [[ "$f" != *.zip ]] && [ "$f" != "SHA256SUMS.txt" ]; then
               chmod +x "$f"
             fi
           done
@@ -180,24 +334,30 @@ jobs:
 
           **Credits: ARX**
 
-          ### What's New in Projecthoney v0.4.0
-          - **Official Rebrand to Projecthoney:** Standalone executables (`Projecthoney.exe`), Studio UI, launchers, and local `0600` `.env` secret vault (`PROJECTHONEY_API_KEY` with backward-compatible `REVMACRO_API_KEY` fallback).
-          - **Beesmas 2026 & Blooms Support:** Grid View menu compatibility (`auto` / `grid_view` / `classic_list`), Pinned Quests HUD guard, Field Blooms & Auto-Bloom Shaker (3m CD), 9 automated Beesmas Holiday Machines, and Bee Bear festive quests.
+          ### What's New in Projecthoney v0.5.0
+          - **Simplistic 3-Honeycomb App Logo:** Brand-new geometric 3-honeycomb emblem embedded directly in Windows `.exe` icons, taskbar, native titlebar, browser favicons, and UI headers.
+          - **Native Windows Desktop App Release (`Projecthoney-Desktop-Windows-x64.zip`):** Standalone Go + WebView2 desktop window paired with a bundled Python OpenCV/ONNX external vision worker, transparent click-through overlay, and global **`F3`** emergency stop — zero browser tabs and zero localhost ports.
+          - **Fixed Windows CI & Upgraded to Node 24 Actions:** Hardened PE `.rsrc` icon/manifest, GUI subsystem, and `--self-test` version verification across all workflows with zero Node.js 20 deprecation warnings.
+          - **Includes Existing Studio Bundle:** Continues shipping **`Projecthoney.exe`** (Beesmas 2026 & Blooms Studio), cross-platform standalone/WebInstaller binaries, and **`SHA256SUMS.txt`**.
 
-          ### Quick Start (Windows — Zero Python Required!)
-          1. Download **`Projecthoney.exe`** below.
-          2. Double-click **`Projecthoney.exe`** (if Windows SmartScreen appears for unsigned open-source builds, click **More info → Run anyway**).
-          3. Your browser opens automatically to the Studio UI (`http://127.0.0.1:8765`, or the next free port if busy). Keep the console window open while running.
-          4. Use global safety hotkeys **`F1`** (Start / Pause) and **`F3`** (Emergency Stop).
+          ### Quick Start (Windows — Native Desktop App, Zero Python Required!)
+          1. Download **`Projecthoney-Desktop-Windows-x64.zip`** below and extract it to a folder.
+          2. Double-click **`Projecthoney-Desktop.exe`** (if Windows SmartScreen appears for unsigned open-source builds, click **More info → Run anyway**).
+          3. Use global safety hotkeys **`F1`** (Start / Pause), **`F2`** (Toggle Overlay), and **`F3`** (Emergency Stop).
+
+          ### Quick Start (Windows — Beesmas 2026 & Blooms Studio)
+          1. Download **`Projecthoney.exe`** below and double-click it.
+          2. Your browser opens automatically to the Studio UI (`http://127.0.0.1:8765`, or the next free port if busy).
 
           ### All Downloads
-          - **`Projecthoney.exe`** — Windows x64 standalone bundle (Python 3.12 + AI vision + Studio UI + `mss`/`pynput` built in)
+          - **`Projecthoney-Desktop-Windows-x64.zip`** — Standalone Native Windows x64 Desktop App (Go + WebView2 + Python OpenCV/ONNX vision worker + transparent click-through overlay + global `F3` stop)
+          - **`Projecthoney.exe`** — Windows x64 standalone bundle (Beesmas 2026 & Blooms Studio; Python 3.12 + AI vision + Studio UI + `mss`/`pynput` built in)
           - **`Projecthoney-Standalone-linux-amd64`** — Linux x64 standalone binary
           - **`Projecthoney-macos-arm64`** — macOS Apple Silicon standalone binary *(built and attached asynchronously after the main release so macOS queues never delay Windows/Linux downloads)*
           - **`Projecthoney-WebInstaller.exe`** / **`-macos-*`** / **`Projecthoney-linux-amd64`** — Tiny Go WebInstaller launchers (auto-bootstrap standalone Python 3.12 via `uv`)
           - **`SHA256SUMS.txt`** — SHA-256 checksums for every primary release binary (also verify with `--self-test`)
 
-          For complete Windows, macOS, Linux, Beesmas 2026 options, and in-game Roblox setup instructions, see [INSTALL.md](https://github.com/ArxLive1/Projecthoney/blob/main/INSTALL.md).
+          For complete Windows, macOS, Linux, Native Desktop App, Beesmas 2026 options, and in-game Roblox setup instructions, see [INSTALL.md](https://github.com/ArxLive1/Projecthoney/blob/main/INSTALL.md).
           EOF
 
       - name: Publish GitHub Release assets
@@ -210,12 +370,12 @@ jobs:
             gh release upload "$TAG" release_raw/* --repo "${GITHUB_REPOSITORY}" --clobber
             gh release edit "$TAG" \
               --repo "${GITHUB_REPOSITORY}" \
-              --title "Projecthoney ${TAG} — Beesmas 2026 & Blooms Standalone Studio (by ARX)" \
+              --title "Projecthoney ${TAG} — Native Windows Desktop App & 3-Honeycomb Edition (by ARX)" \
               --notes-file release_notes.md
           else
             gh release create "$TAG" release_raw/* \
               --repo "${GITHUB_REPOSITORY}" \
-              --title "Projecthoney ${TAG} — Beesmas 2026 & Blooms Standalone Studio (by ARX)" \
+              --title "Projecthoney ${TAG} — Native Windows Desktop App & 3-Honeycomb Edition (by ARX)" \
               --notes-file release_notes.md
           fi
 
@@ -227,10 +387,10 @@ jobs:
       contents: write
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 

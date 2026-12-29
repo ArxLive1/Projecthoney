@@ -15,16 +15,16 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Go 1.24
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version: "1.24"
           cache: false
 
       - name: Setup Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -61,17 +61,21 @@ jobs:
           Copy-Item -Path desktop\config.json -Destination desktop\package\config.json -Force
           Copy-Item -Path desktop\README.md -Destination desktop\package\README.md -Force
 
-      - name: Verify PE GUI subsystem and --self-test outputs
+      - name: Verify PE GUI subsystem, .rsrc section, and --self-test outputs
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
 
           function Assert-PeGuiSubsystem {
-            param([Parameter(Mandatory = $true)][string]$ExePath)
-            if (-not (Test-Path $ExePath)) {
+            param(
+              [Parameter(Mandatory = $true)][string]$ExePath,
+              [switch]$RequireRsrc
+            )
+            $fullExe = [System.IO.Path]::GetFullPath($ExePath)
+            if (-not [System.IO.File]::Exists($fullExe)) {
               throw "Missing executable: $ExePath"
             }
-            $bytes = [System.IO.File]::ReadAllBytes((Resolve-Path $ExePath))
+            $bytes = [System.IO.File]::ReadAllBytes($fullExe)
             if ($bytes.Length -lt 64 -or $bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) {
               throw "Invalid MZ header in $ExePath"
             }
@@ -84,9 +88,26 @@ jobs:
               throw "Invalid PE signature in $ExePath"
             }
             $subsystem = [System.BitConverter]::ToUInt16($bytes, $peOffset + 24 + 68)
-            Write-Host "$ExePath -> PE Subsystem = $subsystem"
+            $numSections = [System.BitConverter]::ToUInt16($bytes, $peOffset + 6)
+            $optSize = [System.BitConverter]::ToUInt16($bytes, $peOffset + 20)
+            $tableStart = $peOffset + 24 + $optSize
+            if ($tableStart + ($numSections * 40) -gt $bytes.Length) {
+              throw "Truncated PE section table in $ExePath"
+            }
+            $hasRsrc = $false
+            for ($i = 0; $i -lt $numSections; $i++) {
+              $entryOffset = $tableStart + ($i * 40)
+              $secName = ([System.Text.Encoding]::ASCII.GetString($bytes, $entryOffset, 8)) -replace '\x00+$', ''
+              if ($secName -eq ".rsrc") {
+                $hasRsrc = $true
+              }
+            }
+            Write-Host "$ExePath -> PE Subsystem = $subsystem, sections = $numSections, hasRsrc = $hasRsrc"
             if ($subsystem -ne 2) {
               throw "Expected IMAGE_SUBSYSTEM_WINDOWS_GUI (2) for $ExePath, got $subsystem"
+            }
+            if ($RequireRsrc -and -not $hasRsrc) {
+              throw "Expected .rsrc section in $ExePath (embedded icon/manifest missing)"
             }
           }
 
@@ -120,19 +141,32 @@ jobs:
             }
             Write-Host "$Label --self-test: $stdout"
             $parsed = $stdout | ConvertFrom-Json
-            if ($parsed.status -ne "ok" -or $parsed.credits -ne "ARX") {
+            if ($parsed.status -ne "ok" -or $parsed.credits -ne "ARX" -or $parsed.version -ne "0.5.0") {
               throw "Unexpected --self-test JSON from $ExePath : $stdout"
             }
           }
 
-          Assert-PeGuiSubsystem -ExePath "desktop\dist\Projecthoney-Desktop.exe"
+          Assert-PeGuiSubsystem -ExePath "desktop\dist\Projecthoney-Desktop.exe" -RequireRsrc
           Assert-PeGuiSubsystem -ExePath "desktop\dist\projecthoney-vision.exe"
           Assert-SelfTestJson -ExePath "desktop\dist\Projecthoney-Desktop.exe" -Label "desktop-go"
           Assert-SelfTestJson -ExePath "desktop\dist\projecthoney-vision.exe" -Label "vision-py"
 
+      - name: Package Projecthoney-Desktop-Windows-x64.zip
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Compress-Archive -Path desktop\package\* -DestinationPath desktop\dist\Projecthoney-Desktop-Windows-x64.zip -Force
+
       - name: Upload Projecthoney-Desktop-Windows-x64 artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Projecthoney-Desktop-Windows-x64
           path: desktop/package/
+          if-no-files-found: error
+
+      - name: Upload Projecthoney-Desktop-Windows-x64.zip artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: Projecthoney-Desktop-Windows-x64-zip
+          path: desktop/dist/Projecthoney-Desktop-Windows-x64.zip
           if-no-files-found: error

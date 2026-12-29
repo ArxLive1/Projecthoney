@@ -1,4 +1,4 @@
-"""Tests for Projecthoney v0.4.0 CLI self-test, port fallback, frozen profile paths, and secrets."""
+"""Tests for Projecthoney v0.5.0 CLI self-test, port fallback, frozen profile paths, and secrets."""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ def test_cli_self_test_json() -> None:
     payload = json.loads(proc.stdout.strip())
     assert payload["status"] == "ok"
     assert payload["app"] == "Projecthoney"
-    assert payload["version"] == "0.4.0"
+    assert payload["version"] == "0.5.0"
     assert payload["credits"] == "ARX"
 
 

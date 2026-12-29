@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Projecthoney Desktop 3-Honeycomb Logo - MIT License - Copyright (c) 2026 ARX -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Projecthoney">
+  <title>Projecthoney</title>
+  <rect x="0.75" y="0.75" width="62.50" height="62.50" rx="14.00" fill="#141311" stroke="#332e27" stroke-width="1.50"/>
+  <polygon points="19.00,31.70 28.79,37.35 28.79,48.65 19.00,54.30 9.21,48.65 9.21,37.35" fill="#e6a937" fill-opacity="0.22" stroke="#e6a937" stroke-width="3.00" stroke-linejoin="round"/>
+  <polygon points="45.00,31.70 54.79,37.35 54.79,48.65 45.00,54.30 35.21,48.65 35.21,37.35" fill="#e6a937" fill-opacity="0.22" stroke="#e6a937" stroke-width="3.00" stroke-linejoin="round"/>
+  <polygon points="32.00,8.20 42.57,14.30 42.57,26.50 32.00,32.60 21.43,26.50 21.43,14.30" fill="#e6a937" stroke="#f5be4f" stroke-width="1.40" stroke-linejoin="round"/>
+  <polygon points="21.43,14.30 32.00,8.20 42.57,14.30 32.00,20.40" fill="#f5be4f" fill-opacity="0.24"/>
+</svg>

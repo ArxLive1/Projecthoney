@@ -123,6 +123,10 @@ def build() -> Path:
         "--paths",
         str(REPO_ROOT),
     ]
+    ico_path = REPO_ROOT / "desktop" / "assets" / "projecthoney.ico"
+    if sys.platform == "win32" and ico_path.is_file():
+        cmd.extend(["--icon", str(ico_path)])
+        print(f"[build] Embedding icon: {ico_path.relative_to(REPO_ROOT)}")
     for data_spec in add_data_args:
         cmd.extend(["--add-data", data_spec])
     for mod in hidden_imports:

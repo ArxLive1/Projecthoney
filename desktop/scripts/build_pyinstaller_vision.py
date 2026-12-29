@@ -105,6 +105,10 @@ def build() -> Path:
         "--paths",
         str(REPO_ROOT),
     ]
+    ico_path = REPO_ROOT / "desktop" / "assets" / "projecthoney.ico"
+    if sys.platform == "win32" and ico_path.is_file():
+        cmd.extend(["--icon", str(ico_path)])
+        print(f"[build] Embedding icon: {ico_path.relative_to(REPO_ROOT)}")
     for pkg in collect_all:
         cmd.extend(["--collect-all", pkg])
     for pkg in collect_submodules:

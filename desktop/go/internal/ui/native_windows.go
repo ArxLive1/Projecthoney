@@ -27,14 +27,29 @@ const (
 	mbOKIconError               = 0x00000010
 	dwmwaUseImmersiveDarkMode   = 20
 	dwmwaUseImmersiveDarkMode19 = 19
+	appIconResourceID           = 2
+	imageIcon                   = 1
+	lrShared                    = 0x8000
+	wmSetIcon                   = 0x0080
+	iconSmall                   = 0
+	iconBig                     = 1
+	smCxIcon                    = 11
+	smCyIcon                    = 12
+	smCxSmIcon                  = 49
+	smCySmIcon                  = 50
 	webView2MissingMessage      = "Projecthoney Desktop requires the Microsoft Edge WebView2 Runtime included with Windows 10/11."
 )
 
 var (
-	user32NativeDLL = syscall.NewLazyDLL("user32.dll")
-	procMessageBoxW = user32NativeDLL.NewProc("MessageBoxW")
-	dwmapiDLL       = syscall.NewLazyDLL("dwmapi.dll")
-	procDwmSetAttr  = dwmapiDLL.NewProc("DwmSetWindowAttribute")
+	kernel32NativeDLL   = syscall.NewLazyDLL("kernel32.dll")
+	procGetModuleHandle = kernel32NativeDLL.NewProc("GetModuleHandleW")
+	user32NativeDLL     = syscall.NewLazyDLL("user32.dll")
+	procMessageBoxW     = user32NativeDLL.NewProc("MessageBoxW")
+	procGetSystemMetric = user32NativeDLL.NewProc("GetSystemMetrics")
+	procLoadImageW      = user32NativeDLL.NewProc("LoadImageW")
+	procSendMessageW    = user32NativeDLL.NewProc("SendMessageW")
+	dwmapiDLL           = syscall.NewLazyDLL("dwmapi.dll")
+	procDwmSetAttr      = dwmapiDLL.NewProc("DwmSetWindowAttribute")
 )
 
 func showNativeErrorBox(title, message string) {
@@ -63,6 +78,40 @@ func enableDarkTitleBar(hwnd uintptr) {
 	hr, _, _ := procDwmSetAttr.Call(hwnd, dwmwaUseImmersiveDarkMode, uintptr(unsafe.Pointer(&one)), unsafe.Sizeof(one))
 	if hr != 0 {
 		_, _, _ = procDwmSetAttr.Call(hwnd, dwmwaUseImmersiveDarkMode19, uintptr(unsafe.Pointer(&one)), unsafe.Sizeof(one))
+	}
+}
+
+func applyWindowIcons(hwnd uintptr) {
+	if hwnd == 0 {
+		return
+	}
+	if err := procGetModuleHandle.Find(); err != nil {
+		return
+	}
+	if err := procGetSystemMetric.Find(); err != nil {
+		return
+	}
+	if err := procLoadImageW.Find(); err != nil {
+		return
+	}
+	if err := procSendMessageW.Find(); err != nil {
+		return
+	}
+	hInst, _, _ := procGetModuleHandle.Call(0)
+	if hInst == 0 {
+		return
+	}
+	bigW, _, _ := procGetSystemMetric.Call(smCxIcon)
+	bigH, _, _ := procGetSystemMetric.Call(smCyIcon)
+	bigIcon, _, _ := procLoadImageW.Call(hInst, appIconResourceID, imageIcon, bigW, bigH, lrShared)
+	if bigIcon != 0 {
+		_, _, _ = procSendMessageW.Call(hwnd, wmSetIcon, iconBig, bigIcon)
+	}
+	smallW, _, _ := procGetSystemMetric.Call(smCxSmIcon)
+	smallH, _, _ := procGetSystemMetric.Call(smCySmIcon)
+	smallIcon, _, _ := procLoadImageW.Call(hInst, appIconResourceID, imageIcon, smallW, smallH, lrShared)
+	if smallIcon != 0 {
+		_, _, _ = procSendMessageW.Call(hwnd, wmSetIcon, iconSmall, smallIcon)
 	}
 }
 
@@ -102,6 +151,7 @@ func RunNativeWindow(ctx context.Context, cfg config.Config, hub *ipc.Hub, srv *
 			Title:  title,
 			Width:  1280,
 			Height: 840,
+			IconId: appIconResourceID,
 			Center: true,
 		},
 	})
@@ -111,7 +161,9 @@ func RunNativeWindow(ctx context.Context, cfg config.Config, hub *ipc.Hub, srv *
 	}
 	defer w.Destroy()
 
-	enableDarkTitleBar(uintptr(w.Window()))
+	hwnd := uintptr(w.Window())
+	enableDarkTitleBar(hwnd)
+	applyWindowIcons(hwnd)
 	w.SetSize(960, 640, webview2.HintMin)
 	w.SetSize(1280, 840, webview2.HintNone)
 

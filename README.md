@@ -1,8 +1,10 @@
+<img src="desktop/assets/projecthoney-logo.svg" width="72" height="72" alt="Projecthoney 3-Honeycomb Logo">
+
 # Projecthoney
 
 **Credits: ARX**
 
-> **[Download `Projecthoney.exe` (Latest Release — No Python Needed!)](https://github.com/ArxLive1/Projecthoney/releases/latest)** · **[Full Step-by-Step User Install Guide (`INSTALL.md`)](INSTALL.md)**
+> **[Download `Projecthoney-Desktop-Windows-x64.zip` (Native Windows App)](https://github.com/ArxLive1/Projecthoney/releases/latest)** · **[Download `Projecthoney.exe` (Studio — No Python Needed!)](https://github.com/ArxLive1/Projecthoney/releases/latest)** · **[Full Step-by-Step User Install Guide (`INSTALL.md`)](INSTALL.md)**
 
 An open-source, transparent, cross-platform AI Bee Swarm Simulator macro built from scratch in Python 3.12 with a live FastAPI + WebSocket Studio UI.
 
@@ -41,15 +43,16 @@ Created to offer an inspectable, customizable, and higher-precision alternative 
 
 ---
 
-## Quick Start (`v0.4.0`)
+## Quick Start (`v0.5.0`)
 
 New here? Follow the **[Full Step-by-Step User Install Guide (`INSTALL.md`)](INSTALL.md)** for SmartScreen tips, macOS permissions, Linux X11 notes, checksum verification, Beesmas 2026 options, and troubleshooting.
 
 ### Option 1: Standalone Zero-Python Executables (Recommended)
 
-Grab the ready-to-run standalone binary for your OS from **[GitHub Releases](https://github.com/ArxLive1/Projecthoney/releases/latest)** — **no Python installation required**:
+Grab the ready-to-run standalone download for your OS from **[GitHub Releases](https://github.com/ArxLive1/Projecthoney/releases/latest)** — **no Python installation required**:
 
-- **Windows (x64):** **`Projecthoney.exe`** — double-click to launch! Python 3.12, AI vision, Studio UI, and `mss`/`pynput` capture are all built inside. Auto-opens `http://127.0.0.1:8765` (falls back cleanly if busy), logs errors to `%LOCALAPPDATA%\Projecthoney\userdata\launch.log`, and pauses on error instead of flashing shut. *(SmartScreen: click **More info → Run anyway** for unsigned open-source builds.)*
+- **Windows (x64) Native Desktop App:** **`Projecthoney-Desktop-Windows-x64.zip`** — unzip and run **`Projecthoney-Desktop.exe`**! Native WebView2 window with Go backend + bundled OpenCV/ONNX vision worker (`projecthoney-vision.exe`), transparent click-through overlay, and global **`F3`** emergency stop — **zero browser tabs and zero localhost ports**. *(See [`desktop/README.md`](desktop/README.md).)*
+- **Windows (x64) Studio:** **`Projecthoney.exe`** — double-click to launch! Python 3.12, AI vision, Beesmas 2026 Studio UI, and `mss`/`pynput` capture are all built inside. Auto-opens `http://127.0.0.1:8765` (falls back cleanly if busy), logs errors to `%LOCALAPPDATA%\Projecthoney\userdata\launch.log`, and pauses on error instead of flashing shut. *(SmartScreen: click **More info → Run anyway** for unsigned open-source builds.)*
 - **macOS (Apple Silicon):** **`Projecthoney-macos-arm64`** — attached asynchronously after the Windows/Linux release finishes. Run `xattr -d com.apple.quarantine` + `chmod +x`, and allow **Screen Recording** & **Accessibility** in System Settings.
 - **Linux (x64):** **`Projecthoney-Standalone-linux-amd64`** — `chmod +x` and run (X11 / XWayland needed for live desktop capture).
 - **Lightweight Alternative:** **`Projecthoney-WebInstaller.exe`** (~2.8 MB Go launcher that auto-downloads standalone Python 3.12 via `uv` if Python isn't installed).
@@ -144,12 +147,13 @@ pytest -v
 
 ```text
 Projecthoney/
-├── INSTALL.md             # Beginner-friendly v0.4.0 install & setup guide
+├── INSTALL.md             # Beginner-friendly v0.5.0 install & setup guide
 ├── LICENSE
 ├── SECURITY.md            # Security, .env secret-isolation & privacy policy
 ├── Run-Projecthoney.bat   # Windows one-click source launcher (auto uv + Py 3.12)
 ├── run.sh                 # macOS / Linux one-click source launcher
 ├── pyproject.toml
+├── desktop/               # Native Windows WebView2 app (Go + OpenCV/ONNX + 3-honeycomb logo)
 ├── launcher/              # Go WebInstaller source (go.mod, main.go)
 ├── scripts/               # build_pyinstaller.py, build_executables.py
 ├── models/
