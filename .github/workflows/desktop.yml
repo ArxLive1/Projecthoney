@@ -100,16 +100,17 @@ jobs:
             if (Test-Path $outFile) { Remove-Item -Force $outFile }
             if (Test-Path $errFile) { Remove-Item -Force $errFile }
 
-            $resolvedExe = (Resolve-Path $ExePath).Path
-            $proc = Start-Process -FilePath $resolvedExe `
+            $fullExe = [System.IO.Path]::GetFullPath($ExePath)
+            $workDir = [System.IO.Path]::GetDirectoryName($fullExe)
+            $proc = Start-Process -FilePath $fullExe `
               -ArgumentList "--self-test" `
-              -WorkingDirectory (Split-Path -Parent $resolvedExe) `
+              -WorkingDirectory $workDir `
               -Wait -PassThru `
               -RedirectStandardOutput $outFile `
               -RedirectStandardError $errFile
 
-            $stdout = if (Test-Path $outFile) { [System.IO.File]::ReadAllText($outFile).Trim() } else { "" }
-            $stderr = if (Test-Path $errFile) { [System.IO.File]::ReadAllText($errFile).Trim() } else { "" }
+            $stdout = if ([System.IO.File]::Exists($outFile)) { ([System.IO.File]::ReadAllText($outFile)) -replace '^\s+|\s+$', '' } else { "" }
+            $stderr = if ([System.IO.File]::Exists($errFile)) { ([System.IO.File]::ReadAllText($errFile)) -replace '^\s+|\s+$', '' } else { "" }
             Write-Host "$Label exit=$($proc.ExitCode) outLen=$($stdout.Length) errLen=$($stderr.Length)"
             if ($proc.ExitCode -ne 0) {
               throw "$ExePath --self-test exited with $($proc.ExitCode). stdout=$stdout stderr=$stderr"
