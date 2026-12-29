@@ -44,7 +44,7 @@
   const FALLBACK_CONFIG = {
     app: {
       name: 'Projecthoney Desktop',
-      version: '0.5.0',
+      version: '0.5.0-alpha',
       credits: 'ARX',
       host: '127.0.0.1',
       port: 8787,
@@ -715,7 +715,7 @@
   }
 
   function populateConfigForms(cfg) {
-    setText('app-version', cfg.app.version || '0.5.0');
+    setText('app-version', cfg.app.version || '0.5.0-alpha');
     syncHotkeyBadges();
 
     // Dashboard quick switches

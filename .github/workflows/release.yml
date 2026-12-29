@@ -275,7 +275,7 @@ jobs:
             }
             Write-Host "$Label --self-test: $stdout"
             $parsed = $stdout | ConvertFrom-Json
-            if ($parsed.status -ne "ok" -or $parsed.credits -ne "ARX" -or $parsed.version -ne "0.5.0") {
+            if ($parsed.status -ne "ok" -or $parsed.credits -ne "ARX" -or $parsed.version -ne "0.5.0-alpha") {
               throw "Unexpected --self-test JSON from $ExePath : $stdout"
             }
           }
@@ -330,34 +330,44 @@ jobs:
         shell: bash
         run: |
           cat <<'EOF' > release_notes.md
-          100% open-source, external AI Bee Swarm Simulator macro & live Pattern/Script Executor (**zero client/DLL injection, zero paid cloud API keys**).
+          > **Alpha Release (`v0.5.0-alpha`)** — Most Windows users only need **ONE file**: **[`Projecthoney-Desktop-Windows-x64.zip`](https://github.com/ArxLive1/Projecthoney/releases/latest/download/Projecthoney-Desktop-Windows-x64.zip)**
+          > 100% open-source & external AI Bee Swarm Simulator macro (**zero Roblox injection, zero cookies, zero paid cloud API keys**). **Credits: ARX.**
 
-          **Credits: ARX**
+          ### Quick Start (Windows — 3 Easy Steps, No Coding Needed)
+          1. Download **`Projecthoney-Desktop-Windows-x64.zip`** below.
+          2. Right-click the `.zip` → **Extract All…** into a folder (keep `Projecthoney-Desktop.exe`, `projecthoney-vision.exe`, and `config.json` together).
+          3. Double-click **`Projecthoney-Desktop.exe`** (look for the 3-honeycomb icon). If Windows SmartScreen warns on unsigned open-source builds, click **More info → Run anyway**.
 
-          ### What's New in Projecthoney v0.5.0
-          - **Simplistic 3-Honeycomb App Logo:** Brand-new geometric 3-honeycomb emblem embedded directly in Windows `.exe` icons, taskbar, native titlebar, browser favicons, and UI headers.
-          - **Native Windows Desktop App Release (`Projecthoney-Desktop-Windows-x64.zip`):** Standalone Go + WebView2 desktop window paired with a bundled Python OpenCV/ONNX external vision worker, transparent click-through overlay, and global **`F3`** emergency stop — zero browser tabs and zero localhost ports.
-          - **Fixed Windows CI & Upgraded to Node 24 Actions:** Hardened PE `.rsrc` icon/manifest, GUI subsystem, and `--self-test` version verification across all workflows with zero Node.js 20 deprecation warnings.
-          - **Includes Existing Studio Bundle:** Continues shipping **`Projecthoney.exe`** (Beesmas 2026 & Blooms Studio), cross-platform standalone/WebInstaller binaries, and **`SHA256SUMS.txt`**.
+          **Safety Hotkeys:** **`F1`** Start / Pause · **`F2`** Toggle Transparent AI Overlay · **`F3`** Instant Emergency Stop *(also auto-pauses when Roblox loses focus)*.
 
-          ### Quick Start (Windows — Native Desktop App, Zero Python Required!)
-          1. Download **`Projecthoney-Desktop-Windows-x64.zip`** below and extract it to a folder.
-          2. Double-click **`Projecthoney-Desktop.exe`** (if Windows SmartScreen appears for unsigned open-source builds, click **More info → Run anyway**).
-          3. Use global safety hotkeys **`F1`** (Start / Pause), **`F2`** (Toggle Overlay), and **`F3`** (Emergency Stop).
+          ### Which Download Should I Pick?
+          | Download | Best For |
+          | --- | --- |
+          | **`Projecthoney-Desktop-Windows-x64.zip`** | **Recommended for Windows** — Native WebView2 desktop app (no browser tab, no localhost, no black console) with Go backend, OpenCV/ONNX vision worker, and click-through overlay |
+          | **`Projecthoney.exe`** | Windows **Beesmas 2026 & Blooms Studio** (all-in-one Python 3.12 bundle; auto-opens local Studio UI) |
+          | **`Projecthoney-macos-arm64`** | macOS Apple Silicon (M1–M4) standalone Studio binary *(attached automatically once macOS build finishes)* |
+          | **`Projecthoney-Standalone-linux-amd64`** | Linux x64 standalone Studio binary (X11 / XWayland for live desktop input) |
 
-          ### Quick Start (Windows — Beesmas 2026 & Blooms Studio)
-          1. Download **`Projecthoney.exe`** below and double-click it.
-          2. Your browser opens automatically to the Studio UI (`http://127.0.0.1:8765`, or the next free port if busy).
+          <details>
+          <summary><strong>What's New in v0.5.0-alpha</strong></summary>
 
-          ### All Downloads
-          - **`Projecthoney-Desktop-Windows-x64.zip`** — Standalone Native Windows x64 Desktop App (Go + WebView2 + Python OpenCV/ONNX vision worker + transparent click-through overlay + global `F3` stop)
-          - **`Projecthoney.exe`** — Windows x64 standalone bundle (Beesmas 2026 & Blooms Studio; Python 3.12 + AI vision + Studio UI + `mss`/`pynput` built in)
-          - **`Projecthoney-Standalone-linux-amd64`** — Linux x64 standalone binary
-          - **`Projecthoney-macos-arm64`** — macOS Apple Silicon standalone binary *(built and attached asynchronously after the main release so macOS queues never delay Windows/Linux downloads)*
-          - **`Projecthoney-WebInstaller.exe`** / **`-macos-*`** / **`Projecthoney-linux-amd64`** — Tiny Go WebInstaller launchers (auto-bootstrap standalone Python 3.12 via `uv`)
-          - **`SHA256SUMS.txt`** — SHA-256 checksums for every primary release binary (also verify with `--self-test`)
+          - **Alpha Release Tagging (`v0.5.0-alpha`):** Unified version across the native Go desktop app, Python OpenCV/ONNX vision worker, Studio UI, and WebInstallers.
+          - **Simplistic 3-Honeycomb App Logo:** Embedded directly inside Windows `.exe` icons, taskbar, titlebar, favicons, and READMEs.
+          - **Standalone Native Windows Desktop App (`Projecthoney-Desktop-Windows-x64.zip`):** Native WebView2 window with zero browser tabs, zero localhost ports, and anonymous `stdin`/`stdout` pipe IPC.
+          - **Beginner-Friendly GitHub Repo:** Streamlined README, quick-start guides, issue templates, and cleaned-up release history.
+          - **Node 24 CI Workflows:** Clean, warning-free builds with automated PE `Subsystem == 2`, `.rsrc` icon/manifest, and `--self-test` verification.
 
-          For complete Windows, macOS, Linux, Native Desktop App, Beesmas 2026 options, and in-game Roblox setup instructions, see [INSTALL.md](https://github.com/ArxLive1/Projecthoney/blob/main/INSTALL.md).
+          </details>
+
+          <details>
+          <summary><strong>Lightweight WebInstallers & Checksums (`SHA256SUMS.txt`)</strong></summary>
+
+          - **`Projecthoney-WebInstaller.exe`** / **`-macos-arm64`** / **`-macos-amd64`** / **`Projecthoney-linux-amd64`** — Tiny Go launchers that bootstrap Python 3.12 automatically via `uv`.
+          - **`SHA256SUMS.txt`** — SHA-256 checksums for verifying download integrity (also supports `--self-test` on every binary).
+
+          </details>
+
+          Need step-by-step help? Read the **[Beginner Install & Setup Guide (`INSTALL.md`)](https://github.com/ArxLive1/Projecthoney/blob/main/INSTALL.md)** or **[Desktop App Guide (`desktop/README.md`)](https://github.com/ArxLive1/Projecthoney/blob/main/desktop/README.md)**.
           EOF
 
       - name: Publish GitHub Release assets
@@ -370,12 +380,12 @@ jobs:
             gh release upload "$TAG" release_raw/* --repo "${GITHUB_REPOSITORY}" --clobber
             gh release edit "$TAG" \
               --repo "${GITHUB_REPOSITORY}" \
-              --title "Projecthoney ${TAG} — Native Windows Desktop App & 3-Honeycomb Edition (by ARX)" \
+              --title "Projecthoney ${TAG} — Native Windows Desktop App Alpha (by ARX)" \
               --notes-file release_notes.md
           else
             gh release create "$TAG" release_raw/* \
               --repo "${GITHUB_REPOSITORY}" \
-              --title "Projecthoney ${TAG} — Native Windows Desktop App & 3-Honeycomb Edition (by ARX)" \
+              --title "Projecthoney ${TAG} — Native Windows Desktop App Alpha (by ARX)" \
               --notes-file release_notes.md
           fi
 

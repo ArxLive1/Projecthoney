@@ -1,0 +1,34 @@
+name: Feature Request
+description: Suggest an improvement, new hive pattern, or Beesmas option for Projecthoney
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Have an idea to make **Projecthoney** better? Share it below!
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - "Native Windows Desktop App (Go / WebView2)"
+        - "Vision & AI (OpenCV / ONNX / Overlay)"
+        - "Patterns, Gathering & Hive Profiles"
+        - "Beesmas 2026 & Blooms"
+        - "Docs & First-Time Setup"
+        - "Other"
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: What would you like added or improved?
+      description: Describe the feature and how it would help you.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Extra context or screenshots (optional)
+      description: Remember not to share any personal tokens, cookies, or webhook URLs.

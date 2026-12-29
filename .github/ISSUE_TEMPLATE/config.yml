@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Beginner Install & Setup Guide (INSTALL.md)
+    url: https://github.com/ArxLive1/Projecthoney/blob/main/INSTALL.md
+    about: Step-by-step downloads, SmartScreen tips, Roblox settings, and troubleshooting FAQ
+  - name: Native Windows Desktop App Guide (desktop/README.md)
+    url: https://github.com/ArxLive1/Projecthoney/blob/main/desktop/README.md
+    about: DPI scaling, F3 emergency stop, transparent overlay, and config.json setup

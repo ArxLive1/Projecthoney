@@ -1,4 +1,4 @@
-// Projecthoney v0.5.0 — Standalone Cross-Platform WebInstaller & Launcher
+// Projecthoney v0.5.0-alpha — Standalone Cross-Platform WebInstaller & Launcher
 // Credits: ARX
 //
 // Operates 100% externally (screen capture + OS input via Python revmacro).
@@ -32,7 +32,7 @@ var embeddedPayload []byte
 
 const (
 	appName       = "Projecthoney"
-	appVersion    = "0.5.0"
+	appVersion    = "0.5.0-alpha"
 	appCredits    = "ARX"
 	uvWinZipURL   = "https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip"
 	maxUvZipBytes = 200 << 20 // 200 MiB safety cap

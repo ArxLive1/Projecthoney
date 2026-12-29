@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "projecthoney"
-version = "0.5.0"
+version = "0.5.0-alpha"
 description = "Projecthoney — Open-source, customizable AI Bee Swarm Simulator macro by ARX with hybrid vision, hive-specialized utility curves, haste-compensated patterns, no-reset A* pathfinding, Smart Planters+, Beesmas 2026 automation, AI Vic Hop, and live Studio UI."
 readme = "README.md"
 requires-python = ">=3.11"

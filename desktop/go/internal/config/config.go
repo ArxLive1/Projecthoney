@@ -14,7 +14,7 @@ import (
 
 const (
 	DefaultAppName = "Projecthoney Desktop"
-	DefaultVersion = "0.5.0"
+	DefaultVersion = "0.5.0-alpha"
 	DefaultCredits = "ARX"
 )
 

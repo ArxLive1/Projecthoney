@@ -1,6 +1,6 @@
 <img src="assets/projecthoney-logo.svg" width="72" height="72" alt="Projecthoney 3-Honeycomb Logo">
 
-# Projecthoney Desktop (`v0.5.0`)
+# Projecthoney Desktop (`v0.5.0-alpha`)
 
 **Created & Credited to ARX** · **License: MIT**
 
@@ -24,15 +24,15 @@ Projecthoney Desktop runs as its **own native Windows PC application window** po
 
 ---
 
-## Windows Download & Prebuilt Releases (`v0.5.0`)
+## Windows Download & Prebuilt Releases (`v0.5.0-alpha`)
 
-Download **`Projecthoney-Desktop-Windows-x64.zip`** directly from **[GitHub Release `v0.5.0`](https://github.com/ArxLive1/Projecthoney/releases/tag/v0.5.0)** (or **[Releases (Latest)](https://github.com/ArxLive1/Projecthoney/releases/latest)**), extract the archive to a folder of your choice, and run **`Projecthoney-Desktop.exe`** — no Python installation, browser tab, or localhost port required.
+Download **`Projecthoney-Desktop-Windows-x64.zip`** directly from **[GitHub Releases (Latest — `v0.5.0-alpha`)](https://github.com/ArxLive1/Projecthoney/releases/latest)**, extract the archive to a folder of your choice, and run **`Projecthoney-Desktop.exe`** — no Python installation, browser tab, or localhost port required.
 
-The release workflow [`.github/workflows/release.yml`](../.github/workflows/release.yml) and desktop CI workflow [`.github/workflows/desktop.yml`](../.github/workflows/desktop.yml) (**Build Projecthoney Desktop Native App**) run on `windows-latest`, verify PE `Subsystem == 2` (`IMAGE_SUBSYSTEM_WINDOWS_GUI`), the embedded `.rsrc` icon/manifest section, and `--self-test` JSON (`"version": "0.5.0"`, `"credits": "ARX"`, `"status": "ok"`) on both executables, and package **`Projecthoney-Desktop-Windows-x64.zip`** containing:
+The release workflow [`.github/workflows/release.yml`](../.github/workflows/release.yml) and desktop CI workflow [`.github/workflows/desktop.yml`](../.github/workflows/desktop.yml) (**Build Projecthoney Desktop Native App**) run on `windows-latest`, verify PE `Subsystem == 2` (`IMAGE_SUBSYSTEM_WINDOWS_GUI`), the embedded `.rsrc` icon/manifest section, and `--self-test` JSON (`"version": "0.5.0-alpha"`, `"credits": "ARX"`, `"status": "ok"`) on both executables, and package **`Projecthoney-Desktop-Windows-x64.zip`** containing:
 
 - `Projecthoney-Desktop.exe` — native WebView2 Windows PC desktop application (embedded 3-honeycomb `.ico` & Per-Monitor V2 manifest)
 - `projecthoney-vision.exe` — standalone PyInstaller `--onefile --noconsole` vision worker
-- `config.json` — default runtime configuration (`"version": "0.5.0"`)
+- `config.json` — default runtime configuration (`"version": "0.5.0-alpha"`)
 - `README.md` — this guide
 
 > **WebView2 Runtime:** Windows 11 and modern Windows 10 systems include Microsoft Edge WebView2 Runtime out of the box. If it is missing on an older system, Projecthoney Desktop shows a native Win32 dialog instead of opening a web browser tab.
@@ -155,7 +155,7 @@ Default location: `desktop/config.json` (override with `--config <path>`).
 | Key | Default | Description |
 | --- | --- | --- |
 | `name` | `"Projecthoney Desktop"` | Application display name |
-| `version` | `"0.5.0"` | Application version |
+| `version` | `"0.5.0-alpha"` | Application version |
 | `credits` | `"ARX"` | Creator attribution |
 | `host` | `"127.0.0.1"` | Loopback bind address (`--headless-server` mode only; unused in native WebView2 mode) |
 | `port` | `8787` | HTTP & WebSocket port (`--headless-server` mode only; zero TCP ports in native mode) |

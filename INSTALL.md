@@ -1,8 +1,10 @@
-# Projecthoney — Install & Setup Guide (`v0.5.0`)
+# Projecthoney — Beginner Install & Setup Guide (`v0.5.0-alpha`)
 
-**Credits: ARX**
+**Credits: ARX** · **[Back to README](README.md)**
 
-Welcome! This beginner-friendly guide walks you through downloading, running, and configuring **Projecthoney** — a 100% local, open-source AI Bee Swarm Simulator macro with the **Native Windows Desktop App** and **Beesmas 2026 & Blooms** Studio support.
+Welcome! This beginner-friendly guide walks you through downloading, running, and configuring **Projecthoney** — a 100% local, open-source AI Bee Swarm Simulator macro featuring the **Native Windows Desktop App** and **Beesmas 2026 & Blooms** Studio.
+
+> **Jump to:** [Windows (Recommended)](#1-windows-1-click-install-recommended--no-python-required) · [WebInstaller & Source](#2-lightweight-alternative-webinstaller--source-launchers) · [macOS](#3-macos-install-apple-silicon) · [Linux](#4-linux-install-x64) · [Roblox Checklist](#5-in-game-bee-swarm-simulator--roblox-checklist) · [Beesmas 2026](#6-beesmas-2026--blooms-options) · [Verify Checksums](#7-verifying-sha256sumstxt----self-test) · [Troubleshooting](#9-troubleshooting-faq)
 
 > **Safety note:** Projecthoney is **100% external automation** (screen capture + OS keyboard/mouse input only). It requires **zero Roblox client modification**, **zero memory injection**, **zero Roblox cookies**, and **zero paid cloud API keys**.
 
@@ -214,7 +216,7 @@ You can test that the executable unpacks properly and contains the Studio UI + a
 
 Expected output for the standalone binary:
 ```json
-{"app": "Projecthoney", "version": "0.5.0", "credits": "ARX", "frozen": true, "status": "ok"}
+{"app": "Projecthoney", "version": "0.5.0-alpha", "credits": "ARX", "frozen": true, "status": "ok"}
 ```
 *(The Go WebInstaller outputs the same fields with `"embedded_files": <count>` instead of `"frozen": true`.)*
 

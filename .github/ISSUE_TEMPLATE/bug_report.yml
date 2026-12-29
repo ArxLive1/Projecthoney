@@ -1,0 +1,68 @@
+name: Bug Report
+description: Report a crash, detection issue, or unexpected behavior in Projecthoney
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve **Projecthoney**!
+        **Privacy reminder:** Never paste `.env`, `.projecthoney_secrets.json`, Discord webhook URLs, API keys, or Roblox cookies here.
+  - type: dropdown
+    id: edition
+    attributes:
+      label: Which Projecthoney download are you using?
+      options:
+        - "Native Windows Desktop App (Projecthoney-Desktop-Windows-x64.zip)"
+        - "Beesmas 2026 & Blooms Studio (Projecthoney.exe)"
+        - "macOS Standalone (Projecthoney-macos-arm64)"
+        - "Linux Standalone (Projecthoney-Standalone-linux-amd64)"
+        - "Lightweight WebInstaller / Running from source"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      placeholder: v0.5.0-alpha
+      value: v0.5.0-alpha
+    validations:
+      required: true
+  - type: dropdown
+    id: os_scaling
+    attributes:
+      label: OS & Display Scaling
+      options:
+        - "Windows 11 — 100%"
+        - "Windows 11 — 125% / 150% / 175% / 200%"
+        - "Windows 10 — 100%"
+        - "Windows 10 — 125% / 150% / 175% / 200%"
+        - "macOS (Apple Silicon / Intel)"
+        - "Linux (X11 / XWayland / Wayland)"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Briefly describe the problem and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Roblox (Classic camera, Shift Lock Off)
+        2. Launch Projecthoney-Desktop.exe
+        3. Click Start / press F1...
+    validations:
+      required: true
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Quick checks
+      options:
+        - label: I tested using the latest release (`v0.5.0-alpha`)
+        - label: Both Roblox and Projecthoney run at the same privilege level (not Admin mismatch)
+        - label: I removed any personal keys/webhooks from logs before posting
