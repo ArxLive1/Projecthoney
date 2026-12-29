@@ -107,8 +107,8 @@ jobs:
               -RedirectStandardOutput $outFile `
               -RedirectStandardError $errFile
 
-            $stdout = if (Test-Path $outFile) { (Get-Content -Raw -Path $outFile).Trim() } else { "" }
-            $stderr = if (Test-Path $errFile) { (Get-Content -Raw -Path $errFile).Trim() } else { "" }
+            $stdout = if (Test-Path $outFile) { ([string](Get-Content -Raw -Path $outFile)).Trim() } else { "" }
+            $stderr = if (Test-Path $errFile) { ([string](Get-Content -Raw -Path $errFile)).Trim() } else { "" }
             if ($proc.ExitCode -ne 0) {
               throw "$ExePath --self-test exited with $($proc.ExitCode). stdout=$stdout stderr=$stderr"
             }
