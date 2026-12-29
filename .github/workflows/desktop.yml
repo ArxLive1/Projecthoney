@@ -100,15 +100,17 @@ jobs:
             if (Test-Path $outFile) { Remove-Item -Force $outFile }
             if (Test-Path $errFile) { Remove-Item -Force $errFile }
 
-            $proc = Start-Process -FilePath (Resolve-Path $ExePath) `
+            $resolvedExe = (Resolve-Path $ExePath).Path
+            $proc = Start-Process -FilePath $resolvedExe `
               -ArgumentList "--self-test" `
-              -WorkingDirectory (Split-Path -Parent (Resolve-Path $ExePath)) `
+              -WorkingDirectory (Split-Path -Parent $resolvedExe) `
               -Wait -PassThru `
               -RedirectStandardOutput $outFile `
               -RedirectStandardError $errFile
 
-            $stdout = if (Test-Path $outFile) { ([string](Get-Content -Raw -Path $outFile)).Trim() } else { "" }
-            $stderr = if (Test-Path $errFile) { ([string](Get-Content -Raw -Path $errFile)).Trim() } else { "" }
+            $stdout = if (Test-Path $outFile) { [System.IO.File]::ReadAllText($outFile).Trim() } else { "" }
+            $stderr = if (Test-Path $errFile) { [System.IO.File]::ReadAllText($errFile).Trim() } else { "" }
+            Write-Host "$Label exit=$($proc.ExitCode) outLen=$($stdout.Length) errLen=$($stderr.Length)"
             if ($proc.ExitCode -ne 0) {
               throw "$ExePath --self-test exited with $($proc.ExitCode). stdout=$stdout stderr=$stderr"
             }
