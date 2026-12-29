@@ -15,6 +15,7 @@ import (
 
 	"github.com/ArxLive1/Projecthoney/desktop/go/internal/config"
 	"github.com/ArxLive1/Projecthoney/desktop/go/internal/ipc"
+	"github.com/ArxLive1/Projecthoney/desktop/go/internal/updater"
 	"github.com/ArxLive1/Projecthoney/desktop/go/internal/ws"
 )
 
@@ -36,21 +37,28 @@ const fallbackIndexHTML = `<!doctype html>
 
 // Server serves the static dashboard FS and all REST/WebSocket control endpoints.
 type Server struct {
-	hub   *ipc.Hub
-	webFS fs.FS
-	mux   *http.ServeMux
+	hub     *ipc.Hub
+	webFS   fs.FS
+	mux     *http.ServeMux
+	updater *updater.Client
 }
 
 // NewServer constructs the Projecthoney Desktop HTTP/WS handler.
 // When webFS is nil, a minimal inline HTML fallback is served for GET /.
 func NewServer(hub *ipc.Hub, webFS fs.FS) *Server {
 	s := &Server{
-		hub:   hub,
-		webFS: webFS,
-		mux:   http.NewServeMux(),
+		hub:     hub,
+		webFS:   webFS,
+		mux:     http.NewServeMux(),
+		updater: updater.NewClient(updater.DefaultBaseURL),
 	}
 	s.registerRoutes()
 	return s
+}
+
+// SetUpdaterBaseURL overrides the GitHub Releases API base URL (used by unit tests).
+func (s *Server) SetUpdaterBaseURL(baseURL string) {
+	s.updater = updater.NewClient(baseURL)
 }
 
 // Handler returns the root http.Handler.
@@ -66,6 +74,11 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/control", s.handleControl)
 	s.mux.HandleFunc("POST /api/emergency-stop", s.handleEmergencyStop)
 	s.mux.HandleFunc("GET /api/window/locate", s.handleLocateWindow)
+	s.mux.HandleFunc("GET /api/presets", s.handleGetPresets)
+	s.mux.HandleFunc("POST /api/presets", s.handlePostPresets)
+	s.mux.HandleFunc("POST /api/gameplay/action", s.handleGameplayAction)
+	s.mux.HandleFunc("GET /api/updates/check", s.handleCheckUpdates)
+	s.mux.HandleFunc("POST /api/updates/check", s.handleCheckUpdates)
 
 	s.mux.HandleFunc("GET /ws/vision", s.handleVisionWS)
 	s.mux.HandleFunc("GET /ws/ui", s.handleUIWS)
@@ -200,6 +213,130 @@ func (s *Server) handleEmergencyStop(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleLocateWindow(w http.ResponseWriter, _ *http.Request) {
 	win := s.hub.LocateWindow()
 	writeJSON(w, http.StatusOK, win)
+}
+
+func (s *Server) handleGetPresets(w http.ResponseWriter, _ *http.Request) {
+	cfg := s.hub.Config()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":          true,
+		"active":      cfg.Presets.Active,
+		"builtin_ids": config.BuiltinPresetIDs(),
+		"saved":       cfg.Presets.Saved,
+	})
+}
+
+type presetRequest struct {
+	Op         string              `json:"op"`
+	Action     string              `json:"action"`
+	ID         string              `json:"id"`
+	TargetName string              `json:"target_name"`
+	Name       string              `json:"name"`
+	Preset     *config.PresetEntry `json:"preset"`
+}
+
+func (s *Server) handlePostPresets(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)
+	var req presetRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid preset JSON")
+		return
+	}
+	op := strings.TrimSpace(req.Op)
+	if op == "" {
+		op = strings.TrimSpace(req.Action)
+	}
+	if op == "" {
+		writeError(w, http.StatusBadRequest, "preset op is required")
+		return
+	}
+	targetName := strings.TrimSpace(req.TargetName)
+	if targetName == "" {
+		targetName = strings.TrimSpace(req.Name)
+	}
+	saved, res, err := s.hub.ManagePreset(op, req.ID, targetName, req.Preset)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":          true,
+		"op":          strings.ToLower(op),
+		"result":      res,
+		"active":      saved.Presets.Active,
+		"builtin_ids": config.BuiltinPresetIDs(),
+		"presets":     saved.Presets,
+		"config":      saved,
+	})
+}
+
+type gameplayActionRequest struct {
+	Action  string         `json:"action"`
+	Payload map[string]any `json:"payload"`
+}
+
+func (s *Server) handleGameplayAction(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)
+	var req gameplayActionRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid gameplay action JSON")
+		return
+	}
+	action := strings.TrimSpace(req.Action)
+	if action == "" {
+		writeError(w, http.StatusBadRequest, "action is required")
+		return
+	}
+	st := s.hub.DispatchGameplayAction(action, req.Payload)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"action": action,
+		"status": st,
+	})
+}
+
+func (s *Server) handleCheckUpdates(w http.ResponseWriter, r *http.Request) {
+	cfg := s.hub.Config()
+	channel := strings.TrimSpace(r.URL.Query().Get("channel"))
+	if r.Method == http.MethodPost && r.Body != nil {
+		r.Body = http.MaxBytesReader(w, r.Body, 4096)
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "failed to read update check body")
+			return
+		}
+		if len(strings.TrimSpace(string(body))) > 0 {
+			var req struct {
+				Channel string `json:"channel"`
+			}
+			if err := json.Unmarshal(body, &req); err != nil {
+				writeError(w, http.StatusBadRequest, "invalid update check JSON")
+				return
+			}
+			if strings.TrimSpace(req.Channel) != "" {
+				channel = strings.TrimSpace(req.Channel)
+			}
+		}
+	}
+	if channel == "" {
+		channel = cfg.Updates.Channel
+	}
+	curVersion := cfg.App.Version
+	if strings.TrimSpace(curVersion) == "" {
+		curVersion = config.DefaultVersion
+	}
+
+	client := s.updater
+	if client == nil {
+		client = updater.NewClient(updater.DefaultBaseURL)
+	}
+	res := client.CheckUpdate(r.Context(), curVersion, channel)
+	if encoded, err := json.Marshal(res); err == nil {
+		var cached map[string]any
+		if json.Unmarshal(encoded, &cached) == nil {
+			s.hub.SetUpdateStatus(cached)
+		}
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleVisionWS(w http.ResponseWriter, r *http.Request) {

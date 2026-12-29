@@ -47,7 +47,8 @@ from desktop.vision.capture import (
     enable_dpi_awareness,
     mss_available,
 )
-from desktop.vision.detector import VisionDetector
+from desktop.vision.detector import VisionDetector, inspect_onnx_models
+from desktop.vision.gameplay import GameplayEngine
 from desktop.vision.overlay import TransparentOverlay
 
 DEFAULT_WS_URL = "ws://127.0.0.1:8787/ws/vision"
@@ -340,13 +341,26 @@ class VisionWorker:
             confidence_threshold=float(vision_cfg.get("confidence_threshold", 0.40)),
             iou_threshold=float(vision_cfg.get("iou_threshold", 0.45)),
         )
+        self.models: list[dict[str, Any]] = self._inspect_models()
+        self.gameplay = GameplayEngine(
+            self.config,
+            model_inspector=self._inspect_models,
+            models=self.models,
+            cv_interval_sec=0.25,
+        )
         self.overlay = TransparentOverlay(
             enabled=(False if self.no_overlay else bool(vision_cfg.get("overlay_enabled", False))),
             opacity=float(vision_cfg.get("overlay_opacity", 0.88)),
             force_headless=self.no_overlay,
         )
         self._active_source_name = ""
+        self._active_capture_opts: tuple[str, bool] = ("auto", True)
         self._capture: RobloxWindowCapture | SyntheticRobloxCapture | None = None
+        self._send_lock: asyncio.Lock | None = None
+        self._last_rect: WindowRect = WindowRect()
+        self._last_detections: list[dict[str, Any]] = []
+        self._last_infer_ms: float = 0.0
+        self._last_fps: float = 0.0
         self._rebuild_capture(self._desired_source_name())
 
     def _vision_cfg(self) -> dict[str, Any]:
@@ -360,6 +374,14 @@ class VisionWorker:
     def _screen_regions(self) -> dict[str, Any] | None:
         raw = self.config.get("screen_regions")
         return raw if isinstance(raw, dict) else None
+
+    def _configured_model_path(self) -> str:
+        return str(self._vision_cfg().get("model_path", "../models/yolov8n_bss.onnx") or "")
+
+    def _inspect_models(self) -> list[dict[str, Any]]:
+        models = inspect_onnx_models(self.config_dir, self._configured_model_path())
+        self.models = list(models)
+        return models
 
     def _resolve_fps(self, vision_cfg: dict[str, Any]) -> float:
         raw_fps = self.fps_override if self.fps_override is not None else vision_cfg.get("target_fps", 30)
@@ -387,7 +409,17 @@ class VisionWorker:
         else:
             resolved = "synthetic"
 
-        if resolved == self._active_source_name and self._capture is not None:
+        vision_cfg = self._vision_cfg()
+        safety = self._safety_cfg()
+        capture_mode = str(vision_cfg.get("capture_mode", "auto") or "auto").lower()
+        current_session_only = bool(safety.get("current_session_only", True))
+        desired_opts = (capture_mode, current_session_only)
+
+        if (
+            resolved == self._active_source_name
+            and desired_opts == self._active_capture_opts
+            and self._capture is not None
+        ):
             return
 
         if self._capture is not None:
@@ -395,12 +427,14 @@ class VisionWorker:
         if resolved == "synthetic":
             self._capture = SyntheticRobloxCapture(width=640, height=360)
         else:
-            safety = self._safety_cfg()
             self._capture = RobloxWindowCapture(
                 window_titles=safety.get("roblox_window_titles"),
                 process_names=safety.get("roblox_process_names"),
+                current_session_only=current_session_only,
+                capture_mode=capture_mode,
             )
         self._active_source_name = resolved
+        self._active_capture_opts = desired_opts
 
     def apply_config_update(self, new_cfg: dict[str, Any]) -> None:
         if not isinstance(new_cfg, dict):
@@ -414,6 +448,9 @@ class VisionWorker:
             hybrid_cv_fallback=v.get("hybrid_cv_fallback"),
             model_path=v.get("model_path"),
         )
+        self.models = self._inspect_models()
+        self.gameplay.models = list(self.models)
+        self.gameplay.update_from_config(new_cfg)
         if not self.no_overlay:
             if "overlay_opacity" in v:
                 self.overlay.set_opacity(float(v["overlay_opacity"]))
@@ -429,9 +466,43 @@ class VisionWorker:
             "backend": self.detector.backend,
             "onnx_loaded": self.detector.onnx_loaded,
             "loaded_models": list(self.detector.loaded_models),
+            "models": list(self.models),
             "opencv_version": getattr(cv2, "__version__", ""),
             "overlay_supported": not self.no_overlay,
         }
+
+    def _build_detections_payload(
+        self,
+        *,
+        rect: WindowRect,
+        objects: list[dict[str, Any]],
+        fps: float,
+        infer_ms: float,
+        action_result: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        self.seq += 1
+        payload: dict[str, Any] = {
+            "type": "detections",
+            "seq": self.seq,
+            "ts_ms": int(time.time() * 1000),
+            "fps": round(fps, 2),
+            "inference_ms": round(infer_ms, 2),
+            "backend": self.detector.backend,
+            "overlay_active": bool(self.overlay.enabled),
+            "window": rect.to_dict(),
+            "objects": objects,
+            "gameplay": self.gameplay.snapshot(),
+        }
+        if action_result is not None:
+            payload["action_result"] = action_result
+        return payload
+
+    async def _send_json(self, ws: Any, payload: dict[str, Any]) -> None:
+        if self._send_lock is None:
+            self._send_lock = asyncio.Lock()
+        encoded = json.dumps(payload)
+        async with self._send_lock:
+            await asyncio.wait_for(ws.send(encoded), timeout=1.0)
 
     async def _listener_loop(self, ws: Any) -> None:
         async for raw in ws:
@@ -451,6 +522,24 @@ class VisionWorker:
                     self.apply_config_update(cfg)
                 if "state" in msg:
                     self.state = str(msg["state"])
+            elif mtype == "gameplay_action":
+                action = str(msg.get("action", "") or "")
+                raw_payload = msg.get("payload")
+                action_payload = raw_payload if isinstance(raw_payload, dict) else {}
+                result = self.gameplay.handle_action(action, action_payload)
+                if action.strip().lower() == "inspect_models":
+                    self.models = list(self.gameplay.models)
+                status_payload = self._build_detections_payload(
+                    rect=self._last_rect,
+                    objects=list(self._last_detections),
+                    fps=self._last_fps,
+                    infer_ms=self._last_infer_ms,
+                    action_result=result,
+                )
+                try:
+                    await self._send_json(ws, status_payload)
+                except (asyncio.TimeoutError, Exception):
+                    pass
             elif mtype == "state_update":
                 self.state = str(msg.get("state", self.state))
                 self.emergency_stopped = bool(msg.get("emergency_stopped", self.emergency_stopped))
@@ -485,6 +574,7 @@ class VisionWorker:
                     frame,
                     screen_regions=self._screen_regions(),
                 )
+                self.gameplay.process_frame(frame)
             else:
                 detections = []
             infer_ms = (time.monotonic() - infer_start) * 1000.0
@@ -500,21 +590,21 @@ class VisionWorker:
             inst_fps = 1.0 / dt
             ema_fps = inst_fps if ema_fps == 0.0 else (ema_fps * 0.8 + inst_fps * 0.2)
 
-            self.seq += 1
-            payload = {
-                "type": "detections",
-                "seq": self.seq,
-                "ts_ms": int(time.time() * 1000),
-                "fps": round(ema_fps, 2),
-                "inference_ms": round(infer_ms, 2),
-                "backend": self.detector.backend,
-                "overlay_active": bool(self.overlay.enabled),
-                "window": rect.to_dict(),
-                "objects": [d.to_dict() for d in detections],
-            }
+            det_dicts = [d.to_dict() for d in detections]
+            self._last_rect = rect
+            self._last_detections = det_dicts
+            self._last_fps = ema_fps
+            self._last_infer_ms = infer_ms
+
+            payload = self._build_detections_payload(
+                rect=rect,
+                objects=det_dicts,
+                fps=ema_fps,
+                infer_ms=infer_ms,
+            )
 
             try:
-                await asyncio.wait_for(ws.send(json.dumps(payload)), timeout=1.0)
+                await self._send_json(ws, payload)
             except asyncio.TimeoutError:
                 # Drop stale frame rather than stalling the worker
                 pass

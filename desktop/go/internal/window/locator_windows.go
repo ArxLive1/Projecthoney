@@ -52,6 +52,8 @@ var (
 	procOpenProcess                = kernel32DLL.NewProc("OpenProcess")
 	procQueryFullProcessImageNameW = kernel32DLL.NewProc("QueryFullProcessImageNameW")
 	procCloseHandle                = kernel32DLL.NewProc("CloseHandle")
+	procGetCurrentProcessId        = kernel32DLL.NewProc("GetCurrentProcessId")
+	procProcessIdToSessionId       = kernel32DLL.NewProc("ProcessIdToSessionId")
 
 	dpiOnce sync.Once
 	dpiErr  error
@@ -63,11 +65,13 @@ var (
 )
 
 type enumSearchState struct {
-	titles     []string
-	procs      []string
-	foreground uintptr
-	best       WindowInfo
-	bestScore  int
+	titles            []string
+	procs             []string
+	foreground        uintptr
+	currentSessionID  uint32
+	hasCurrentSession bool
+	best              WindowInfo
+	bestScore         int
 }
 
 // EnableDPIAwareness enables Per-Monitor V2 DPI awareness once per process,
@@ -100,6 +104,22 @@ func init() {
 	_ = EnableDPIAwareness()
 }
 
+func getCurrentSessionID() (uint32, bool) {
+	if procGetCurrentProcessId.Find() != nil || procProcessIdToSessionId.Find() != nil {
+		return 0, false
+	}
+	pid, _, _ := procGetCurrentProcessId.Call()
+	if pid == 0 {
+		return 0, false
+	}
+	var sessionID uint32
+	r1, _, _ := procProcessIdToSessionId.Call(pid, uintptr(unsafe.Pointer(&sessionID)))
+	if r1 == 0 {
+		return 0, false
+	}
+	return sessionID, true
+}
+
 func getWindowText(hwnd uintptr) string {
 	length, _, _ := procGetWindowTextLengthW.Call(hwnd)
 	if length == 0 {
@@ -122,15 +142,22 @@ func getClassName(hwnd uintptr) string {
 	return syscall.UTF16ToString(buf[:ret])
 }
 
-func getProcessName(hwnd uintptr) string {
-	var pid uint32
+func getProcessInfo(hwnd uintptr) (procName string, pid uint32, sessionID uint32, sessionOK bool) {
 	procGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
 	if pid == 0 {
-		return ""
+		return "", 0, 0, false
+	}
+	if procProcessIdToSessionId.Find() == nil {
+		var sess uint32
+		r1, _, _ := procProcessIdToSessionId.Call(uintptr(pid), uintptr(unsafe.Pointer(&sess)))
+		if r1 != 0 {
+			sessionID = sess
+			sessionOK = true
+		}
 	}
 	handle, _, _ := procOpenProcess.Call(processQueryLimitedInformation, 0, uintptr(pid))
 	if handle == 0 {
-		return ""
+		return "", pid, sessionID, sessionOK
 	}
 	defer procCloseHandle.Call(handle)
 
@@ -138,10 +165,10 @@ func getProcessName(hwnd uintptr) string {
 	size := uint32(len(buf))
 	r1, _, _ := procQueryFullProcessImageNameW.Call(handle, 0, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)))
 	if r1 == 0 || size == 0 {
-		return ""
+		return "", pid, sessionID, sessionOK
 	}
 	full := syscall.UTF16ToString(buf[:size])
-	return filepath.Base(full)
+	return filepath.Base(full), pid, sessionID, sessionOK
 }
 
 func getClientRectScreen(hwnd uintptr) (x, y, w, h int, ok bool) {
@@ -177,7 +204,10 @@ func enumWindowsCallback(hwnd, _ uintptr) uintptr {
 	if title == "" {
 		return 1
 	}
-	procName := getProcessName(hwnd)
+	procName, _, sessionID, sessionOK := getProcessInfo(hwnd)
+	if activeSearch.hasCurrentSession && sessionOK && activeSearch.currentSessionID != sessionID {
+		return 1
+	}
 	if !MatchesRobloxWindow(title, procName, activeSearch.titles, activeSearch.procs) {
 		return 1
 	}
@@ -204,6 +234,7 @@ func enumWindowsCallback(hwnd, _ uintptr) uintptr {
 		ScaleFactor: ComputeScaleFactor(dpi),
 		IsFocused:   isFocused,
 		IsMinimized: isMin,
+		SessionID:   sessionID,
 	}
 
 	score := 1
@@ -232,12 +263,15 @@ func LocateRobloxWindow(titles, processNames []string) WindowInfo {
 	enumMu.Lock()
 	defer enumMu.Unlock()
 
+	curSess, hasCurSess := getCurrentSessionID()
 	fg, _, _ := procGetForegroundWindow.Call()
 	activeSearch = enumSearchState{
-		titles:     titles,
-		procs:      processNames,
-		foreground: fg,
-		best:       EmptyWindowInfo(),
+		titles:            titles,
+		procs:             processNames,
+		foreground:        fg,
+		currentSessionID:  curSess,
+		hasCurrentSession: hasCurSess,
+		best:              EmptyWindowInfo(),
 	}
 	procEnumWindows.Call(enumWindowsProc, 0)
 	result := activeSearch.best

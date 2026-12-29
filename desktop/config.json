@@ -1,7 +1,7 @@
 {
   "app": {
     "name": "Projecthoney Desktop",
-    "version": "0.5.0-alpha",
+    "version": "0.6.0-alpha",
     "credits": "ARX",
     "host": "127.0.0.1",
     "port": 8787,
@@ -24,6 +24,10 @@
     "pause_on_focus_loss": true,
     "auto_resume_on_focus": false,
     "release_inputs_on_pause": true,
+    "current_session_only": true,
+    "shift_lock_guard": true,
+    "close_menus_before_travel": true,
+    "disconnect_grace_sec": 90,
     "roblox_window_titles": [
       "Roblox"
     ],
@@ -40,7 +44,9 @@
     "hybrid_cv_fallback": true,
     "overlay_enabled": false,
     "overlay_opacity": 0.88,
-    "capture_source": "roblox"
+    "capture_source": "roblox",
+    "capture_mode": "auto",
+    "hud_calibration_overlay": false
   },
   "screen_regions": {
     "active_capture": {
@@ -77,9 +83,13 @@
     }
   },
   "automation": {
+    "field": "Pine Tree",
+    "bee_count": 45,
     "pattern": "e_lol",
     "pattern_width": 5,
     "move_speed": 28.0,
+    "haste_compensation": true,
+    "custom_pattern_dsl": "",
     "mouse_hold_gather": true,
     "seek_detected_tokens": true,
     "target_priority": [
@@ -90,5 +100,126 @@
       "pollen_bubble",
       "hazard"
     ]
+  },
+  "presets": {
+    "active": "blue_pine_meta",
+    "saved": {
+      "blue_pine_meta": {
+        "name": "Blue Hive — Pine Tree Meta",
+        "hive_color": "blue",
+        "field": "Pine Tree",
+        "pattern": "e_lol",
+        "pattern_width": 5,
+        "move_speed": 31.0,
+        "bee_count": 50,
+        "updated_at": "2026-12-29T00:00:00Z"
+      },
+      "red_scorch_precise": {
+        "name": "Red Hive — Scorch-Saw & Precise",
+        "hive_color": "red",
+        "field": "Pepper",
+        "pattern": "stationary",
+        "pattern_width": 5,
+        "move_speed": 33.0,
+        "bee_count": 50,
+        "updated_at": "2026-12-29T00:00:00Z"
+      },
+      "white_gummy_vector": {
+        "name": "White Hive — Gummyballer & Vector",
+        "hive_color": "white",
+        "field": "Spider",
+        "pattern": "super_cat",
+        "pattern_width": 5,
+        "move_speed": 32.0,
+        "bee_count": 50,
+        "updated_at": "2026-12-29T00:00:00Z"
+      },
+      "mixed_progression": {
+        "name": "Mixed Hive — All-Round Progression",
+        "hive_color": "mixed",
+        "field": "Mountain Top",
+        "pattern": "e_lol",
+        "pattern_width": 5,
+        "move_speed": 28.0,
+        "bee_count": 35,
+        "updated_at": "2026-12-29T00:00:00Z"
+      }
+    }
+  },
+  "gameplay": {
+    "task_priority": [
+      "planters",
+      "beesmas",
+      "quests",
+      "dispensers",
+      "bug_runs",
+      "gather"
+    ],
+    "planters": {
+      "enabled": true,
+      "max_slots": 3,
+      "allow_paper": true,
+      "allow_ticket": true,
+      "loot_mode": "full_grown",
+      "nectar_priority": [
+        "comforting",
+        "motivating",
+        "satisfying",
+        "refreshing",
+        "invigorating"
+      ]
+    },
+    "quests": {
+      "enabled": true,
+      "strict_100_percent": true,
+      "pause_on_sticker_prompt": true,
+      "skip_givers": []
+    },
+    "beesmas": {
+      "enabled": true,
+      "menu_layout_mode": "auto",
+      "pinned_quests_hud": true,
+      "blooms_enabled": true,
+      "auto_bloom_shaker": true,
+      "shaker_slot": 2,
+      "stations": [
+        "stockings",
+        "wreath",
+        "feast",
+        "gingerbread_house",
+        "snow_machine",
+        "candles",
+        "samovar",
+        "lid_art",
+        "gummy_beacon"
+      ]
+    },
+    "dispensers": {
+      "enabled": true,
+      "bug_runs": false,
+      "items": [
+        "wealth_clock",
+        "blueberry",
+        "strawberry",
+        "coconut",
+        "royal_jelly",
+        "treat",
+        "glue"
+      ]
+    },
+    "tools": {
+      "auto_jelly_enabled": false,
+      "auto_jelly_target": "Mythic",
+      "auto_jelly_pause_on_combo": true,
+      "auto_feed_enabled": false,
+      "auto_feed_treat": "Treat",
+      "auto_feed_amount": 50,
+      "auto_feed_grid_view": true,
+      "memory_match_enabled": true
+    }
+  },
+  "updates": {
+    "channel": "alpha",
+    "check_on_startup": false
   }
 }

@@ -24,7 +24,7 @@
             <h1 class="brand-title">Projecthoney Desktop</h1>
             <span class="credits-pill">Credits: ARX</span>
           </div>
-          <p class="brand-sub">External automation &amp; vision control · v<span id="app-version">0.5.0-alpha</span> · Created by ARX</p>
+          <p class="brand-sub">External automation &amp; vision control · v<span id="app-version">0.6.0-alpha</span> · Created by ARX</p>
         </div>
       </div>
 
@@ -46,6 +46,8 @@
     <div class="tabs-shell">
       <div class="tablist" focusgroup="tablist nomemory" role="tablist" aria-label="Projecthoney Desktop sections">
         <button type="button" role="tab" id="tab-btn-dashboard" data-panel="panel-dashboard" aria-selected="true" focusgroupstart>Dashboard</button>
+        <button type="button" role="tab" id="tab-btn-gather" data-panel="panel-gather" aria-selected="false">Gather &amp; Presets</button>
+        <button type="button" role="tab" id="tab-btn-timers" data-panel="panel-timers" aria-selected="false">Timers &amp; Beesmas</button>
         <button type="button" role="tab" id="tab-btn-vision" data-panel="panel-vision" aria-selected="false">Vision &amp; AI</button>
         <button type="button" role="tab" id="tab-btn-settings" data-panel="panel-settings" aria-selected="false">Settings</button>
         <button type="button" role="tab" id="tab-btn-troubleshooting" data-panel="panel-troubleshooting" aria-selected="false">Troubleshooting Guide</button>
@@ -64,7 +66,7 @@
                   </span>
                   <span class="muted mono" id="dash-config-path">config.json</span>
                 </div>
-                <p class="status-reason" id="dash-state-reason">Ready. Press Start or configure Vision &amp; AI settings.</p>
+                <p class="status-reason" id="dash-state-reason">Ready. Press Start or configure Gather &amp; Vision settings.</p>
               </div>
               <div class="control-actions">
                 <button type="button" class="btn btn-primary" id="btn-start">Start</button>
@@ -111,30 +113,13 @@
                   <span class="pill" id="win-min-pill" data-ok="true">Normal</span>
                 </div>
                 <dl class="kv-grid">
-                  <div class="kv-item">
-                    <dt>Window Title</dt>
-                    <dd class="mono" id="win-title">—</dd>
-                  </div>
-                  <div class="kv-item">
-                    <dt>Process</dt>
-                    <dd class="mono" id="win-process">—</dd>
-                  </div>
-                  <div class="kv-item">
-                    <dt>Client Rect (X, Y)</dt>
-                    <dd class="mono" id="win-xy">0, 0</dd>
-                  </div>
-                  <div class="kv-item">
-                    <dt>Client Size (W × H)</dt>
-                    <dd class="mono" id="win-wh">0 × 0</dd>
-                  </div>
-                  <div class="kv-item">
-                    <dt>DPI &amp; Scale Factor</dt>
-                    <dd class="mono" id="win-dpi">96 DPI (100%)</dd>
-                  </div>
-                  <div class="kv-item">
-                    <dt>Class / HWND</dt>
-                    <dd class="mono" id="win-class-hwnd">—</dd>
-                  </div>
+                  <div class="kv-item"><dt>Window Title</dt><dd class="mono" id="win-title">—</dd></div>
+                  <div class="kv-item"><dt>Process</dt><dd class="mono" id="win-process">—</dd></div>
+                  <div class="kv-item"><dt>Client Rect (X, Y)</dt><dd class="mono" id="win-xy">0, 0</dd></div>
+                  <div class="kv-item"><dt>Client Size (W × H)</dt><dd class="mono" id="win-wh">0 × 0</dd></div>
+                  <div class="kv-item"><dt>DPI &amp; Scale Factor</dt><dd class="mono" id="win-dpi">96 DPI (100%)</dd></div>
+                  <div class="kv-item"><dt>Class / HWND</dt><dd class="mono" id="win-class-hwnd">—</dd></div>
+                  <div class="kv-item"><dt>Session ID</dt><dd class="mono" id="win-session-id">—</dd></div>
                 </dl>
                 <div class="quick-toggles">
                   <label class="switch-row" for="quick-overlay-switch">
@@ -154,22 +139,10 @@
                   <span class="pill mono" id="input-mouse-pill" data-ok="false">Mouse Up</span>
                 </div>
                 <dl class="kv-grid">
-                  <div class="kv-item">
-                    <dt>Active Step</dt>
-                    <dd class="mono" id="input-step">—</dd>
-                  </div>
-                  <div class="kv-item">
-                    <dt>Last Target</dt>
-                    <dd class="mono" id="input-target">—</dd>
-                  </div>
-                  <div class="kv-item">
-                    <dt>Queue Depth</dt>
-                    <dd class="mono" id="input-queue-depth">0</dd>
-                  </div>
-                  <div class="kv-item">
-                    <dt>Ticks Total</dt>
-                    <dd class="mono" id="input-ticks-total">0</dd>
-                  </div>
+                  <div class="kv-item"><dt>Active Step</dt><dd class="mono" id="input-step">—</dd></div>
+                  <div class="kv-item"><dt>Last Target</dt><dd class="mono" id="input-target">—</dd></div>
+                  <div class="kv-item"><dt>Queue Depth</dt><dd class="mono" id="input-queue-depth">0</dd></div>
+                  <div class="kv-item"><dt>Ticks Total</dt><dd class="mono" id="input-ticks-total">0</dd></div>
                 </dl>
                 <div class="held-keys-block">
                   <span class="field-caption">Held Keys</span>
@@ -183,6 +156,32 @@
               </section>
             </div>
 
+            <section class="surface" aria-labelledby="buff-card-title">
+              <div class="card-head">
+                <h2 id="buff-card-title">Live Buff Bar &amp; Client Health</h2>
+                <div class="telemetry-badges">
+                  <span class="pill" id="client-health-pill" data-ok="true">Health: OK</span>
+                  <span class="pill" id="guard-shift-lock-pill" data-ok="true">Shift-Lock: Clear</span>
+                  <span class="pill" id="guard-menu-pill" data-ok="true">Menu: Closed</span>
+                </div>
+              </div>
+              <dl class="kv-grid">
+                <div class="kv-item">
+                  <dt>Haste Stacks (0–10)</dt>
+                  <dd class="mono" id="buff-haste">0 / 10</dd>
+                  <div class="mini-meter" aria-hidden="true"><div class="mini-meter-fill" id="buff-haste-fill"></div></div>
+                </div>
+                <div class="kv-item"><dt>Bear Morph</dt><dd class="mono" id="buff-bear-morph">Inactive</dd></div>
+                <div class="kv-item"><dt>Oil</dt><dd class="mono" id="buff-oil">Inactive</dd></div>
+                <div class="kv-item"><dt>Super Smoothie</dt><dd class="mono" id="buff-super-smoothie">Inactive</dd></div>
+                <div class="kv-item"><dt>Star Passive</dt><dd class="mono" id="buff-star-passive">none</dd></div>
+                <div class="kv-item"><dt>Effective Movespeed</dt><dd class="mono" id="buff-eff-speed">28.0 studs/s</dd></div>
+                <div class="kv-item"><dt>Active Preset</dt><dd class="mono" id="buff-active-preset">blue_pine_meta</dd></div>
+                <div class="kv-item"><dt>Active Task</dt><dd class="mono" id="buff-active-task">gather</dd></div>
+              </dl>
+              <p class="helper-text" id="guard-status-note">Client guards monitoring Shift-Lock, open menus, and disconnect/loading grace timers.</p>
+            </section>
+
             <section class="surface" aria-labelledby="log-card-title">
               <div class="card-head">
                 <h2 id="log-card-title">Live Event Log</h2>
@@ -195,7 +194,391 @@
           </div>
         </section>
 
-        <!-- TAB 2: VISION & AI -->
+        <!-- TAB 2: GATHER & PRESETS -->
+        <section role="tabpanel" id="panel-gather" aria-labelledby="tab-btn-gather" hidden="until-found">
+          <div class="panel-inner">
+            <section class="surface settings-toolbar" aria-label="Gather and preset actions">
+              <div>
+                <h2 class="section-heading">Gather Configuration &amp; Hive Presets</h2>
+                <p class="helper-text">
+                  Manage presets, A* field routing, haste-compensated patterns, and utility tools.
+                  <span id="gather-dirty-flag" class="dirty-badge" hidden>Unsaved changes</span>
+                </p>
+              </div>
+              <div class="toolbar-buttons">
+                <button type="button" class="btn btn-primary" id="btn-save-gather">Save to config.json</button>
+              </div>
+            </section>
+            <div class="status-banner" id="gather-feedback" role="status" aria-live="polite" hidden></div>
+
+            <div class="two-col">
+              <!-- Hive Presets Manager -->
+              <section class="surface" aria-labelledby="presets-heading">
+                <div class="card-head">
+                  <h2 id="presets-heading">Hive Presets Manager</h2>
+                  <span class="pill mono" id="preset-active-pill" data-ok="true">blue_pine_meta</span>
+                </div>
+                <label class="block-label" for="preset-select">
+                  <span>Selected Preset</span>
+                  <select id="preset-select"></select>
+                </label>
+                <dl class="kv-grid" id="preset-preview-grid">
+                  <div class="kv-item"><dt>Hive Color</dt><dd class="mono" id="preset-meta-color">blue</dd></div>
+                  <div class="kv-item"><dt>Field</dt><dd class="mono" id="preset-meta-field">Pine Tree</dd></div>
+                  <div class="kv-item"><dt>Pattern</dt><dd class="mono" id="preset-meta-pattern">e_lol</dd></div>
+                  <div class="kv-item"><dt>Speed / Bees</dt><dd class="mono" id="preset-meta-speed-bees">31.0 · 50</dd></div>
+                </dl>
+                <label class="block-label" for="preset-name-input">
+                  <span>New / Renamed Preset Name</span>
+                  <input id="preset-name-input" type="text" placeholder="e.g. Pine Alt Custom">
+                </label>
+                <div class="toolbar-buttons">
+                  <button type="button" class="btn btn-primary" id="btn-preset-activate">Activate</button>
+                  <button type="button" class="btn" id="btn-preset-duplicate">Duplicate</button>
+                  <button type="button" class="btn" id="btn-preset-rename">Rename</button>
+                  <button type="button" class="btn btn-danger" id="btn-preset-delete">Delete</button>
+                  <button type="button" class="btn" id="btn-preset-json">Import / Export JSON</button>
+                </div>
+              </section>
+
+              <!-- Field & No-Reset A* Pathfinder -->
+              <section class="surface" aria-labelledby="pathfinder-heading">
+                <div class="card-head">
+                  <h2 id="pathfinder-heading">Field &amp; No-Reset A* Pathfinder</h2>
+                  <span class="pill" id="route-status-pill" data-ok="true">Ready</span>
+                </div>
+                <form id="gather-route-form" class="form-stack">
+                  <label class="block-label" for="gather-field">
+                    <span>Target BSS Field (17 Fields)</span>
+                    <select id="gather-field"></select>
+                  </label>
+                  <label class="range-field" for="gather-bee-count">
+                    <span class="range-head">
+                      <span>Bee Count (Gate Check)</span>
+                      <span class="mono" id="gather-bee-count-val">45</span>
+                    </span>
+                    <input id="gather-bee-count" type="range" min="0" max="50" step="1" value="45">
+                  </label>
+                  <div class="form-actions">
+                    <button type="button" class="btn btn-primary" id="btn-plan-route">Preview Route</button>
+                    <span class="muted mono" id="route-cost-readout">Hive → Pine Tree</span>
+                  </div>
+                </form>
+                <p class="helper-text" id="route-summary">Click Preview Route to compute a no-reset A* path from Hive respecting bee-count gates.</p>
+                <div class="chip-strip" id="route-steps">
+                  <span class="muted">No route previewed yet.</span>
+                </div>
+              </section>
+            </div>
+
+            <!-- Haste-Compensated Pattern & Safe Python DSL -->
+            <section class="surface" aria-labelledby="pattern-heading">
+              <div class="card-head">
+                <h2 id="pattern-heading">Haste-Compensated Pattern &amp; Safe Python DSL</h2>
+                <button type="button" class="btn" id="btn-validate-dsl">Validate DSL</button>
+              </div>
+              <div class="three-field-row">
+                <label class="block-label" for="gather-pattern">
+                  <span>Gather Pattern (8 Built-in)</span>
+                  <select id="gather-pattern">
+                    <option value="e_lol">e_lol</option>
+                    <option value="corner_x_snake">corner_x_snake</option>
+                    <option value="super_cat">super_cat</option>
+                    <option value="fork">fork</option>
+                    <option value="kettle">kettle</option>
+                    <option value="stationary">stationary</option>
+                    <option value="lines">lines</option>
+                    <option value="slimline">slimline</option>
+                  </select>
+                </label>
+                <label class="block-label" for="gather-pattern-width">
+                  <span>Pattern Width</span>
+                  <input id="gather-pattern-width" type="number" min="1" max="20" step="1" value="5">
+                </label>
+                <label class="block-label" for="gather-move-speed">
+                  <span>Base Move Speed (studs/sec)</span>
+                  <input id="gather-move-speed" type="number" min="1" max="100" step="0.5" value="28.0">
+                </label>
+              </div>
+              <div class="three-switch-row">
+                <label class="switch-row" for="gather-haste-comp">
+                  <span>Haste Compensation</span>
+                  <input id="gather-haste-comp" type="checkbox" switch checked>
+                </label>
+                <label class="switch-row" for="cfg-mouse-gather">
+                  <span>Hold Left Mouse to Gather</span>
+                  <input id="cfg-mouse-gather" type="checkbox" switch checked>
+                </label>
+                <label class="switch-row" for="cfg-seek-tokens">
+                  <span>Seek Detected Tokens</span>
+                  <input id="cfg-seek-tokens" type="checkbox" switch checked>
+                </label>
+              </div>
+              <label class="block-label" for="cfg-target-priority">
+                <span>Token Target Priority Order (comma-separated)</span>
+                <input id="cfg-target-priority" type="text" value="token_link, ability_token, rare_drop, beesmas_snowflake, pollen_bubble, hazard">
+              </label>
+              <label class="block-label" for="gather-pattern-dsl">
+                <span>Custom Pattern DSL (AST-Safe Python: <code>step(key, duration_ms, hold_mouse=True)</code>, <code>turn(direction, count)</code>, bounded <code>for</code> loops)</span>
+                <textarea id="gather-pattern-dsl" class="code-area" rows="4" spellcheck="false" placeholder="for i in range(4):&#10;    step('W', 350, True)&#10;    turn('right', 1)"></textarea>
+              </label>
+              <div class="status-banner" id="dsl-validation-msg" role="status" aria-live="polite" hidden></div>
+            </section>
+
+            <!-- BSS Utility Tools -->
+            <div class="three-col">
+              <section class="surface" aria-labelledby="tool-jelly-heading">
+                <div class="card-head">
+                  <h2 id="tool-jelly-heading">Auto-Jelly</h2>
+                  <input id="tool-jelly-enabled" type="checkbox" switch aria-label="Enable Auto-Jelly">
+                </div>
+                <label class="block-label" for="tool-jelly-target">
+                  <span>Target Rarity</span>
+                  <select id="tool-jelly-target">
+                    <option value="Mythic">Mythic</option>
+                    <option value="Gifted Mythic">Gifted Mythic</option>
+                    <option value="Legendary">Legendary</option>
+                    <option value="Gifted Legendary">Gifted Legendary</option>
+                    <option value="Event">Event</option>
+                  </select>
+                </label>
+                <label class="switch-row" for="tool-jelly-pause-combo">
+                  <span>Pause on Hive Combo Warning</span>
+                  <input id="tool-jelly-pause-combo" type="checkbox" switch checked>
+                </label>
+                <button type="button" class="btn" id="btn-test-jelly">Test Hive Combo Check</button>
+                <p class="helper-text mono" id="tool-jelly-result">Idle — combo guard armed.</p>
+              </section>
+
+              <section class="surface" aria-labelledby="tool-feed-heading">
+                <div class="card-head">
+                  <h2 id="tool-feed-heading">Auto Feed Bee</h2>
+                  <input id="tool-feed-enabled" type="checkbox" switch aria-label="Enable Auto Feed Bee">
+                </div>
+                <div class="two-field-row">
+                  <label class="block-label" for="tool-feed-treat">
+                    <span>Treat</span>
+                    <select id="tool-feed-treat">
+                      <option value="Treat">Treat</option>
+                      <option value="Sunflower Seed">Sunflower Seed</option>
+                      <option value="Strawberry">Strawberry</option>
+                      <option value="Blueberry">Blueberry</option>
+                      <option value="Pineapple">Pineapple</option>
+                      <option value="Bitterberry">Bitterberry</option>
+                      <option value="Neonberry">Neonberry</option>
+                      <option value="Moon Charm">Moon Charm</option>
+                      <option value="Star Treat">Star Treat</option>
+                    </select>
+                  </label>
+                  <label class="block-label" for="tool-feed-amount">
+                    <span>Amount</span>
+                    <input id="tool-feed-amount" type="number" min="1" max="10000" step="1" value="50">
+                  </label>
+                </div>
+                <label class="switch-row" for="tool-feed-grid-view">
+                  <span>Grid View Menu Mode</span>
+                  <input id="tool-feed-grid-view" type="checkbox" switch checked>
+                </label>
+                <button type="button" class="btn" id="btn-plan-feed">Plan Feed Steps</button>
+                <p class="helper-text mono" id="tool-feed-result">Includes mandatory close-bee-menu post-step.</p>
+              </section>
+
+              <section class="surface" aria-labelledby="tool-mm-heading">
+                <div class="card-head">
+                  <h2 id="tool-mm-heading">Memory Match Solver</h2>
+                  <input id="tool-mm-enabled" type="checkbox" switch checked aria-label="Enable Memory Match Solver">
+                </div>
+                <p class="helper-text">
+                  Fast local OpenCV 8×8 perceptual dHash/color matcher for 4×4 Memory Match boards. Zero external API calls.
+                </p>
+                <button type="button" class="btn btn-primary" id="btn-solve-mm">Solve Current Board</button>
+                <p class="helper-text mono" id="tool-mm-result">No scan triggered yet.</p>
+              </section>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: TIMERS & BEESMAS -->
+        <section role="tabpanel" id="panel-timers" aria-labelledby="tab-btn-timers" hidden="until-found">
+          <div class="panel-inner">
+            <section class="surface settings-toolbar" aria-label="Timers and Beesmas actions">
+              <div>
+                <h2 class="section-heading">Task Priority, Planters, Quests &amp; Beesmas 2026</h2>
+                <p class="helper-text">
+                  Reorder automation tasks and tune Smart Planters+ v2, Quests v2, Blooms, and holiday stations.
+                  <span id="timers-dirty-flag" class="dirty-badge" hidden>Unsaved changes</span>
+                </p>
+              </div>
+              <div class="toolbar-buttons">
+                <button type="button" class="btn" id="btn-reset-timers">Reset Timers</button>
+                <button type="button" class="btn btn-primary" id="btn-save-timers">Save to config.json</button>
+              </div>
+            </section>
+            <div class="status-banner" id="timers-feedback" role="status" aria-live="polite" hidden></div>
+
+            <div class="two-col">
+              <!-- Task Priority Queue -->
+              <section class="surface" aria-labelledby="priority-heading">
+                <div class="card-head">
+                  <h2 id="priority-heading">Task Priority Queue</h2>
+                  <span class="muted">Top task runs first when ready</span>
+                </div>
+                <p id="priority-status" role="status" class="visually-hidden"></p>
+                <ol id="task-priority-list" class="priority-list" aria-label="Task execution priority order"></ol>
+              </section>
+
+              <!-- Quests v2 -->
+              <section class="surface" aria-labelledby="quests-heading">
+                <div class="card-head">
+                  <h2 id="quests-heading">Quests v2</h2>
+                  <input id="quests-enabled" type="checkbox" switch checked aria-label="Enable Quests v2">
+                </div>
+                <div class="switch-stack">
+                  <label class="switch-row" for="quests-strict-100">
+                    <span>Strict 100% Turn-In Check (No 99% Loops)</span>
+                    <input id="quests-strict-100" type="checkbox" switch checked>
+                  </label>
+                  <label class="switch-row" for="quests-sticker-guard">
+                    <span>Pause on Sticker Prompt</span>
+                    <input id="quests-sticker-guard" type="checkbox" switch checked>
+                  </label>
+                </div>
+                <span class="field-caption">Per-Giver Skip Toggles (Toggle ON to Skip)</span>
+                <div class="compact-check-grid" id="quest-givers-grid"></div>
+              </section>
+            </div>
+
+            <!-- Smart Planters+ v2 -->
+            <section class="surface" aria-labelledby="planters-heading">
+              <div class="card-head">
+                <h2 id="planters-heading">Smart Planters+ v2 (16 Planters)</h2>
+                <input id="planters-enabled" type="checkbox" switch checked aria-label="Enable Smart Planters+ v2">
+              </div>
+              <div class="three-field-row">
+                <label class="block-label" for="planters-max-slots">
+                  <span>Max Active Slots (1–3)</span>
+                  <input id="planters-max-slots" type="number" min="1" max="3" step="1" value="3">
+                </label>
+                <label class="block-label" for="planters-loot-mode">
+                  <span>Loot Mode</span>
+                  <select id="planters-loot-mode">
+                    <option value="full_grown">full_grown</option>
+                    <option value="timed_interval">timed_interval</option>
+                    <option value="nectar_threshold">nectar_threshold</option>
+                  </select>
+                </label>
+                <label class="block-label" for="planters-nectar-priority">
+                  <span>Nectar Priority Order (comma-separated)</span>
+                  <input id="planters-nectar-priority" type="text" value="comforting, motivating, satisfying, refreshing, invigorating">
+                </label>
+              </div>
+              <div class="two-field-row">
+                <label class="switch-row" for="planters-allow-paper">
+                  <span>Allow Paper Planter</span>
+                  <input id="planters-allow-paper" type="checkbox" switch checked>
+                </label>
+                <label class="switch-row" for="planters-allow-ticket">
+                  <span>Allow Ticket Planter</span>
+                  <input id="planters-allow-ticket" type="checkbox" switch checked>
+                </label>
+              </div>
+              <div class="status-banner" id="planter-diagnostic" role="alert" data-kind="error" hidden></div>
+              <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="planters-table-caption">
+                <table class="data-table planters-table">
+                  <caption id="planters-table-caption" class="visually-hidden">Smart Planters 3-slot manager supporting 16 canonical planters</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Slot</th>
+                      <th scope="col">Planter (16)</th>
+                      <th scope="col">Field</th>
+                      <th scope="col">Nectar</th>
+                      <th scope="col">Status / ETA</th>
+                      <th scope="col">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="planters-tbody"></tbody>
+                </table>
+              </div>
+            </section>
+
+            <!-- Beesmas 2026 & Blooms -->
+            <section class="surface" aria-labelledby="beesmas-heading">
+              <div class="card-head">
+                <h2 id="beesmas-heading">Beesmas 2026 &amp; Blooms</h2>
+                <input id="beesmas-enabled" type="checkbox" switch checked aria-label="Enable Beesmas 2026 automation">
+              </div>
+              <div class="three-field-row">
+                <label class="block-label" for="beesmas-menu-layout">
+                  <span>Menu Layout Mode</span>
+                  <select id="beesmas-menu-layout">
+                    <option value="auto">auto</option>
+                    <option value="grid_view">grid_view</option>
+                    <option value="classic_list">classic_list</option>
+                  </select>
+                </label>
+                <label class="block-label" for="beesmas-shaker-slot">
+                  <span>Auto-Bloom Shaker Hotbar Slot (1–7)</span>
+                  <input id="beesmas-shaker-slot" type="number" min="1" max="7" step="1" value="2">
+                </label>
+                <div class="kv-item">
+                  <span class="field-caption">Blooms / Shaker Status</span>
+                  <div class="mono" id="beesmas-bloom-status">Ready (3m CD)</div>
+                </div>
+              </div>
+              <div class="three-switch-row">
+                <label class="switch-row" for="beesmas-pinned-hud">
+                  <span>Pinned Quests HUD Guard</span>
+                  <input id="beesmas-pinned-hud" type="checkbox" switch checked>
+                </label>
+                <label class="switch-row" for="beesmas-blooms">
+                  <span>Field Blooms Enabled</span>
+                  <input id="beesmas-blooms" type="checkbox" switch checked>
+                </label>
+                <label class="switch-row" for="beesmas-shaker">
+                  <span>Auto-Bloom Shaker</span>
+                  <input id="beesmas-shaker" type="checkbox" switch checked>
+                </label>
+              </div>
+              <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="stations-table-caption">
+                <table class="data-table stations-table">
+                  <caption id="stations-table-caption" class="visually-hidden">Beesmas 2026 holiday stations and cooldown controls</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Station</th>
+                      <th scope="col">Enabled</th>
+                      <th scope="col">Cooldown</th>
+                      <th scope="col">Min Bees</th>
+                      <th scope="col">Status</th>
+                      <th scope="col">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="stations-tbody"></tbody>
+                </table>
+              </div>
+            </section>
+
+            <!-- Dispensers & Bug Runs -->
+            <section class="surface" aria-labelledby="disp-heading">
+              <div class="card-head">
+                <h2 id="disp-heading">Dispensers &amp; Bug Runs</h2>
+                <span class="muted">7 canonical dispensers + optional mob/bug run cycle</span>
+              </div>
+              <div class="two-field-row">
+                <label class="switch-row" for="disp-enabled">
+                  <span>Enable Dispensers</span>
+                  <input id="disp-enabled" type="checkbox" switch checked>
+                </label>
+                <label class="switch-row" for="disp-bug-runs">
+                  <span>Enable Bug Runs</span>
+                  <input id="disp-bug-runs" type="checkbox" switch>
+                </label>
+              </div>
+              <div class="compact-check-grid" id="dispensers-grid"></div>
+            </section>
+          </div>
+        </section>
+
+        <!-- TAB 4: VISION & AI -->
         <section role="tabpanel" id="panel-vision" aria-labelledby="tab-btn-vision" hidden="until-found">
           <div class="panel-inner">
             <div class="vision-layout">
@@ -224,30 +607,12 @@
                     <span class="pill" id="vision-conn-pill" data-ok="false">Disconnected</span>
                   </div>
                   <dl class="kv-grid">
-                    <div class="kv-item">
-                      <dt>Backend</dt>
-                      <dd class="mono" id="vis-backend">—</dd>
-                    </div>
-                    <div class="kv-item">
-                      <dt>FPS</dt>
-                      <dd class="mono" id="vis-fps">0.0</dd>
-                    </div>
-                    <div class="kv-item">
-                      <dt>Inference Latency</dt>
-                      <dd class="mono" id="vis-inf-ms">0.0 ms</dd>
-                    </div>
-                    <div class="kv-item">
-                      <dt>Frame Sequence</dt>
-                      <dd class="mono" id="vis-frame-seq">0</dd>
-                    </div>
-                    <div class="kv-item">
-                      <dt>Overlay Status</dt>
-                      <dd class="mono" id="vis-overlay-status">Inactive</dd>
-                    </div>
-                    <div class="kv-item">
-                      <dt>Objects Detected</dt>
-                      <dd class="mono" id="vis-det-count">0</dd>
-                    </div>
+                    <div class="kv-item"><dt>Backend</dt><dd class="mono" id="vis-backend">—</dd></div>
+                    <div class="kv-item"><dt>FPS</dt><dd class="mono" id="vis-fps">0.0</dd></div>
+                    <div class="kv-item"><dt>Inference Latency</dt><dd class="mono" id="vis-inf-ms">0.0 ms</dd></div>
+                    <div class="kv-item"><dt>Frame Sequence</dt><dd class="mono" id="vis-frame-seq">0</dd></div>
+                    <div class="kv-item"><dt>Overlay Status</dt><dd class="mono" id="vis-overlay-status">Inactive</dd></div>
+                    <div class="kv-item"><dt>Objects Detected</dt><dd class="mono" id="vis-det-count">0</dd></div>
                   </dl>
                 </section>
 
@@ -286,6 +651,15 @@
                       </label>
                     </div>
 
+                    <label class="block-label" for="vis-capture-mode">
+                      <span>Capture Mode</span>
+                      <select id="vis-capture-mode">
+                        <option value="auto">auto (Recommended)</option>
+                        <option value="mss">mss (CPU Screen Grab)</option>
+                        <option value="wgc_dxgi">wgc_dxgi (Auto Fallback to mss)</option>
+                      </select>
+                    </label>
+
                     <label class="block-label" for="vis-model-path">
                       <span>ONNX Model Path</span>
                       <input id="vis-model-path" type="text" value="../models/yolov8n_bss.onnx" placeholder="../models/yolov8n_bss.onnx">
@@ -294,6 +668,11 @@
                     <label class="switch-row" for="vis-hybrid-switch">
                       <span>Hybrid CV Fallback (OpenCV HSV)</span>
                       <input id="vis-hybrid-switch" type="checkbox" switch checked>
+                    </label>
+
+                    <label class="switch-row" for="vis-hud-cal-switch">
+                      <span>HUD Calibration Overlay</span>
+                      <input id="vis-hud-cal-switch" type="checkbox" switch>
                     </label>
 
                     <label class="switch-row" for="vis-overlay-switch">
@@ -318,12 +697,38 @@
               </div>
             </div>
 
+            <section class="surface" aria-labelledby="models-table-title">
+              <div class="card-head">
+                <h2 id="models-table-title">.onnx Model Manager</h2>
+                <button type="button" class="btn" id="btn-refresh-models">Refresh Models</button>
+              </div>
+              <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="models-table-title">
+                <table class="data-table models-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Model Name</th>
+                      <th scope="col">Status</th>
+                      <th scope="col">Size (KB)</th>
+                      <th scope="col">SHA-256 (short)</th>
+                      <th scope="col">Backend</th>
+                      <th scope="col">Path</th>
+                    </tr>
+                  </thead>
+                  <tbody id="models-tbody">
+                    <tr>
+                      <td colspan="6" class="empty-cell muted">Click Refresh Models or wait for vision worker telemetry.</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
             <section class="surface" aria-labelledby="detections-table-title">
               <div class="card-head">
                 <h2 id="detections-table-title">Live Detections</h2>
                 <span class="muted mono" id="det-table-count">0 objects</span>
               </div>
-              <div class="table-wrapper">
+              <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="detections-table-title">
                 <table class="data-table detections-table">
                   <thead>
                     <tr>
@@ -346,7 +751,7 @@
           </div>
         </section>
 
-        <!-- TAB 3: SETTINGS -->
+        <!-- TAB 5: SETTINGS -->
         <section role="tabpanel" id="panel-settings" aria-labelledby="tab-btn-settings" hidden="until-found">
           <div class="panel-inner">
             <section class="surface settings-toolbar" aria-label="Configuration actions">
@@ -371,14 +776,12 @@
                   <h2 id="keybinds-heading">Interactive Keybind Capture</h2>
                   <span class="muted">Click any key button, then press a key (<kbd>Esc</kbd> cancels)</span>
                 </div>
-                <div class="keybind-grid" id="keybind-grid">
-                  <!-- Populated cleanly via app.js -->
-                </div>
+                <div class="keybind-grid" id="keybind-grid"></div>
               </section>
 
               <div class="two-col">
                 <section class="surface" aria-labelledby="safety-heading">
-                  <h2 id="safety-heading" class="section-heading">Safety &amp; Focus Protection</h2>
+                  <h2 id="safety-heading" class="section-heading">Safety &amp; Session Guards</h2>
                   <div class="switch-stack">
                     <label class="switch-row" for="cfg-pause-focus">
                       <span>Pause on Focus Loss</span>
@@ -392,11 +795,27 @@
                       <span>Release Held Inputs on Pause</span>
                       <input id="cfg-release-pause" type="checkbox" switch checked>
                     </label>
+                    <label class="switch-row" for="cfg-current-session-only">
+                      <span>Current Windows / RDP Session Only</span>
+                      <input id="cfg-current-session-only" type="checkbox" switch checked>
+                    </label>
+                    <label class="switch-row" for="cfg-shift-lock-guard">
+                      <span>Shift-Lock Stuck Guard</span>
+                      <input id="cfg-shift-lock-guard" type="checkbox" switch checked>
+                    </label>
+                    <label class="switch-row" for="cfg-close-menus">
+                      <span>Close Menus Before Travel</span>
+                      <input id="cfg-close-menus" type="checkbox" switch checked>
+                    </label>
                     <label class="switch-row" for="cfg-open-gui">
                       <span>Open GUI Window on Startup</span>
                       <input id="cfg-open-gui" type="checkbox" switch checked>
                     </label>
                   </div>
+                  <label class="block-label" for="cfg-disconnect-grace">
+                    <span>Disconnect / Loading Grace Timer (15–600 sec)</span>
+                    <input id="cfg-disconnect-grace" type="number" min="15" max="600" step="5" value="90">
+                  </label>
                   <label class="block-label" for="cfg-win-titles">
                     <span>Roblox Window Titles (comma-separated)</span>
                     <input id="cfg-win-titles" type="text" value="Roblox">
@@ -417,45 +836,36 @@
                   </div>
                 </section>
 
-                <section class="surface" aria-labelledby="automation-heading">
-                  <h2 id="automation-heading" class="section-heading">Automation Settings</h2>
-                  <div class="two-field-row">
-                    <label class="block-label" for="cfg-pattern">
-                      <span>Gather Pattern</span>
-                      <select id="cfg-pattern">
-                        <option value="e_lol">e_lol</option>
-                        <option value="pine_tide_drift">pine_tide_drift</option>
-                        <option value="stationary_mark">stationary_mark</option>
-                        <option value="super_cat">super_cat</option>
-                        <option value="corner_x_snake">corner_x_snake</option>
-                        <option value="diamonds">diamonds</option>
-                        <option value="kettle">kettle</option>
-                        <option value="figure_eight">figure_eight</option>
-                      </select>
-                    </label>
-                    <label class="block-label" for="cfg-pattern-width">
-                      <span>Pattern Width</span>
-                      <input id="cfg-pattern-width" type="number" min="1" max="20" step="1" value="5">
-                    </label>
+                <section class="surface" aria-labelledby="updates-heading">
+                  <div class="card-head">
+                    <h2 id="updates-heading">Update Channel</h2>
+                    <span class="pill mono" id="update-status-pill" data-ok="true">Idle</span>
                   </div>
-                  <label class="block-label" for="cfg-move-speed">
-                    <span>Base Move Speed (studs/sec)</span>
-                    <input id="cfg-move-speed" type="number" min="1" max="100" step="0.5" value="28.0">
+                  <p class="helper-text">
+                    Read-only GitHub Releases checker for <code>ArxLive1/Projecthoney</code>. Automatically skips drafts and <em>NOT READY</em> builds.
+                  </p>
+                  <label class="block-label" for="cfg-update-channel">
+                    <span>Release Channel</span>
+                    <select id="cfg-update-channel">
+                      <option value="alpha">alpha (Alpha, Beta &amp; Stable)</option>
+                      <option value="beta">beta (Beta &amp; Stable)</option>
+                      <option value="stable">stable (Final Releases Only)</option>
+                    </select>
                   </label>
-                  <div class="switch-stack">
-                    <label class="switch-row" for="cfg-mouse-gather">
-                      <span>Hold Left Mouse to Gather</span>
-                      <input id="cfg-mouse-gather" type="checkbox" switch checked>
-                    </label>
-                    <label class="switch-row" for="cfg-seek-tokens">
-                      <span>Seek Detected Tokens</span>
-                      <input id="cfg-seek-tokens" type="checkbox" switch checked>
-                    </label>
+                  <label class="switch-row" for="cfg-update-startup">
+                    <span>Check for Updates on Startup</span>
+                    <input id="cfg-update-startup" type="checkbox" switch>
+                  </label>
+                  <div class="form-actions">
+                    <button type="button" class="btn btn-primary" id="btn-check-updates">Check for Updates</button>
                   </div>
-                  <label class="block-label" for="cfg-target-priority">
-                    <span>Target Priority Order (comma-separated)</span>
-                    <input id="cfg-target-priority" type="text" value="token_link, ability_token, rare_drop, beesmas_snowflake, pollen_bubble, hazard">
-                  </label>
+                  <dl class="kv-grid">
+                    <div class="kv-item"><dt>Current Version</dt><dd class="mono" id="upd-current-ver">0.6.0-alpha</dd></div>
+                    <div class="kv-item"><dt>Latest Match</dt><dd class="mono" id="upd-latest-ver">—</dd></div>
+                    <div class="kv-item"><dt>Asset</dt><dd class="mono" id="upd-asset-name">—</dd></div>
+                    <div class="kv-item"><dt>Last Checked</dt><dd class="mono" id="upd-checked-at">—</dd></div>
+                  </dl>
+                  <p class="helper-text" id="update-result-msg">Click Check for Updates to query published native desktop releases.</p>
                 </section>
               </div>
 
@@ -464,7 +874,7 @@
                   <h2 id="regions-heading">Editable Screen Regions (Normalized 0.00 – 1.00)</h2>
                   <span class="muted">Coordinates are relative to the physical Roblox client rect</span>
                 </div>
-                <div class="table-wrapper">
+                <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="regions-heading">
                   <table class="data-table regions-table">
                     <thead>
                       <tr>
@@ -476,9 +886,7 @@
                         <th scope="col">Height (H)</th>
                       </tr>
                     </thead>
-                    <tbody id="regions-tbody">
-                      <!-- Populated cleanly via app.js -->
-                    </tbody>
+                    <tbody id="regions-tbody"></tbody>
                   </table>
                 </div>
               </section>
@@ -486,14 +894,14 @@
           </div>
         </section>
 
-        <!-- TAB 4: TROUBLESHOOTING GUIDE -->
+        <!-- TAB 6: TROUBLESHOOTING GUIDE -->
         <section role="tabpanel" id="panel-troubleshooting" aria-labelledby="tab-btn-troubleshooting" hidden="until-found">
           <div class="panel-inner">
             <section class="accordion" id="troubleshooting-accordion" aria-labelledby="troubleshooting-heading">
               <div class="card-head accordion-header">
                 <div>
                   <h2 id="troubleshooting-heading" class="section-heading">Troubleshooting Guide</h2>
-                  <p class="helper-text">Practical fixes for DPI scaling, permissions, antivirus warnings, ONNX vision, and transparent overlays.</p>
+                  <p class="helper-text">Fixes for DPI scaling, RDP sessions, Shift-Lock &amp; Grid View menus, SmartScreen warnings, and local ONNX models.</p>
                 </div>
                 <button type="button" class="btn" id="btn-toggle-all" commandfor="troubleshooting-accordion" command="--toggle-all" aria-expanded="false">
                   <span class="expand-label">Expand all</span>
@@ -502,49 +910,61 @@
               </div>
 
               <details class="guide-item" open>
-                <summary>Screen Scaling &amp; Windows DPI (100%–200%, Multi-Monitor)</summary>
+                <summary>DPI Scaling &amp; Multi-Monitor Coordinates (100%–200%)</summary>
                 <div class="guide-body">
                   <ul>
-                    <li><strong>Per-Monitor V2 DPI Awareness:</strong> Both the Go locator and Python capture worker call <code>SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)</code> with fallbacks to <code>shcore.SetProcessDpiAwareness(2)</code> and <code>user32.SetProcessDPIAware()</code>. That ensures client rect dimensions match real physical pixels at <strong>100%, 125%, 150%, 175%, and 200%</strong> Windows display scaling.</li>
-                    <li><strong>Multi-Monitor Negative Coordinates:</strong> Secondary monitors placed left of or above your primary display have negative X/Y screen coordinates (for example, <code>client_x: -1920</code>). Region mapping clamps capture rectangles against the virtual desktop bounds so <code>mss</code> grabs stay valid without crashing.</li>
-                    <li><strong>Windowed vs Fullscreen Roblox:</strong> Borderless or standard windowed mode produces the most reliable client rect measurements (excluding title bars and window borders via <code>GetClientRect</code> + <code>ClientToScreen</code>). Exclusive fullscreen can interfere with topmost transparent overlays and screenshot capture on certain GPU drivers.</li>
-                    <li><strong>Recalibrating <code>screen_regions</code>:</strong> All zones (<code>active_capture</code>, <code>field_play_area</code>, <code>top_hud_bars</code>, <code>hotbar_slots</code>) are stored as normalized ratios in <code>[0.0, 1.0]</code>. Open the <strong>Vision &amp; AI</strong> tab and hover over the preview canvas to read exact normalized cursor coordinates, then adjust X/Y/W/H in <strong>Settings</strong> and click <strong>Save to config.json</strong>.</li>
+                    <li><strong>Per-Monitor V2 DPI Awareness:</strong> Both the Go locator and Python capture worker call <code>SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)</code> with fallbacks to <code>shcore.SetProcessDpiAwareness(2)</code> and <code>user32.SetProcessDPIAware()</code>, ensuring physical pixel accuracy across <strong>100%, 125%, 150%, 175%, and 200%</strong> scaling.</li>
+                    <li><strong>Multi-Monitor Negative Coordinates:</strong> Secondary displays left of or above primary have negative X/Y coordinates (e.g. <code>-1920</code>). Region mapping clamps capture rectangles safely to virtual desktop bounds.</li>
+                    <li><strong>Windowed vs Fullscreen Roblox:</strong> Borderless or windowed Roblox produces the most reliable client rects via <code>GetClientRect</code> + <code>ClientToScreen</code> and keeps click-through overlays visible.</li>
+                    <li><strong>Recalibrating <code>screen_regions</code>:</strong> Hover the preview canvas in <strong>Vision &amp; AI</strong> to read normalized cursor coordinates, then adjust X/Y/W/H in <strong>Settings</strong> and save to <code>config.json</code>.</li>
                   </ul>
                 </div>
               </details>
 
               <details class="guide-item">
-                <summary>Permissions, UIPI Focus &amp; Global F3 Emergency Stop</summary>
+                <summary>RDP Session Isolation, Admin Privilege Matching &amp; Global F3 Stop</summary>
                 <div class="guide-body">
                   <ul>
-                    <li><strong>Matching Elevation Levels (Windows UIPI):</strong> Windows User Interface Privilege Isolation blocks standard-user processes from sending synthetic input (<code>SendInput</code>) or registering hotkeys above an Administrator window. If Roblox runs as a standard user (recommended), run Projecthoney Desktop as a standard user too. Avoid elevating Roblox unless necessary.</li>
-                    <li><strong>Global F3 Emergency Stop:</strong> <code>F3</code> (customizable in <strong>Settings</strong>) is registered via Win32 <code>RegisterHotKey</code> on a dedicated OS thread message loop so it fires even while Roblox holds focus. Triggering it immediately flushes the input queue, releases every held key and mouse button, sets state to <code>emergency_stopped</code>, and notifies the vision worker.</li>
-                    <li><strong>Focus-Loss Auto-Pause:</strong> When <em>Pause on Focus Loss</em> is enabled (default), clicking away from Roblox transitions the macro to <code>paused_focus_loss</code> and releases all active keys so stray inputs never land in browsers, chat apps, or editors. Enable <em>Auto-Resume on Focus Return</em> only if you want unattended resumption.</li>
-                    <li><strong>macOS &amp; Linux Permissions (Wayland vs X11):</strong> On macOS, grant <strong>Screen Recording</strong> and <strong>Accessibility</strong> permissions in System Settings. On Linux, live capture and global hotkeys require an <strong>X11 / XWayland</strong> session; pure Wayland restricts arbitrary global key capture and cross-window screen grabs for security. Use <code>capture_source: "synthetic"</code> for headless CI or Wayland testing.</li>
+                    <li><strong>Same Windows / RDP Session (<code>current_session_only</code>):</strong> Both Go and Python query <code>ProcessIdToSessionId</code> so Projecthoney Desktop ignores Roblox windows running in other Remote Desktop or fast-user-switched sessions. Check the live <strong>Session ID</strong> readout on the <strong>Dashboard</strong>.</li>
+                    <li><strong>Matching Elevation Levels (Windows UIPI):</strong> Windows blocks a standard-user process from sending <code>SendInput</code> or registering hotkeys above an Administrator window. Run both Roblox and Projecthoney Desktop as a standard user (recommended), or match privilege levels.</li>
+                    <li><strong>Global F3 Emergency Stop:</strong> <code>F3</code> (customizable in <strong>Settings</strong>) uses Win32 <code>RegisterHotKey</code> on a dedicated OS thread so it fires even while Roblox holds focus, releasing every held key and mouse button immediately.</li>
+                    <li><strong>macOS &amp; Linux Notes:</strong> On macOS enable <strong>Screen Recording</strong> and <strong>Accessibility</strong>. On Linux live capture requires X11/XWayland; use <code>capture_source: "synthetic"</code> for headless CI or Wayland testing.</li>
                   </ul>
                 </div>
               </details>
 
               <details class="guide-item">
-                <summary>Antivirus &amp; Windows SmartScreen False Positives</summary>
+                <summary>Shift-Lock Guard, Grid View Menus &amp; Pinned Quests HUD</summary>
                 <div class="guide-body">
                   <ul>
-                    <li><strong>Why Unsigned Binaries Trigger Warnings:</strong> Projecthoney Desktop ships open-source Go <code>-ldflags="-H=windowsgui"</code> executables and Python/PyInstaller vision workers without an expensive commercial EV code-signing certificate. Combined with screen capture and <code>SendInput</code> APIs, heuristic scanners and SmartScreen frequently flag newly compiled builds as unknown or suspicious even though the code performs zero Roblox client or memory injection.</li>
-                    <li><strong>Verify SHA-256 Checksums:</strong> Always compare downloaded executables against the published <code>SHA256SUMS.txt</code> from GitHub Releases before launching (on Windows PowerShell: <code>Get-FileHash .\Projecthoney-Desktop.exe -Algorithm SHA256</code>).</li>
-                    <li><strong>Build Directly From Source:</strong> The most transparent option is auditing the source code and compiling locally using <code>desktop/scripts/build_windows.bat</code> or <code>desktop/scripts/build_all.sh</code>, plus <code>desktop/scripts/build_pyinstaller_vision.py</code> for the standalone vision worker. The backend uses <code>go-webview2</code> for the native Windows window and pure Go stdlib for IPC and Win32 control layers.</li>
-                    <li><strong>Submit False Positives &amp; Optional Exclusions:</strong> If Microsoft Defender quarantines a verified build, you can submit the file directly to Microsoft Security Intelligence as a false positive. Users who have verified the binary checksum or built it from source may also optionally add a folder exclusion in <em>Windows Security → Virus &amp; threat protection → Manage settings → Exclusions</em> at their own discretion.</li>
+                    <li><strong>Shift-Lock Stuck Detection:</strong> Keep Roblox <em>Shift Lock Switch</em> <strong>Off</strong> and leave <em>Shift-Lock Stuck Guard</em> enabled in <strong>Settings</strong>. The worker flags stuck cursor/camera lock on the Dashboard before travel or pattern drift ruins positioning.</li>
+                    <li><strong>Grid View &amp; Classic Menus:</strong> Set <em>Menu Layout Mode</em> in <strong>Timers &amp; Beesmas</strong> to <code>auto</code>, <code>grid_view</code>, or <code>classic_list</code> so Auto Feed Bee and inventory reads handle updated Bee Swarm Simulator layouts cleanly.</li>
+                    <li><strong>Close Menus Before Travel:</strong> When enabled, Projecthoney presses close-menu steps (including mandatory post-feed cleanup) before starting A* field routing so movement keys never type or stall inside dialogs.</li>
+                    <li><strong>Pinned Quests HUD Guard:</strong> Samples only the center band (<code>28.1%–71.9%</code> width) so pinned quest cards never confuse bag-fill or buff-bar detection.</li>
                   </ul>
                 </div>
               </details>
 
               <details class="guide-item">
-                <summary>ONNX Models, OpenCV &amp; Transparent Overlay</summary>
+                <summary>SmartScreen &amp; Antivirus False Positives (<code>SHA256SUMS.txt</code>)</summary>
                 <div class="guide-body">
                   <ul>
-                    <li><strong>Drop-In YOLOv8 / YOLOv11 ONNX Models:</strong> Place your exported <code>.onnx</code> model at the path configured in <code>vision.model_path</code> (default <code>../models/yolov8n_bss.onnx</code>). Both anchor-free <code>[1, 4+C, N]</code> and end-to-end <code>[1, N, 6]</code> outputs are supported. You can include an optional sibling <code>&lt;model-stem&gt;.classes.json</code> array to map class IDs to readable labels.</li>
-                    <li><strong>Automatic Hybrid CV Fallback:</strong> When no <code>.onnx</code> model exists on disk (or when <em>Hybrid CV Fallback</em> is enabled), the worker automatically runs OpenCV HSV color/contour detection so token tracking, rare drops, snowflakes, pollen bubbles, and hazards continue working locally on CPU with zero GPU requirement.</li>
-                    <li><strong>Click-Through Transparent Overlay:</strong> On Windows, the overlay applies <code>WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE</code>. Mouse clicks pass straight through the overlay into Roblox and toggling it never steals window focus. Adjust opacity smoothly in <strong>Vision &amp; AI</strong>.</li>
-                    <li><strong>Headless Linux Behavior:</strong> When <code>DISPLAY</code> and <code>WAYLAND_DISPLAY</code> are unset (such as servers, containers, or CI), the overlay degrades cleanly to headless metadata tracking (<code>is_headless=True</code>) without throwing Tcl/Tk crashes.</li>
+                    <li><strong>Why Unsigned Binaries Trigger Warnings:</strong> Open-source Go <code>windowsgui</code> and PyInstaller vision binaries do not carry a commercial EV code-signing certificate. Screen capture and <code>SendInput</code> APIs commonly trigger heuristic flags even though there is zero Roblox client or memory injection.</li>
+                    <li><strong>Verify SHA-256 Checksums:</strong> Always compare downloaded archives against published <code>SHA256SUMS.txt</code> from GitHub Releases (PowerShell: <code>Get-FileHash .\Projecthoney-Desktop-Windows-x64.zip -Algorithm SHA256</code>).</li>
+                    <li><strong>Audit &amp; Build From Source:</strong> All code is MIT-licensed. Compile locally with <code>desktop/scripts/build_windows.bat</code> and <code>desktop/scripts/build_pyinstaller_vision.py</code>, or inspect the public GitHub Actions workflows.</li>
+                    <li><strong>False Positives:</strong> Verified builds can be submitted to Microsoft Security Intelligence as false positives, or optionally placed in an exclusion folder in <em>Windows Security</em> at your own discretion.</li>
+                  </ul>
+                </div>
+              </details>
+
+              <details class="guide-item">
+                <summary>Local <code>.onnx</code> Models, OpenCV HSV &amp; Transparent Overlay</summary>
+                <div class="guide-body">
+                  <ul>
+                    <li><strong>Drop-In YOLOv8 / YOLOv11 ONNX Models:</strong> Place exported <code>.onnx</code> files inside <code>models/</code> (or point <code>vision.model_path</code> to the file) with an optional sibling <code>&lt;model-stem&gt;.classes.json</code> array. Click <strong>Refresh Models</strong> in <strong>Vision &amp; AI</strong> to verify existence, KB size, short SHA-256, and active status.</li>
+                    <li><strong>Automatic Hybrid CV Fallback:</strong> With <em>Hybrid CV Fallback</em> enabled, OpenCV HSV detection runs locally on CPU whenever no <code>.onnx</code> model is loaded — zero GPU or cloud keys required.</li>
+                    <li><strong>Capture Modes:</strong> Use <code>auto</code> (default), <code>mss</code>, or <code>wgc_dxgi</code> (gracefully falls back to <code>mss</code> if unavailable).</li>
+                    <li><strong>Click-Through Transparent Overlay:</strong> Uses <code>WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE</code> on Windows so clicks pass through into Roblox without stealing focus.</li>
                   </ul>
                 </div>
               </details>
@@ -555,7 +975,7 @@
     </div>
 
     <footer class="app-footer">
-      <p>Projecthoney Desktop v0.5.0-alpha — Created &amp; Credited to <strong>ARX</strong> — Local External Automation Only</p>
+      <p>Projecthoney Desktop v<span id="footer-version">0.6.0-alpha</span> — Created &amp; Credited to <strong>ARX</strong> — Local External Automation Only</p>
     </footer>
   </div>
 
@@ -572,6 +992,34 @@
         <button type="submit" value="cancel" class="btn" autofocus>Cancel</button>
         <button type="submit" value="confirm" class="btn btn-danger">Shutdown App</button>
       </form>
+    </div>
+  </dialog>
+
+  <!-- Native Modal Dialog for Preset Import / Export JSON -->
+  <dialog id="preset-json-dialog" aria-labelledby="preset-json-dialog-title">
+    <div class="dialog-inner">
+      <div class="dialog-head">
+        <h1 id="preset-json-dialog-title">Import / Export Hive Preset JSON</h1>
+      </div>
+      <p class="dialog-copy">
+        Copy the selected preset JSON to share or back up, or paste a preset JSON object below and click Import Preset.
+      </p>
+      <label class="block-label" for="preset-import-id">
+        <span>Import Preset ID (optional, slug format)</span>
+        <input id="preset-import-id" type="text" placeholder="e.g. custom_pine_alt">
+      </label>
+      <label class="block-label" for="preset-json-textarea">
+        <span>Preset JSON</span>
+        <textarea id="preset-json-textarea" class="code-area" rows="10" spellcheck="false"></textarea>
+      </label>
+      <div class="status-banner" id="preset-json-feedback" role="status" aria-live="polite" hidden></div>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="btn-preset-copy-json">Copy JSON</button>
+        <button type="button" class="btn btn-primary" id="btn-preset-import-submit">Import Preset</button>
+        <form method="dialog">
+          <button type="submit" value="cancel" class="btn" autofocus>Close</button>
+        </form>
+      </div>
     </div>
   </dialog>
 

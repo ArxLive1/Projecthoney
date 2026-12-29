@@ -48,12 +48,26 @@ class WindowRect:
     scale_factor: float = 1.0
     is_focused: bool = False
     is_minimized: bool = False
+    session_id: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize matching the Go/Python/UI IPC contract."""
         data = asdict(self)
         data["hwnd"] = f"0x{self.hwnd:X}" if self.hwnd else ""
         return data
+
+
+def matches_process_session(
+    current_session: int | None,
+    target_session: int | None,
+    enforce: bool = True,
+) -> bool:
+    """Return True when the target window belongs to the active OS/RDP session."""
+    if not enforce:
+        return True
+    if current_session is None or target_session is None:
+        return True
+    return int(current_session) == int(target_session)
 
 
 def compute_scale_factor(dpi: int | float) -> float:
@@ -266,12 +280,17 @@ class RobloxWindowCapture:
         self,
         window_titles: Sequence[str] | None = None,
         process_names: Sequence[str] | None = None,
+        current_session_only: bool = True,
+        capture_mode: str = "auto",
     ) -> None:
         self.window_titles = tuple(t.lower() for t in (window_titles or ("Roblox",)))
         self.process_names = tuple(
             p.lower()
             for p in (process_names or ("RobloxPlayerBeta.exe", "Windows10Universal.exe"))
         )
+        self.current_session_only = bool(current_session_only)
+        mode = str(capture_mode or "auto").strip().lower()
+        self.capture_mode = mode if mode in ("auto", "mss", "wgc_dxgi") else "auto"
         self._sct: Any = None
         self._last_rect = WindowRect()
         self._is_windows = sys.platform == "win32"
@@ -280,6 +299,13 @@ class RobloxWindowCapture:
         )
         if self._is_windows:
             enable_dpi_awareness()
+
+    @property
+    def active_capture_backend(self) -> str:
+        """Report the active capture backend; wgc_dxgi gracefully falls back to mss."""
+        if mss is not None:
+            return "mss"
+        return "unavailable"
 
     def _ensure_mss(self) -> Any:
         if mss is None:
@@ -294,6 +320,41 @@ class RobloxWindowCapture:
         except Exception:
             self._sct = None
             return None
+
+    def _get_current_session_id_win32(self) -> int | None:  # pragma: no cover - Win32 only
+        try:
+            kernel32 = ctypes.windll.kernel32
+            kernel32.GetCurrentProcessId.argtypes = []
+            kernel32.GetCurrentProcessId.restype = ctypes.c_ulong
+            kernel32.ProcessIdToSessionId.argtypes = [
+                ctypes.c_ulong,
+                ctypes.POINTER(ctypes.c_ulong),
+            ]
+            kernel32.ProcessIdToSessionId.restype = ctypes.c_int
+            cur_pid = int(kernel32.GetCurrentProcessId())
+            sess = ctypes.c_ulong(0)
+            if kernel32.ProcessIdToSessionId(cur_pid, ctypes.byref(sess)):
+                return int(sess.value)
+        except Exception:
+            pass
+        return None
+
+    def _get_process_session_id_win32(self, pid: int) -> int | None:  # pragma: no cover - Win32 only
+        if not pid:
+            return None
+        try:
+            kernel32 = ctypes.windll.kernel32
+            kernel32.ProcessIdToSessionId.argtypes = [
+                ctypes.c_ulong,
+                ctypes.POINTER(ctypes.c_ulong),
+            ]
+            kernel32.ProcessIdToSessionId.restype = ctypes.c_int
+            sess = ctypes.c_ulong(0)
+            if kernel32.ProcessIdToSessionId(int(pid), ctypes.byref(sess)):
+                return int(sess.value)
+        except Exception:
+            pass
+        return None
 
     def _get_process_name_win32(self, pid: int) -> str:  # pragma: no cover - Win32 only
         if not pid:
@@ -334,6 +395,7 @@ class RobloxWindowCapture:
             user32 = ctypes.windll.user32
             matches: list[tuple[int, WindowRect]] = []
             fg_hwnd = int(user32.GetForegroundWindow() or 0)
+            current_session = self._get_current_session_id_win32()
 
             WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
 
@@ -353,13 +415,22 @@ class RobloxWindowCapture:
 
                 pid = ctypes.c_ulong(0)
                 user32.GetWindowThreadProcessId(ctypes.c_void_p(hwnd), ctypes.byref(pid))
-                proc_name = self._get_process_name_win32(int(pid.value))
+                pid_val = int(pid.value)
+                proc_name = self._get_process_name_win32(pid_val)
 
                 title_l = title.lower()
                 proc_l = proc_name.lower()
                 proc_match = any(p and p == proc_l for p in self.process_names)
                 title_match = any(t and t in title_l for t in self.window_titles)
                 if not (proc_match or title_match):
+                    return 1
+
+                target_session = self._get_process_session_id_win32(pid_val)
+                if not matches_process_session(
+                    current_session,
+                    target_session,
+                    enforce=self.current_session_only,
+                ):
                     return 1
 
                 is_minimized = bool(user32.IsIconic(ctypes.c_void_p(hwnd)))
@@ -385,6 +456,7 @@ class RobloxWindowCapture:
                     scale_factor=scale,
                     is_focused=(hwnd == fg_hwnd),
                     is_minimized=is_minimized,
+                    session_id=(int(target_session) if target_session is not None else 0),
                 )
                 score = (4 if proc_match else 0) + (2 if rect.is_focused else 0) + (1 if not is_minimized else 0)
                 matches.append((score, rect))
@@ -523,6 +595,25 @@ class SyntheticRobloxCapture:
             (70, 200, 80),
             -1,
         )
+
+        # Top buff-bar strips (inside x 0.02..0.75, y 0.09..0.16; above field_play_area y=0.14)
+        buff_y1 = int(round(h * 0.104))
+        buff_y2 = int(round(h * 0.134))
+        if buff_y2 > buff_y1 + 2:
+            # 3 Haste stack badges (silver-white: high V, low S)
+            haste_count = 3
+            for idx in range(haste_count):
+                bx = int(round(w * 0.04)) + idx * 18
+                cv2.rectangle(frame, (bx, buff_y1), (bx + 12, buff_y2), (235, 235, 240), -1)
+            # Bear Morph badge (warm tan-brown)
+            bm_x = int(round(w * 0.04)) + haste_count * 18 + 8
+            cv2.rectangle(frame, (bm_x, buff_y1), (bm_x + 14, buff_y2), (60, 120, 195), -1)
+            # Oil badge (golden amber-yellow)
+            oil_x = bm_x + 22
+            cv2.rectangle(frame, (oil_x, buff_y1), (oil_x + 14, buff_y2), (35, 200, 235), -1)
+            # Pop Star passive badge (cobalt blue)
+            star_x = oil_x + 22
+            cv2.rectangle(frame, (star_x, buff_y1), (star_x + 14, buff_y2), (245, 130, 35), -1)
 
         # Bottom action hotbar (inside 0.25, 0.89, 0.50, 0.10)
         bx1, by1, bw, bh = resolve_region_box(

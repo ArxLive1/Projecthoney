@@ -32,9 +32,16 @@ func TestBuildNativeHTML(t *testing.T) {
 		}
 	}
 
+	if strings.Contains(strings.ToLower(doc), "vic hop") {
+		t.Errorf("BuildNativeHTML() must not contain any 'vic hop' reference")
+	}
+
 	requiredTokens := []string{
 		"ARX",
+		"0.6.0-alpha",
 		"Dashboard",
+		"Gather &amp; Presets",
+		"Timers &amp; Beesmas",
 		"Vision &amp; AI",
 		"Settings",
 		"Troubleshooting Guide",

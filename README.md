@@ -7,15 +7,15 @@
   Created &amp; Credited to <strong>ARX</strong></p>
 
   <p>
-    <a href="https://github.com/ArxLive1/Projecthoney/releases/latest"><img src="https://img.shields.io/badge/Release-v0.5.0--alpha-e6a937?style=for-the-badge&logo=github&logoColor=141311" alt="Latest Release v0.5.0-alpha"></a>
-    <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-25221d?style=for-the-badge" alt="Platforms">
+    <a href="https://github.com/ArxLive1/Projecthoney/releases/latest"><img src="https://img.shields.io/badge/Release-v0.6.0--alpha-e6a937?style=for-the-badge&logo=github&logoColor=141311" alt="Latest Release v0.6.0-alpha"></a>
+    <img src="https://img.shields.io/badge/Platform-Windows%20Native%20Alpha-25221d?style=for-the-badge" alt="Platform Windows Native Alpha">
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-46c496?style=for-the-badge" alt="MIT License"></a>
     <img src="https://img.shields.io/badge/Safety-100%25%20External%20%C2%B7%20Zero%20Injection-1f7a53?style=for-the-badge" alt="100% External Zero Injection">
     <a href="https://github.com/ArxLive1/Projecthoney/actions/workflows/desktop.yml"><img src="https://github.com/ArxLive1/Projecthoney/actions/workflows/desktop.yml/badge.svg" alt="Desktop CI Status"></a>
   </p>
 
   <p>
-    <a href="https://github.com/ArxLive1/Projecthoney/releases/latest"><strong>Download v0.5.0-alpha</strong></a> ·
+    <a href="https://github.com/ArxLive1/Projecthoney/releases/latest"><strong>Download v0.6.0-alpha</strong></a> ·
     <a href="INSTALL.md"><strong>Beginner Setup Guide</strong></a> ·
     <a href="desktop/README.md"><strong>Desktop App Guide</strong></a> ·
     <a href="CHANGELOG.md"><strong>Changelog</strong></a> ·
@@ -23,8 +23,11 @@
   </p>
 </div>
 
+> [!IMPORTANT]
+> **Work in progress — Native desktop apps are still in Alpha (`v0.6.0-alpha`).** Non-native Studio/WebInstaller downloads have been removed while native desktop apps remain in Alpha development (macOS &amp; Linux native desktop builds coming later). Stable backup preserved on branch [`backup/v0.5.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.5.0-alpha-stable).
+
 > [!NOTE]
-> **Alpha Release (`v0.5.0-alpha`):** Projecthoney is actively developed and **100% external** (OS screen capture + keyboard/mouse input only — **zero Roblox client modification, zero DLL/memory injection, zero Roblox cookies, and zero paid cloud API keys**). Found a bug or have an idea? Open an [Issue](https://github.com/ArxLive1/Projecthoney/issues/new/choose).
+> **100% External Automation:** Projecthoney uses OS screen capture and keyboard/mouse input only — **zero Roblox client modification, zero DLL/memory injection, zero Roblox cookies, and zero paid cloud API keys**. Found a bug or have an idea? Open an [Issue](https://github.com/ArxLive1/Projecthoney/issues/new/choose).
 
 ---
 
@@ -44,31 +47,28 @@
 | **`F2`** | Toggle the transparent click-through AI overlay |
 | **`F3`** | **Instant Emergency Stop** — immediately releases all held keys &amp; mouse buttons |
 
-> Projecthoney Desktop also **auto-pauses and releases inputs** whenever Roblox loses window focus.
+> Projecthoney Desktop also **auto-pauses and releases inputs** whenever Roblox loses window focus or enters Shift-Lock/menu guards.
 
 ---
 
 ## Which Download Should I Pick?
 
-| Download | OS | Best For | Python Required? |
+| Download | OS | Description | Python Required? |
 | --- | --- | --- | :---: |
-| **[`Projecthoney-Desktop-Windows-x64.zip`](https://github.com/ArxLive1/Projecthoney/releases/latest)** | Windows x64 | **Recommended** — Standalone native WebView2 desktop app (Go backend + OpenCV/ONNX vision + click-through overlay + `F3` stop) | **No** |
-| **[`Projecthoney.exe`](https://github.com/ArxLive1/Projecthoney/releases/latest)** | Windows x64 | Full **Beesmas 2026 &amp; Blooms Studio** (all-in-one Python 3.12 bundle; auto-opens local Studio UI) | **No** |
-| **[`Projecthoney-macos-arm64`](https://github.com/ArxLive1/Projecthoney/releases/latest)** | macOS (M1–M4) | Standalone Studio binary *(attached after macOS build completes)* | **No** |
-| **[`Projecthoney-Standalone-linux-amd64`](https://github.com/ArxLive1/Projecthoney/releases/latest)** | Linux x64 | Standalone Studio binary (X11 / XWayland required for live capture) | **No** |
+| **[`Projecthoney-Desktop-Windows-x64.zip`](https://github.com/ArxLive1/Projecthoney/releases/latest)** | Windows x64 | **Native WebView2 Desktop App (Alpha)** — Go backend + OpenCV/ONNX vision worker + click-through overlay + 6-tab UI + global `F3` stop | **No** |
+| **[`SHA256SUMS.txt`](https://github.com/ArxLive1/Projecthoney/releases/latest)** | All | SHA-256 verification checksums for the release archive | — |
 
-*(Lightweight Go WebInstallers and `SHA256SUMS.txt` are also attached to every release. See [`INSTALL.md`](INSTALL.md) for step-by-step OS guides.)*
+*(Non-native Studio and WebInstaller binaries have been removed. Native macOS and Linux desktop builds are planned for a later Alpha release; developers can run from source via [`INSTALL.md`](INSTALL.md).)*
 
 ---
 
-## Highlights
+## Highlights (`v0.6.0-alpha` — Phases 1–3)
 
-- **Native Windows Desktop App (`desktop/`)** — Pure-Go backend (`SendInput` scan codes, `PER_MONITOR_AWARE_V2` DPI window tracking) with an embedded 4-tab WebView2 interface (**Dashboard**, **Vision & AI**, **Settings**, **Troubleshooting Guide**) and anonymous `stdin`/`stdout` pipe IPC — zero open TCP ports.
-- **Local OpenCV &amp; ONNX AI Vision (`desktop/vision/`, `revmacro/vision/`)** — Runs YOLOv8/v11 `.onnx` models locally via `onnxruntime` with automatic OpenCV HSV fallback, NMS fusion, temporal TTL tracking, and an optional click-through transparent overlay showing live bounding boxes and confidence scores.
-- **4 Hive Presets &amp; Utility-Curve Gathering (`profiles/`)** — Pre-tuned configs for **Blue** (`blue_pine_meta`), **Red** (`red_scorch_precise`), **White** (`white_gummy_vector`), and **Mixed** (`mixed_progression`) hives with draggable scoring curves and 5-scenario benchmarking.
-- **Beesmas 2026 &amp; Blooms Automation (`revmacro/automation/`)** — Grid View menu compatibility, Pinned Quests HUD guard, Field Blooms &amp; Auto-Bloom Shaker (3m CD), all 9 Beesmas holiday stations, and Bee Bear festive quests.
-- **Haste-Compensated Patterns &amp; No-Reset A\* Pathfinding** — 8 built-in patterns scaled dynamically for Haste/Bear Morph/Oil buffs, an AST-safe custom Python DSL, and weighted no-reset routing across all 17 fields.
-- **Smart Planters+, Dispensers &amp; AI Vic Hop** — Slot-isolated 14-planter optimizer, cooldown tracking, nighttime luminance preemption, and circular spike-dodge combat strafing.
+- **6-Tab Native Windows Desktop App (`desktop/`)** — Pure-Go backend (`SendInput` scan codes, `PER_MONITOR_AWARE_V2` DPI window tracking) with an embedded 6-tab WebView2 interface (**Dashboard**, **Gather &amp; Presets**, **Timers &amp; Beesmas**, **Vision &amp; AI**, **Settings**, **Troubleshooting Guide**) over zero-port anonymous `stdin`/`stdout` pipe IPC.
+- **Phase 1 — Reliability, RDP &amp; UI Safety Guards** — Same-session Windows RDP filtering (`current_session_only`), Shift-Lock stuck detection (`shift_lock_guard`), close-menus-before-travel guard, configurable disconnect/loading grace timer (`disconnect_grace_sec`), `auto` / `mss` / `wgc_dxgi` capture mode selector, HUD calibration overlay toggle, and local `.onnx` model manager.
+- **Phase 2 — Presets, Buff Bar, Haste Patterns &amp; No-Reset A\* Pathfinder** — 4 built-in Hive Presets (`blue_pine_meta`, `red_scorch_precise`, `white_gummy_vector`, `mixed_progression`) with Duplicate/Rename/Delete/Import/Export JSON modal, live top buff bar detector (Haste 0–10, Bear Morph, Oil, Super Smoothie, Star Passive, Effective Movespeed), 8 haste-compensated patterns, AST-safe custom Python DSL validator, and weighted no-reset routing across all 17 BSS fields with bee-count gate checks.
+- **Phase 3 — Smart Planters+ v2, Quests v2, Beesmas 2026 &amp; Utility Tools** — Reorderable task priority queue (`planters`, `beesmas`, `quests`, `dispensers`, `bug_runs`, `gather`), 16-planter tracker (including Paper &amp; Ticket) with plain-English diagnostics, strict 100% quest turn-in + sticker guard + per-giver skip toggles, Grid View / Pinned Quests HUD guard / Field Blooms &amp; 9 Holiday Stations, Dispensers &amp; Bug Runs, Auto-Jelly Hive Combo warning pause, Auto Feed Bee Grid View sequence planner, Memory Match solver, and read-only GitHub Releases update channel checker (`alpha` / `beta` / `stable`).
+- **Local OpenCV &amp; ONNX AI Vision (`desktop/vision/`)** — Runs YOLOv8/v11 `.onnx` models locally via `onnxruntime` with automatic OpenCV HSV fallback and an optional click-through transparent overlay showing live bounding boxes and confidence scores.
 
 ---
 
@@ -79,7 +79,7 @@
 - [ ] **Movement Mode:** **Default (Keyboard+Mouse)**
 - [ ] **Shift Lock Switch:** **Off**
 - [ ] **Sprinkler:** Equipped in **Hotbar Slot 1**
-- [ ] **Focus &amp; Permissions:** Run Roblox and Projecthoney at the same privilege level (avoid running only one as Administrator)
+- [ ] **Focus &amp; Permissions:** Run Roblox and Projecthoney at the same privilege level in the same Windows/RDP session (avoid running only one as Administrator)
 
 ---
 
@@ -88,38 +88,35 @@
 <details>
 <summary><strong>Beesmas 2026 &amp; Blooms Options</strong></summary>
 
-Open the **Beesmas &amp; Blooms** tab in Studio (`Projecthoney.exe`) to configure:
+Open the **Timers &amp; Beesmas** tab in Projecthoney Desktop to configure:
 - **Grid View Menu Compatibility (`menu_layout_mode`):** `auto`, `grid_view`, or `classic_list` for updated Quest/Badge/Inventory menus.
 - **Pinned Quests HUD Guard (`pinned_quests_hud`):** Restricts bag-fill reading to the center band (`28.1%–71.9%` width).
 - **Blooms &amp; Auto-Bloom Shaker:** Targets Field Blooms, Bloom Petals, and Shooting Stars with an optional 3m CD Auto-Bloom Shaker (`Hotbar Slot 1–7`).
 - **9 Holiday Stations:** Brown Bear's Stockings (`60m`), Honey Bee's Honey Wreath (`30m`), Polar Bear's Beesmas Feast (`90m`), Mother Bear's Gingerbread House (`120m`), Blue HQ Snow Machine (`120m`), Riley Bee's Honeyday Candles (`240m`), Dapper Bear's Samovar (`360m`), Onett's Lid Art (`240m`), and Gummy Bear's Gummy Beacon (`240m`).
-- **Bee Bear Quests &amp; Extras:** Festive Gifts, Gingerbread priority, Snowbear Assist, and Auto-Snowflake Buff.
 
 </details>
 
 <details>
-<summary><strong>Run From Source (One-Click &amp; Manual Dev Setup)</strong></summary>
+<summary><strong>Run From Source (Development Setup)</strong></summary>
 
-**One-click source launchers:**
-- **Windows:** Double-click `Run-Projecthoney.bat` (auto-bootstraps `uv` + Python 3.12 if missing)
+**Native Desktop App setup:** See [`desktop/README.md`](desktop/README.md) for Go 1.24 + Python 3.12 OpenCV/ONNX build commands.
+
+**Source helper scripts (Python dev environment):**
+- **Windows:** `Run-Projecthoney.bat` (auto-bootstraps `uv` + Python 3.12 if missing)
 - **macOS / Linux:** `chmod +x run.sh && ./run.sh`
 
-**Manual Studio setup:**
 ```bash
 python -m venv .venv
 source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -e ".[desktop,dev]"
-projecthoney --desktop
 ```
-
-**Native Desktop App setup:** See [`desktop/README.md`](desktop/README.md) for Go 1.24 + Python 3.12 OpenCV/ONNX build commands.
 
 </details>
 
 <details>
 <summary><strong>Custom ONNX Vision Models</strong></summary>
 
-Drop YOLOv8/v11 `.onnx` weights into `models/` (see [`models/README.md`](models/README.md) for tensor specs and class mapping). Both `ONNXDetector` engines automatically activate neural inference and fuse predictions with the OpenCV/HSV fallback detector.
+Drop YOLOv8/v11 `.onnx` weights into `models/` (see [`models/README.md`](models/README.md) for tensor specs and class mapping). Click **Refresh Models** in the **Vision &amp; AI** tab to inspect file size, short SHA-256 hash, and active status. Predictions automatically fuse with the OpenCV/HSV fallback detector.
 
 </details>
 
@@ -133,11 +130,8 @@ bash desktop/scripts/build_all.sh
 # Standalone Python vision worker
 python desktop/scripts/build_pyinstaller_vision.py
 
-# Studio standalone binary & Go WebInstallers
-python scripts/build_pyinstaller.py
-python scripts/build_executables.py
-
 # Verification suites
+go -C desktop/go vet ./...
 go -C desktop/go test -race ./...
 pytest desktop/tests/ -v
 pytest tests/ -v
@@ -156,19 +150,17 @@ Projecthoney/
 ├── CONTRIBUTING.md            # How to contribute & run checks
 ├── SECURITY.md                # Privacy, .env vault & anti-leak policy
 ├── LICENSE                    # MIT License (Copyright ARX)
-├── desktop/                   # Native Windows WebView2 app (v0.5.0-alpha)
+├── desktop/                   # Native Windows WebView2 app (v0.6.0-alpha)
 │   ├── assets/                # 3-honeycomb logo (.svg/.png/.ico) & DPI manifest
-│   ├── go/                    # Go backend, Win32 input/hotkey/DPI & embedded UI
-│   ├── vision/                # Python OpenCV + ONNX Runtime worker & overlay
+│   ├── go/                    # Go backend, Win32 input/hotkey/DPI/RDP, updater & embedded 6-tab UI
+│   ├── vision/                # Python OpenCV + ONNX Runtime worker, gameplay engine & overlay
 │   ├── scripts/               # Build & launch scripts
-│   ├── tests/                 # Capture, DPI, ONNX, pipe & E2E tests
+│   ├── tests/                 # Capture, DPI, ONNX, gameplay, pipe & E2E tests
 │   └── config.json            # External runtime configuration
-├── revmacro/                  # Beesmas 2026 & Blooms Studio package
-├── profiles/                  # 4 hive presets (blue, red, white, mixed)
+├── revmacro/                  # Core Python package & reference modules
+├── profiles/                  # 4 built-in hive preset JSON files
 ├── models/                    # Drop-in YOLOv8/v11 .onnx models
-├── launcher/                  # Lightweight Go WebInstaller launchers
-├── scripts/                   # Studio PyInstaller & WebInstaller builders
-└── tests/                     # Studio API, CV, automation & security tests
+└── tests/                     # Core API, CV, automation & security tests
 ```
 
 </details>

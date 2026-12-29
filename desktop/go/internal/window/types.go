@@ -23,6 +23,7 @@ type WindowInfo struct {
 	ScaleFactor float64 `json:"scale_factor"`
 	IsFocused   bool    `json:"is_focused"`
 	IsMinimized bool    `json:"is_minimized"`
+	SessionID   uint32  `json:"session_id"`
 }
 
 // ComputeScaleFactor converts Windows DPI (96 = 100%) to a scale multiplier.
@@ -47,6 +48,15 @@ func EmptyWindowInfo() WindowInfo {
 		DPI:         96,
 		ScaleFactor: 1.0,
 	}
+}
+
+// MatchesSession returns true when session isolation is disabled, either session ID is unknown (0),
+// or both IDs match the active Windows/RDP session.
+func MatchesSession(currentSession, windowSession uint32, enforce bool) bool {
+	if !enforce || currentSession == 0 || windowSession == 0 {
+		return true
+	}
+	return currentSession == windowSession
 }
 
 // MatchesRobloxWindow checks title substrings and process basenames case-insensitively.

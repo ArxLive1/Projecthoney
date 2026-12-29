@@ -8,6 +8,7 @@ OpenCV HSV + contour fallback detector.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -282,6 +283,87 @@ def _load_sibling_classes(model_path: Path) -> list[str]:
 def onnxruntime_available() -> bool:
     """Return True if onnxruntime is importable."""
     return ort is not None
+
+
+def _sha256_short(path: Path, length: int = 12) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()[:length]
+
+
+def inspect_onnx_models(
+    config_dir: Path,
+    configured_model_path: str,
+) -> list[dict[str, Any]]:
+    """Scan models directories and configured path for `.onnx` models."""
+    cfg_dir = Path(config_dir)
+    candidates: list[Path] = []
+    active_targets: set[str] = set()
+    active_dirs: set[str] = set()
+
+    for scan_dir in (cfg_dir.parent / "models", cfg_dir / "models"):
+        if scan_dir.is_dir():
+            candidates.extend(sorted(scan_dir.glob("*.onnx")))
+
+    configured = str(configured_model_path or "").strip()
+    if configured:
+        raw_p = Path(configured)
+        resolved = raw_p.resolve() if raw_p.is_absolute() else (cfg_dir / raw_p).resolve()
+        if resolved.is_dir():
+            active_dirs.add(str(resolved))
+            candidates.extend(sorted(resolved.glob("*.onnx")))
+        else:
+            active_targets.add(str(resolved))
+            if resolved.suffix.lower() == ".onnx" or resolved.exists():
+                candidates.append(resolved)
+
+    seen: set[str] = set()
+    results: list[dict[str, Any]] = []
+    for p in candidates:
+        try:
+            key = str(p.resolve())
+        except OSError:
+            key = str(p)
+        if key in seen:
+            continue
+        seen.add(key)
+
+        exists = p.is_file()
+        size_kb = 0.0
+        sha_short = ""
+        if exists:
+            try:
+                size_kb = round(p.stat().st_size / 1024.0, 2)
+                sha_short = _sha256_short(p, 12)
+            except OSError:
+                exists = False
+                size_kb = 0.0
+                sha_short = ""
+
+        in_active_dir = False
+        try:
+            in_active_dir = str(p.resolve().parent) in active_dirs
+        except OSError:
+            in_active_dir = False
+
+        is_active = bool(exists and (key in active_targets or in_active_dir))
+        backend = "onnx" if (exists and ort is not None) else "opencv_fallback"
+        results.append(
+            {
+                "name": p.name,
+                "path": key,
+                "exists": exists,
+                "size_kb": size_kb,
+                "sha256_short": sha_short,
+                "active": is_active,
+                "backend": backend,
+            }
+        )
+
+    results.sort(key=lambda item: (not item["active"], not item["exists"], item["name"].lower()))
+    return results
 
 
 class ONNXDetector:

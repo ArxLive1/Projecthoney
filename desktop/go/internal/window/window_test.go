@@ -4,6 +4,7 @@
 package window
 
 import (
+	"encoding/json"
 	"math"
 	"testing"
 )
@@ -50,6 +51,52 @@ func TestMatchesRobloxWindow(t *testing.T) {
 	}
 	if !MatchesRobloxWindow("Roblox", "", titles, procs) {
 		t.Fatalf("expected title match fallback when process name unavailable")
+	}
+}
+
+func TestMatchesSession(t *testing.T) {
+	cases := []struct {
+		name           string
+		currentSession uint32
+		windowSession  uint32
+		enforce        bool
+		want           bool
+	}{
+		{"same_session_enforced", 2, 2, true, true},
+		{"different_session_enforced", 1, 2, true, false},
+		{"different_session_disabled", 1, 2, false, true},
+		{"unknown_current", 0, 2, true, true},
+		{"unknown_window", 1, 0, true, true},
+		{"both_unknown", 0, 0, true, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := MatchesSession(tc.currentSession, tc.windowSession, tc.enforce); got != tc.want {
+				t.Fatalf("MatchesSession(%d, %d, %v) = %v, want %v", tc.currentSession, tc.windowSession, tc.enforce, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestWindowInfoSessionIDJSON(t *testing.T) {
+	orig := WindowInfo{Found: true, HWND: "0x42", Title: "Roblox", DPI: 96, ScaleFactor: 1.0, SessionID: 3}
+	b, err := json.Marshal(orig)
+	if err != nil {
+		t.Fatalf("json.Marshal failed: %v", err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatalf("json.Unmarshal map failed: %v", err)
+	}
+	if m["session_id"] != float64(3) {
+		t.Fatalf("expected session_id 3, got %v", m["session_id"])
+	}
+	var round WindowInfo
+	if err := json.Unmarshal(b, &round); err != nil {
+		t.Fatalf("json.Unmarshal struct failed: %v", err)
+	}
+	if round.SessionID != 3 {
+		t.Fatalf("expected round-tripped SessionID 3, got %d", round.SessionID)
 	}
 }
 

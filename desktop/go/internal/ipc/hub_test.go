@@ -99,7 +99,7 @@ func TestHubFocusLossEmergencyStopAndConfig(t *testing.T) {
 
 func TestHubVisionMessageHandlingAndPriority(t *testing.T) {
 	hub := NewHub(config.Default(), "", nil)
-	hub.handleVisionMessage([]byte(`{"type":"vision_hello","version":"0.5.0-alpha","backend":"hybrid_cv","onnx_loaded":false,"loaded_models":[],"opencv_version":"4.10.0","overlay_supported":false}`))
+	hub.handleVisionMessage([]byte(`{"type":"vision_hello","version":"0.6.0-alpha","backend":"hybrid_cv","onnx_loaded":false,"loaded_models":[],"opencv_version":"4.10.0","overlay_supported":false}`))
 	hub.handleVisionMessage([]byte(`{"type":"detections","seq":42,"ts_ms":1000,"fps":29.5,"inference_ms":4.2,"backend":"hybrid_cv","overlay_active":true,"window":{"found":true,"hwnd":"0x10","title":"Roblox","client_w":640,"client_h":360,"dpi":120,"scale_factor":1.25,"is_focused":true},"objects":[{"label":"pollen_bubble","confidence":0.95,"nx":0.2,"ny":0.2,"nw":0.05,"nh":0.05,"region":"field_play_area","source":"hsv"},{"label":"token_link","confidence":0.60,"nx":0.8,"ny":0.4,"nw":0.05,"nh":0.05,"region":"field_play_area","source":"hsv"}]}`))
 
 	st := hub.Status()
@@ -170,8 +170,8 @@ func TestServeVisionPipe(t *testing.T) {
 
 	// Send vision_hello + blank line + detections over NDJSON pipe.
 	_, err := io.WriteString(workerOutW,
-		`{"type":"vision_hello","version":"0.5.0-alpha","backend":"synthetic_pipe","onnx_loaded":false,"loaded_models":[],"opencv_version":"4.10.0","overlay_supported":false}`+"\n\n"+
-			`{"type":"detections","seq":7,"fps":30.0,"inference_ms":2.5,"backend":"synthetic_pipe","overlay_active":false,"objects":[{"label":"token_link","confidence":0.88,"nx":0.5,"ny":0.5,"nw":0.04,"nh":0.04,"region":"field_play_area","source":"synthetic"}]}`+"\n",
+		`{"type":"vision_hello","version":"0.6.0-alpha","backend":"synthetic_pipe","onnx_loaded":true,"loaded_models":["yolov8n_bss.onnx"],"opencv_version":"4.10.0","overlay_supported":false,"models":[{"name":"yolov8n_bss.onnx","exists":true,"active":true}]}`+"\n\n"+
+			`{"type":"detections","seq":7,"fps":30.0,"inference_ms":2.5,"backend":"synthetic_pipe","overlay_active":false,"gameplay":{"active_task":"planters","effective_movespeed":36.4,"buffs":{"haste_stacks":3}},"objects":[{"label":"token_link","confidence":0.88,"nx":0.5,"ny":0.5,"nw":0.04,"nh":0.04,"region":"field_play_area","source":"synthetic"}]}`+"\n",
 	)
 	if err != nil {
 		t.Fatalf("write vision pipe messages: %v", err)
@@ -180,7 +180,7 @@ func TestServeVisionPipe(t *testing.T) {
 	deadline := time.After(2 * time.Second)
 	for {
 		st := hub.Status()
-		if st.VisionConnected && st.FrameSeq == 7 && st.VisionBackend == "synthetic_pipe" {
+		if st.VisionConnected && st.FrameSeq == 7 && st.VisionBackend == "synthetic_pipe" && st.Gameplay != nil {
 			break
 		}
 		select {
@@ -188,6 +188,33 @@ func TestServeVisionPipe(t *testing.T) {
 			t.Fatalf("timed out waiting for detections over pipe: %+v", hub.Status())
 		case <-time.After(10 * time.Millisecond):
 		}
+	}
+
+	// Verify forwarded ONNX/model/gameplay fields are deep-copied on Status().
+	st := hub.Status()
+	if !st.ONNXLoaded || len(st.LoadedModels) != 1 || st.OpenCVVersion != "4.10.0" || len(st.Models) != 1 {
+		t.Fatalf("unexpected model/onnx telemetry: %+v", st)
+	}
+	if st.Gameplay["active_task"] != "planters" {
+		t.Fatalf("unexpected gameplay telemetry: %+v", st.Gameplay)
+	}
+	st.Gameplay["active_task"] = "mutated"
+	st.Models[0]["name"] = "mutated"
+	if hub.Status().Gameplay["active_task"] != "planters" || hub.Status().Models[0]["name"] != "yolov8n_bss.onnx" {
+		t.Fatalf("Status() leaked shared mutable gameplay/models maps")
+	}
+
+	// Verify DispatchGameplayAction broadcasts to connected vision worker.
+	hub.DispatchGameplayAction("plan_route", map[string]any{"target_field": "Pine Tree"})
+	if !sc.Scan() {
+		t.Fatalf("expected gameplay_action line on worker pipe, err=%v", sc.Err())
+	}
+	var actionMsg map[string]any
+	if err := json.Unmarshal(sc.Bytes(), &actionMsg); err != nil {
+		t.Fatalf("invalid gameplay_action JSON: %v", err)
+	}
+	if actionMsg["type"] != "gameplay_action" || actionMsg["action"] != "plan_route" {
+		t.Fatalf("unexpected gameplay_action message: %+v", actionMsg)
 	}
 
 	// Trigger broadcast and verify worker receives emergency_stop JSON line.
@@ -214,6 +241,104 @@ func TestServeVisionPipe(t *testing.T) {
 		t.Fatalf("expected visionConnected=false after pipe EOF")
 	}
 	_ = workerInR.Close()
+}
+
+func TestHubManagePresetAllOpsAndUpdateStatus(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	hub := NewHub(config.Default(), cfgPath, nil)
+
+	// Activate built-in preset applies fields to Automation and persists atomically.
+	saved, res, err := hub.ManagePreset("activate", "red_scorch_precise", "", nil)
+	if err != nil {
+		t.Fatalf("activate failed: %v", err)
+	}
+	if saved.Presets.Active != "red_scorch_precise" || saved.Automation.Field != "Pepper" || saved.Automation.Pattern != "corner_x_snake" {
+		t.Fatalf("unexpected activated config: active=%q auto=%+v res=%+v", saved.Presets.Active, saved.Automation, res)
+	}
+
+	// Refuse deleting any of the 4 built-in presets.
+	for _, bid := range config.BuiltinPresetIDs() {
+		if _, _, err := hub.ManagePreset("delete", bid, "", nil); err == nil {
+			t.Fatalf("expected error deleting built-in preset %q", bid)
+		}
+	}
+
+	// Duplicate.
+	_, dupRes, err := hub.ManagePreset("duplicate", "blue_pine_meta", "My Pine Clone", nil)
+	if err != nil {
+		t.Fatalf("duplicate failed: %v", err)
+	}
+	dupID := dupRes.(map[string]any)["id"].(string)
+	if dupID != "my_pine_clone" {
+		t.Fatalf("expected duplicate id my_pine_clone, got %q", dupID)
+	}
+
+	// Rename.
+	saved, _, err = hub.ManagePreset("rename", dupID, "Renamed Pine", nil)
+	if err != nil {
+		t.Fatalf("rename failed: %v", err)
+	}
+	if saved.Presets.Saved[dupID].Name != "Renamed Pine" {
+		t.Fatalf("expected renamed preset, got %+v", saved.Presets.Saved[dupID])
+	}
+
+	// Export.
+	_, expRes, err := hub.ManagePreset("export", dupID, "", nil)
+	if err != nil {
+		t.Fatalf("export failed: %v", err)
+	}
+	exported := expRes.(map[string]any)["preset"].(config.PresetEntry)
+	if exported.Name != "Renamed Pine" {
+		t.Fatalf("unexpected exported preset: %+v", exported)
+	}
+
+	// Import custom preset + refuse overwriting built-in preset ID.
+	if _, _, err := hub.ManagePreset("import", "blue_pine_meta", "", &exported); err == nil {
+		t.Fatalf("expected error overwriting built-in preset on import")
+	}
+	customImport := config.PresetEntry{Name: "Rose Boost", HiveColor: "red", Field: "Rose", Pattern: "fork", PatternWidth: 4, MoveSpeed: 30, BeeCount: 42}
+	_, impRes, err := hub.ManagePreset("import", "", "", &customImport)
+	if err != nil {
+		t.Fatalf("import failed: %v", err)
+	}
+	impID := impRes.(map[string]any)["id"].(string)
+	if impID != "rose_boost" {
+		t.Fatalf("expected import id rose_boost, got %q", impID)
+	}
+
+	// Activate imported custom preset then delete it -> must fall back active to blue_pine_meta.
+	if _, _, err := hub.ManagePreset("activate", impID, "", nil); err != nil {
+		t.Fatalf("activate imported failed: %v", err)
+	}
+	saved, _, err = hub.ManagePreset("delete", impID, "", nil)
+	if err != nil {
+		t.Fatalf("delete custom failed: %v", err)
+	}
+	if saved.Presets.Active != "blue_pine_meta" {
+		t.Fatalf("expected fallback active blue_pine_meta after deleting active custom preset, got %q", saved.Presets.Active)
+	}
+	if _, _, err := hub.ManagePreset("delete", dupID, "", nil); err != nil {
+		t.Fatalf("delete duplicated failed: %v", err)
+	}
+
+	// Last-preset delete guard (simulated directly in hub state).
+	hub.mu.Lock()
+	hub.cfg.Presets.Saved = map[string]config.PresetEntry{
+		"only_custom": {Name: "Only", Field: "Dandelion", Pattern: "e_lol", PatternWidth: 5, MoveSpeed: 28, BeeCount: 25},
+	}
+	hub.cfg.Presets.Active = "only_custom"
+	hub.mu.Unlock()
+	if _, _, err := hub.ManagePreset("delete", "only_custom", "", nil); err == nil {
+		t.Fatalf("expected error deleting last remaining preset")
+	}
+
+	// SetUpdateStatus stores deep copy.
+	info := map[string]any{"ok": true, "channel": "alpha", "message": "Up to date"}
+	hub.SetUpdateStatus(info)
+	info["message"] = "mutated"
+	if hub.Status().UpdateStatus["message"] != "Up to date" {
+		t.Fatalf("SetUpdateStatus leaked mutable map: %+v", hub.Status().UpdateStatus)
+	}
 }
 
 func TestSubscribeNativeUI(t *testing.T) {

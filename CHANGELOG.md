@@ -2,6 +2,23 @@
 
 **Credits: ARX** · All releases are published on **[GitHub Releases](https://github.com/ArxLive1/Projecthoney/releases)**.
 
+## `v0.6.0-alpha` — Native Desktop 6-Tab Upgrade (Phases 1–3)
+
+*Work in progress — Native desktop apps remain in Alpha development. Stable `v0.5.0-alpha` backup is preserved on branch [`backup/v0.5.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.5.0-alpha-stable).*
+
+### Changed &amp; Cleaned Up
+- **Native-Only Release Downloads:** Removed non-native Studio and WebInstaller binaries (`Projecthoney.exe`, `Projecthoney-macos-arm64`, `Projecthoney-Standalone-linux-amd64`, and all WebInstallers) from releases and CI. Releases now ship only `Projecthoney-Desktop-Windows-x64.zip` and `SHA256SUMS.txt` (native macOS and Linux desktop builds coming later).
+- **Removed Vic Hop:** Permanently stripped Vic Hop from task queues, presets, configuration defaults, UI, and documentation per current project rules.
+- **Unified Version `0.6.0-alpha`:** Aligned Go backend, embedded UI, Python vision/gameplay worker, config defaults, launchers, tests, and CI self-test assertions.
+
+### Added (Phases 1–3)
+- **6-Tab Native WebView2 UI:** Expanded from 4 tabs to **Dashboard**, **Gather &amp; Presets**, **Timers &amp; Beesmas**, **Vision &amp; AI**, **Settings**, and **Troubleshooting Guide** with accessible `focusgroup` tabs, responsive container-query tables, native modal `<dialog>`, and `moveBefore`-backed priority reordering.
+- **Phase 1 — Safety, RDP &amp; Diagnostics:** Same-session Windows RDP isolation (`current_session_only` via `ProcessIdToSessionId`), `Session ID` readout, Shift-Lock stuck &amp; close-menus-before-travel guards, disconnect/loading grace timer (`disconnect_grace_sec`), `auto` / `mss` / `wgc_dxgi` capture mode selector, HUD calibration overlay switch, local `.onnx` model manager, and read-only GitHub Releases update checker (`alpha` / `beta` / `stable`).
+- **Phase 2 — Presets, Buff Bar, Patterns &amp; A\* Pathfinder:** 4 built-in hive presets (`blue_pine_meta`, `red_scorch_precise`, `white_gummy_vector`, `mixed_progression`) with Activate/Duplicate/Rename/Delete/Import/Export JSON modal, live top buff bar detector (Haste 0–10, Bear Morph, Oil, Super Smoothie, Star Passive, Effective Movespeed), 8 haste-compensated gather patterns, AST-safe Python DSL validator, and weighted no-reset A\* routing across all 17 BSS fields with bee-count gate checks.
+- **Phase 3 — Smart Planters+ v2, Quests v2, Beesmas 2026 &amp; Tools:** Reorderable task priority queue, 16-planter tracker (including Paper &amp; Ticket) across 3 slots with plain-English diagnostics, strict 100% quest check with sticker prompt guard and per-giver skip toggles, Grid View / Pinned Quests HUD guard / Field Blooms &amp; 3m Auto-Bloom Shaker / 9 Holiday Stations with Claim/Reset actions, Dispensers &amp; Bug Runs, Auto-Jelly Hive Combo warning pause, Auto Feed Bee Grid View planner, and Memory Match solver.
+
+---
+
 ## `v0.5.0-alpha` — Native Windows Desktop App & 3-Honeycomb Edition
 
 *First public Alpha release replacing older experimental builds (`v0.1.0`–`v0.5.0`).*

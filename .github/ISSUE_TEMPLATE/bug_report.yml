@@ -14,18 +14,15 @@ body:
       label: Which Projecthoney download are you using?
       options:
         - "Native Windows Desktop App (Projecthoney-Desktop-Windows-x64.zip)"
-        - "Beesmas 2026 & Blooms Studio (Projecthoney.exe)"
-        - "macOS Standalone (Projecthoney-macos-arm64)"
-        - "Linux Standalone (Projecthoney-Standalone-linux-amd64)"
-        - "Lightweight WebInstaller / Running from source"
+        - "Running from source (dev)"
     validations:
       required: true
   - type: input
     id: version
     attributes:
       label: Version
-      placeholder: v0.5.0-alpha
-      value: v0.5.0-alpha
+      placeholder: v0.6.0-alpha
+      value: v0.6.0-alpha
     validations:
       required: true
   - type: dropdown
@@ -63,6 +60,6 @@ body:
     attributes:
       label: Quick checks
       options:
-        - label: I tested using the latest release (`v0.5.0-alpha`)
+        - label: I tested using the latest release (`v0.6.0-alpha`)
         - label: Both Roblox and Projecthoney run at the same privilege level (not Admin mismatch)
         - label: I removed any personal keys/webhooks from logs before posting

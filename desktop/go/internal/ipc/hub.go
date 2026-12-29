@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -74,6 +75,12 @@ type StatusSnapshot struct {
 	InferenceMs      float64             `json:"inference_ms"`
 	FrameSeq         uint64              `json:"frame_seq"`
 	OverlayActive    bool                `json:"overlay_active"`
+	ONNXLoaded       bool                `json:"onnx_loaded"`
+	LoadedModels     []string            `json:"loaded_models"`
+	OpenCVVersion    string              `json:"opencv_version"`
+	Gameplay         map[string]any      `json:"gameplay,omitempty"`
+	Models           []map[string]any    `json:"models"`
+	UpdateStatus     map[string]any      `json:"update_status,omitempty"`
 	Window           window.WindowInfo   `json:"window"`
 	Input            input.StatsSnapshot `json:"input"`
 	Detections       []Detection         `json:"detections"`
@@ -126,6 +133,9 @@ type Hub struct {
 	loadedModels     []string
 	openCVVersion    string
 	overlaySupported bool
+	gameplay         map[string]any
+	models           []map[string]any
+	updateStatus     map[string]any
 
 	lastWindow window.WindowInfo
 	detections []Detection
@@ -151,6 +161,8 @@ func NewHub(cfg config.Config, configPath string, inputCtrl *input.Controller) *
 		state:         StateIdle,
 		stateReason:   "Ready",
 		overlayActive: cfg.Vision.OverlayEnabled,
+		loadedModels:  []string{},
+		models:        []map[string]any{},
 		lastWindow:    window.EmptyWindowInfo(),
 		detections:    []Detection{},
 		logs:          make([]LogEntry, 0, 32),
@@ -457,6 +469,346 @@ func (h *Hub) EmergencyStop(reason string) StatusSnapshot {
 	return h.Status()
 }
 
+// DispatchGameplayAction broadcasts a gameplay action command to connected vision workers.
+func (h *Hub) DispatchGameplayAction(action string, payload map[string]any) StatusSnapshot {
+	act := strings.TrimSpace(action)
+	var safePayload map[string]any
+	if payload == nil {
+		safePayload = map[string]any{}
+	} else {
+		safePayload = cloneMapJSON(payload)
+		if safePayload == nil {
+			safePayload = map[string]any{}
+		}
+	}
+	h.AddLog("info", fmt.Sprintf("Gameplay action dispatched: %s", act))
+	h.broadcastVision(map[string]any{
+		"type":    "gameplay_action",
+		"action":  act,
+		"payload": safePayload,
+	})
+	h.pushUIStatus()
+	return h.Status()
+}
+
+// SetUpdateStatus caches the latest read-only update check result and notifies UI subscribers.
+func (h *Hub) SetUpdateStatus(info map[string]any) {
+	safe := cloneMapJSON(info)
+	h.mu.Lock()
+	h.updateStatus = safe
+	h.mu.Unlock()
+	if safe != nil {
+		if msg, ok := safe["message"].(string); ok && strings.TrimSpace(msg) != "" {
+			level := "info"
+			if okVal, hasOK := safe["ok"].(bool); hasOK && !okVal {
+				level = "warn"
+			}
+			h.AddLog(level, "Update check: "+msg)
+		}
+	}
+	h.pushUIStatus()
+}
+
+func sanitizePresetID(raw string) string {
+	lower := strings.ToLower(strings.TrimSpace(raw))
+	var b strings.Builder
+	prevSep := false
+	for i := 0; i < len(lower); i++ {
+		ch := lower[i]
+		if (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') {
+			b.WriteByte(ch)
+			prevSep = false
+		} else if ch == '_' || ch == '-' || ch == ' ' {
+			if !prevSep && b.Len() > 0 {
+				b.WriteByte('_')
+				prevSep = true
+			}
+		}
+	}
+	return strings.Trim(b.String(), "_-")
+}
+
+func builtinPresetSet() map[string]bool {
+	ids := config.BuiltinPresetIDs()
+	set := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		set[id] = true
+	}
+	return set
+}
+
+func uniquePresetID(base string, existing map[string]config.PresetEntry, builtins map[string]bool) string {
+	if base == "" {
+		base = "custom_preset"
+	}
+	candidate := base
+	for n := 2; ; n++ {
+		if _, exists := existing[candidate]; !exists && !builtins[candidate] {
+			return candidate
+		}
+		candidate = fmt.Sprintf("%s_%d", base, n)
+	}
+}
+
+func fillPresetDefaults(p config.PresetEntry, fallbackName string) config.PresetEntry {
+	if strings.TrimSpace(p.Name) == "" {
+		p.Name = fallbackName
+	}
+	if strings.TrimSpace(p.HiveColor) == "" {
+		p.HiveColor = "mixed"
+	}
+	if strings.TrimSpace(p.Field) == "" {
+		p.Field = "Pine Tree"
+	}
+	if strings.TrimSpace(p.Pattern) == "" {
+		p.Pattern = "e_lol"
+	}
+	if p.PatternWidth == 0 {
+		p.PatternWidth = 5
+	}
+	if p.MoveSpeed == 0 {
+		p.MoveSpeed = 28.0
+	}
+	if strings.TrimSpace(p.UpdatedAt) == "" {
+		p.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	}
+	return p
+}
+
+func applyPresetToAutomation(cfg *config.Config, p config.PresetEntry) {
+	if strings.TrimSpace(p.Field) != "" {
+		cfg.Automation.Field = p.Field
+	}
+	if strings.TrimSpace(p.Pattern) != "" {
+		cfg.Automation.Pattern = p.Pattern
+	}
+	if p.PatternWidth > 0 {
+		cfg.Automation.PatternWidth = p.PatternWidth
+	}
+	if p.MoveSpeed > 0 {
+		cfg.Automation.MoveSpeed = p.MoveSpeed
+	}
+	cfg.Automation.BeeCount = p.BeeCount
+}
+
+// ManagePreset handles activate, duplicate, rename, delete, import, and export operations atomically.
+func (h *Hub) ManagePreset(op, id, targetName string, preset *config.PresetEntry) (config.Config, any, error) {
+	normOp := strings.ToLower(strings.TrimSpace(op))
+	normID := strings.TrimSpace(id)
+	normTarget := strings.TrimSpace(targetName)
+	builtins := builtinPresetSet()
+
+	cfg := h.Config()
+	if cfg.Presets.Saved == nil {
+		cfg.Presets.Saved = config.Default().Presets.Saved
+	}
+
+	now := time.Now().UTC().Format(time.RFC3339)
+
+	switch normOp {
+	case "activate":
+		entry, ok := cfg.Presets.Saved[normID]
+		if !ok {
+			return config.Config{}, nil, fmt.Errorf("preset not found: %q", normID)
+		}
+		cfg.Presets.Active = normID
+		applyPresetToAutomation(&cfg, entry)
+		saved, err := h.UpdateConfig(cfg)
+		if err != nil {
+			return config.Config{}, nil, err
+		}
+		h.AddLog("info", fmt.Sprintf("Activated preset %s", entry.Name))
+		return saved, map[string]any{"active": normID, "preset": entry}, nil
+
+	case "duplicate":
+		src, ok := cfg.Presets.Saved[normID]
+		if !ok {
+			return config.Config{}, nil, fmt.Errorf("preset not found: %q", normID)
+		}
+		newName := normTarget
+		if newName == "" {
+			newName = src.Name + " Copy"
+		}
+		baseID := sanitizePresetID(newName)
+		if baseID == "" {
+			baseID = normID + "_copy"
+		}
+		newID := uniquePresetID(baseID, cfg.Presets.Saved, builtins)
+		dup := src
+		dup.Name = newName
+		dup.UpdatedAt = now
+		cfg.Presets.Saved[newID] = dup
+		saved, err := h.UpdateConfig(cfg)
+		if err != nil {
+			return config.Config{}, nil, err
+		}
+		h.AddLog("info", fmt.Sprintf("Duplicated preset %s as %s", normID, newID))
+		return saved, map[string]any{"id": newID, "preset": dup}, nil
+
+	case "rename":
+		entry, ok := cfg.Presets.Saved[normID]
+		if !ok {
+			return config.Config{}, nil, fmt.Errorf("preset not found: %q", normID)
+		}
+		if normTarget == "" {
+			return config.Config{}, nil, fmt.Errorf("target_name is required for rename")
+		}
+		entry.Name = normTarget
+		entry.UpdatedAt = now
+		cfg.Presets.Saved[normID] = entry
+		saved, err := h.UpdateConfig(cfg)
+		if err != nil {
+			return config.Config{}, nil, err
+		}
+		h.AddLog("info", fmt.Sprintf("Renamed preset %s to %s", normID, normTarget))
+		return saved, map[string]any{"id": normID, "preset": entry}, nil
+
+	case "delete":
+		if _, ok := cfg.Presets.Saved[normID]; !ok {
+			return config.Config{}, nil, fmt.Errorf("preset not found: %q", normID)
+		}
+		if builtins[normID] {
+			return config.Config{}, nil, fmt.Errorf("cannot delete built-in preset %q", normID)
+		}
+		if len(cfg.Presets.Saved) <= 1 {
+			return config.Config{}, nil, fmt.Errorf("cannot delete the last preset")
+		}
+		delete(cfg.Presets.Saved, normID)
+		if cfg.Presets.Active == normID {
+			if _, hasBlue := cfg.Presets.Saved["blue_pine_meta"]; hasBlue {
+				cfg.Presets.Active = "blue_pine_meta"
+			} else {
+				keys := make([]string, 0, len(cfg.Presets.Saved))
+				for k := range cfg.Presets.Saved {
+					keys = append(keys, k)
+				}
+				sort.Strings(keys)
+				cfg.Presets.Active = keys[0]
+			}
+			applyPresetToAutomation(&cfg, cfg.Presets.Saved[cfg.Presets.Active])
+		}
+		saved, err := h.UpdateConfig(cfg)
+		if err != nil {
+			return config.Config{}, nil, err
+		}
+		h.AddLog("info", fmt.Sprintf("Deleted custom preset %s", normID))
+		return saved, map[string]any{"deleted": normID, "active": saved.Presets.Active}, nil
+
+	case "import":
+		if preset == nil {
+			return config.Config{}, nil, fmt.Errorf("preset payload is required for import")
+		}
+		fallback := normTarget
+		if fallback == "" {
+			fallback = normID
+		}
+		if fallback == "" {
+			fallback = "Imported Preset"
+		}
+		imported := *preset
+		if normTarget != "" && strings.TrimSpace(imported.Name) == "" {
+			imported.Name = normTarget
+		}
+		imported = fillPresetDefaults(imported, fallback)
+		var newID string
+		if normID != "" {
+			sanitized := sanitizePresetID(normID)
+			if sanitized == "" {
+				return config.Config{}, nil, fmt.Errorf("invalid preset id %q", normID)
+			}
+			if builtins[sanitized] {
+				return config.Config{}, nil, fmt.Errorf("cannot overwrite built-in preset %q", sanitized)
+			}
+			newID = sanitized
+		} else {
+			newID = uniquePresetID(sanitizePresetID(imported.Name), cfg.Presets.Saved, builtins)
+		}
+		cfg.Presets.Saved[newID] = imported
+		saved, err := h.UpdateConfig(cfg)
+		if err != nil {
+			return config.Config{}, nil, err
+		}
+		h.AddLog("info", fmt.Sprintf("Imported preset %s", newID))
+		return saved, map[string]any{"id": newID, "preset": imported}, nil
+
+	case "export":
+		targetID := normID
+		if targetID == "" {
+			targetID = cfg.Presets.Active
+		}
+		entry, ok := cfg.Presets.Saved[targetID]
+		if !ok {
+			return config.Config{}, nil, fmt.Errorf("preset not found: %q", targetID)
+		}
+		return cfg, map[string]any{"id": targetID, "preset": entry}, nil
+
+	default:
+		return config.Config{}, nil, fmt.Errorf("unsupported preset operation: %q", op)
+	}
+}
+
+func deepCopyAny(v any) any {
+	switch val := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(val))
+		for k, item := range val {
+			out[k] = deepCopyAny(item)
+		}
+		return out
+	case []map[string]any:
+		out := make([]map[string]any, len(val))
+		for i, item := range val {
+			out[i] = cloneMapAny(item)
+		}
+		return out
+	case []any:
+		out := make([]any, len(val))
+		for i, item := range val {
+			out[i] = deepCopyAny(item)
+		}
+		return out
+	default:
+		return val
+	}
+}
+
+func cloneMapAny(src map[string]any) map[string]any {
+	if src == nil {
+		return nil
+	}
+	out := make(map[string]any, len(src))
+	for k, v := range src {
+		out[k] = deepCopyAny(v)
+	}
+	return out
+}
+
+func cloneSliceMapAny(src []map[string]any) []map[string]any {
+	if len(src) == 0 {
+		return []map[string]any{}
+	}
+	out := make([]map[string]any, len(src))
+	for i, item := range src {
+		out[i] = cloneMapAny(item)
+	}
+	return out
+}
+
+func cloneMapJSON(src map[string]any) map[string]any {
+	if src == nil {
+		return nil
+	}
+	b, err := json.Marshal(src)
+	if err != nil {
+		return nil
+	}
+	var dst map[string]any
+	if err := json.Unmarshal(b, &dst); err != nil {
+		return nil
+	}
+	return dst
+}
+
 // Status returns a consistent point-in-time snapshot for /api/status and /ws/ui.
 func (h *Hub) Status() StatusSnapshot {
 	inStats := h.inputCtrl.Stats()
@@ -466,6 +818,11 @@ func (h *Hub) Status() StatusSnapshot {
 	copy(dets, h.detections)
 	logs := make([]LogEntry, len(h.logs))
 	copy(logs, h.logs)
+	loadedModels := make([]string, len(h.loadedModels))
+	copy(loadedModels, h.loadedModels)
+	gameplay := cloneMapAny(h.gameplay)
+	models := cloneSliceMapAny(h.models)
+	updateStatus := cloneMapAny(h.updateStatus)
 	snap := StatusSnapshot{
 		App:              h.cfg.App.Name,
 		Version:          h.cfg.App.Version,
@@ -479,6 +836,12 @@ func (h *Hub) Status() StatusSnapshot {
 		InferenceMs:      h.inferenceMs,
 		FrameSeq:         h.frameSeq,
 		OverlayActive:    h.overlayActive,
+		ONNXLoaded:       h.onnxLoaded,
+		LoadedModels:     loadedModels,
+		OpenCVVersion:    h.openCVVersion,
+		Gameplay:         gameplay,
+		Models:           models,
+		UpdateStatus:     updateStatus,
 		Window:           h.lastWindow,
 		Input:            inStats,
 		Detections:       dets,
@@ -491,6 +854,12 @@ func (h *Hub) Status() StatusSnapshot {
 	}
 	if snap.Logs == nil {
 		snap.Logs = []LogEntry{}
+	}
+	if snap.LoadedModels == nil {
+		snap.LoadedModels = []string{}
+	}
+	if snap.Models == nil {
+		snap.Models = []map[string]any{}
 	}
 	return snap
 }
@@ -877,6 +1246,8 @@ type visionEnvelope struct {
 	OverlayActive    bool               `json:"overlay_active"`
 	Window           *window.WindowInfo `json:"window"`
 	Objects          []Detection        `json:"objects"`
+	Gameplay         map[string]any     `json:"gameplay"`
+	Models           []map[string]any   `json:"models"`
 }
 
 func (h *Hub) handleVisionMessage(payload []byte) {
@@ -896,6 +1267,12 @@ func (h *Hub) handleVisionMessage(payload []byte) {
 		h.loadedModels = append([]string(nil), env.LoadedModels...)
 		h.openCVVersion = env.OpenCVVersion
 		h.overlaySupported = env.OverlaySupported
+		if env.Models != nil {
+			h.models = cloneSliceMapAny(env.Models)
+		}
+		if env.Gameplay != nil {
+			h.gameplay = cloneMapAny(env.Gameplay)
+		}
 		h.mu.Unlock()
 		h.AddLog("info", fmt.Sprintf("Vision hello: backend=%s onnx=%v cv=%s", env.Backend, env.ONNXLoaded, env.OpenCVVersion))
 		h.pushUIStatus()
@@ -922,6 +1299,12 @@ func (h *Hub) handleVisionMessage(payload []byte) {
 			h.detections = env.Objects
 		} else {
 			h.detections = []Detection{}
+		}
+		if env.Gameplay != nil {
+			h.gameplay = cloneMapAny(env.Gameplay)
+		}
+		if env.Models != nil {
+			h.models = cloneSliceMapAny(env.Models)
 		}
 		priorities := append([]string(nil), h.cfg.Automation.TargetPriority...)
 		h.mu.Unlock()

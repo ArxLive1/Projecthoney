@@ -14,7 +14,7 @@ import (
 
 const (
 	DefaultAppName = "Projecthoney Desktop"
-	DefaultVersion = "0.5.0-alpha"
+	DefaultVersion = "0.6.0-alpha"
 	DefaultCredits = "ARX"
 )
 
@@ -43,25 +43,31 @@ type KeybindsConfig struct {
 	CameraRight   string `json:"camera_right"`
 }
 
-// SafetyConfig defines focus-loss and target window safety guards.
+// SafetyConfig defines focus-loss, session isolation, UI, and target window safety guards.
 type SafetyConfig struct {
-	PauseOnFocusLoss     bool     `json:"pause_on_focus_loss"`
-	AutoResumeOnFocus    bool     `json:"auto_resume_on_focus"`
-	ReleaseInputsOnPause bool     `json:"release_inputs_on_pause"`
-	RobloxWindowTitles   []string `json:"roblox_window_titles"`
-	RobloxProcessNames   []string `json:"roblox_process_names"`
+	PauseOnFocusLoss       bool     `json:"pause_on_focus_loss"`
+	AutoResumeOnFocus      bool     `json:"auto_resume_on_focus"`
+	ReleaseInputsOnPause   bool     `json:"release_inputs_on_pause"`
+	CurrentSessionOnly     bool     `json:"current_session_only"`
+	ShiftLockGuard         bool     `json:"shift_lock_guard"`
+	CloseMenusBeforeTravel bool     `json:"close_menus_before_travel"`
+	DisconnectGraceSec     int      `json:"disconnect_grace_sec"`
+	RobloxWindowTitles     []string `json:"roblox_window_titles"`
+	RobloxProcessNames     []string `json:"roblox_process_names"`
 }
 
 // VisionConfig defines capture, detector, and overlay parameters.
 type VisionConfig struct {
-	ConfidenceThreshold float64 `json:"confidence_threshold"`
-	IoUThreshold        float64 `json:"iou_threshold"`
-	TargetFPS           int     `json:"target_fps"`
-	ModelPath           string  `json:"model_path"`
-	HybridCVFallback    bool    `json:"hybrid_cv_fallback"`
-	OverlayEnabled      bool    `json:"overlay_enabled"`
-	OverlayOpacity      float64 `json:"overlay_opacity"`
-	CaptureSource       string  `json:"capture_source"`
+	ConfidenceThreshold   float64 `json:"confidence_threshold"`
+	IoUThreshold          float64 `json:"iou_threshold"`
+	TargetFPS             int     `json:"target_fps"`
+	ModelPath             string  `json:"model_path"`
+	HybridCVFallback      bool    `json:"hybrid_cv_fallback"`
+	OverlayEnabled        bool    `json:"overlay_enabled"`
+	OverlayOpacity        float64 `json:"overlay_opacity"`
+	CaptureSource         string  `json:"capture_source"`
+	CaptureMode           string  `json:"capture_mode"`
+	HUDCalibrationOverlay bool    `json:"hud_calibration_overlay"`
 }
 
 // ScreenRegion defines a normalized ROI rectangle within the Roblox client area.
@@ -74,14 +80,100 @@ type ScreenRegion struct {
 	H       float64 `json:"h"`
 }
 
-// AutomationConfig defines pattern movement and target-seeking behavior.
+// AutomationConfig defines pattern movement, field targeting, and DSL behavior.
 type AutomationConfig struct {
+	Field              string   `json:"field"`
+	BeeCount           int      `json:"bee_count"`
 	Pattern            string   `json:"pattern"`
 	PatternWidth       int      `json:"pattern_width"`
 	MoveSpeed          float64  `json:"move_speed"`
+	HasteCompensation  bool     `json:"haste_compensation"`
+	CustomPatternDSL   string   `json:"custom_pattern_dsl"`
 	MouseHoldGather    bool     `json:"mouse_hold_gather"`
 	SeekDetectedTokens bool     `json:"seek_detected_tokens"`
 	TargetPriority     []string `json:"target_priority"`
+}
+
+// PresetEntry describes a saved hive preset configuration.
+type PresetEntry struct {
+	Name         string  `json:"name"`
+	HiveColor    string  `json:"hive_color"`
+	Field        string  `json:"field"`
+	Pattern      string  `json:"pattern"`
+	PatternWidth int     `json:"pattern_width"`
+	MoveSpeed    float64 `json:"move_speed"`
+	BeeCount     int     `json:"bee_count"`
+	UpdatedAt    string  `json:"updated_at"`
+}
+
+// PresetsConfig tracks the active preset ID and saved hive presets.
+type PresetsConfig struct {
+	Active string                 `json:"active"`
+	Saved  map[string]PresetEntry `json:"saved"`
+}
+
+// PlantersConfig defines Smart Planters+ v2 settings.
+type PlantersConfig struct {
+	Enabled        bool     `json:"enabled"`
+	MaxSlots       int      `json:"max_slots"`
+	AllowPaper     bool     `json:"allow_paper"`
+	AllowTicket    bool     `json:"allow_ticket"`
+	LootMode       string   `json:"loot_mode"`
+	NectarPriority []string `json:"nectar_priority"`
+}
+
+// QuestsConfig defines Quests v2 safety guards and skip list settings.
+type QuestsConfig struct {
+	Enabled              bool     `json:"enabled"`
+	Strict100Percent     bool     `json:"strict_100_percent"`
+	PauseOnStickerPrompt bool     `json:"pause_on_sticker_prompt"`
+	SkipGivers           []string `json:"skip_givers"`
+}
+
+// BeesmasConfig defines Beesmas 2026 station, HUD layout, and bloom settings.
+type BeesmasConfig struct {
+	Enabled         bool     `json:"enabled"`
+	MenuLayoutMode  string   `json:"menu_layout_mode"`
+	PinnedQuestsHUD bool     `json:"pinned_quests_hud"`
+	BloomsEnabled   bool     `json:"blooms_enabled"`
+	AutoBloomShaker bool     `json:"auto_bloom_shaker"`
+	ShakerSlot      int      `json:"shaker_slot"`
+	Stations        []string `json:"stations"`
+}
+
+// DispensersConfig defines dispenser claiming and bug run toggles.
+type DispensersConfig struct {
+	Enabled bool     `json:"enabled"`
+	BugRuns bool     `json:"bug_runs"`
+	Items   []string `json:"items"`
+}
+
+// ToolsConfig defines Auto-Jelly, Auto Feed Bee, and Memory Match options.
+type ToolsConfig struct {
+	AutoJellyEnabled      bool   `json:"auto_jelly_enabled"`
+	AutoJellyTarget       string `json:"auto_jelly_target"`
+	AutoJellyPauseOnCombo bool   `json:"auto_jelly_pause_on_combo"`
+	AutoFeedEnabled       bool   `json:"auto_feed_enabled"`
+	AutoFeedTreat         string `json:"auto_feed_treat"`
+	AutoFeedAmount        int    `json:"auto_feed_amount"`
+	AutoFeedGridView      bool   `json:"auto_feed_grid_view"`
+	MemoryMatchEnabled    bool   `json:"memory_match_enabled"`
+}
+
+// GameplayConfig groups Phases 1-3 BSS gameplay scheduling and feature options.
+type GameplayConfig struct {
+	TaskPriority []string         `json:"task_priority"`
+	Planters     PlantersConfig   `json:"planters"`
+	Quests       QuestsConfig     `json:"quests"`
+	Beesmas      BeesmasConfig    `json:"beesmas"`
+	Dispensers   DispensersConfig `json:"dispensers"`
+	Tools        ToolsConfig      `json:"tools"`
+}
+
+// UpdatesConfig defines read-only GitHub Release update check preferences.
+type UpdatesConfig struct {
+	Channel        string `json:"channel"`
+	CheckOnStartup bool   `json:"check_on_startup"`
 }
 
 // Config is the root external JSON schema stored in desktop/config.json.
@@ -92,6 +184,100 @@ type Config struct {
 	Vision        VisionConfig            `json:"vision"`
 	ScreenRegions map[string]ScreenRegion `json:"screen_regions"`
 	Automation    AutomationConfig        `json:"automation"`
+	Presets       PresetsConfig           `json:"presets"`
+	Gameplay      GameplayConfig          `json:"gameplay"`
+	Updates       UpdatesConfig           `json:"updates"`
+}
+
+var builtinPresetIDs = []string{
+	"blue_pine_meta",
+	"red_scorch_precise",
+	"white_gummy_vector",
+	"mixed_progression",
+}
+
+// BuiltinPresetIDs returns a fresh copy of the 4 protected built-in preset identifiers.
+func BuiltinPresetIDs() []string {
+	return append([]string(nil), builtinPresetIDs...)
+}
+
+func defaultTaskPriority() []string {
+	return []string{"planters", "beesmas", "quests", "dispensers", "bug_runs", "gather"}
+}
+
+func defaultNectarPriority() []string {
+	return []string{"comforting", "motivating", "satisfying", "refreshing", "invigorating"}
+}
+
+func defaultBeesmasStations() []string {
+	return []string{
+		"stockings",
+		"wreath",
+		"feast",
+		"gingerbread_house",
+		"snow_machine",
+		"candles",
+		"samovar",
+		"lid_art",
+		"gummy_beacon",
+	}
+}
+
+func defaultDispenserItems() []string {
+	return []string{
+		"wealth_clock",
+		"blueberry",
+		"strawberry",
+		"coconut",
+		"royal_jelly",
+		"treat",
+		"glue",
+	}
+}
+
+func defaultPresets() map[string]PresetEntry {
+	return map[string]PresetEntry{
+		"blue_pine_meta": {
+			Name:         "Blue Pine Meta",
+			HiveColor:    "blue",
+			Field:        "Pine Tree",
+			Pattern:      "e_lol",
+			PatternWidth: 5,
+			MoveSpeed:    28.0,
+			BeeCount:     45,
+			UpdatedAt:    "2026-12-29T00:00:00Z",
+		},
+		"red_scorch_precise": {
+			Name:         "Red Scorch Precise",
+			HiveColor:    "red",
+			Field:        "Pepper",
+			Pattern:      "corner_x_snake",
+			PatternWidth: 6,
+			MoveSpeed:    28.0,
+			BeeCount:     45,
+			UpdatedAt:    "2026-12-29T00:00:00Z",
+		},
+		"white_gummy_vector": {
+			Name:         "White Gummy Vector",
+			HiveColor:    "white",
+			Field:        "Coconut",
+			Pattern:      "super_cat",
+			PatternWidth: 5,
+			MoveSpeed:    28.0,
+			BeeCount:     50,
+			UpdatedAt:    "2026-12-29T00:00:00Z",
+		},
+		"mixed_progression": {
+			Name:         "Mixed Progression",
+			HiveColor:    "mixed",
+			Field:        "Sunflower",
+			Pattern:      "fork",
+			PatternWidth: 5,
+			MoveSpeed:    26.0,
+			BeeCount:     30,
+			UpdatedAt:    "2026-12-29T00:00:00Z",
+		},
+	}
 }
 
 // Default returns a fresh copy of the default Projecthoney Desktop config.
@@ -119,21 +305,27 @@ func Default() Config {
 			CameraRight:   ".",
 		},
 		Safety: SafetyConfig{
-			PauseOnFocusLoss:     true,
-			AutoResumeOnFocus:    false,
-			ReleaseInputsOnPause: true,
-			RobloxWindowTitles:   []string{"Roblox"},
-			RobloxProcessNames:   []string{"RobloxPlayerBeta.exe", "Windows10Universal.exe"},
+			PauseOnFocusLoss:       true,
+			AutoResumeOnFocus:      false,
+			ReleaseInputsOnPause:   true,
+			CurrentSessionOnly:     true,
+			ShiftLockGuard:         true,
+			CloseMenusBeforeTravel: true,
+			DisconnectGraceSec:     90,
+			RobloxWindowTitles:     []string{"Roblox"},
+			RobloxProcessNames:     []string{"RobloxPlayerBeta.exe", "Windows10Universal.exe"},
 		},
 		Vision: VisionConfig{
-			ConfidenceThreshold: 0.40,
-			IoUThreshold:        0.45,
-			TargetFPS:           30,
-			ModelPath:           "../models/yolov8n_bss.onnx",
-			HybridCVFallback:    true,
-			OverlayEnabled:      false,
-			OverlayOpacity:      0.88,
-			CaptureSource:       "roblox",
+			ConfidenceThreshold:   0.40,
+			IoUThreshold:          0.45,
+			TargetFPS:             30,
+			ModelPath:             "../models/yolov8n_bss.onnx",
+			HybridCVFallback:      true,
+			OverlayEnabled:        false,
+			OverlayOpacity:        0.88,
+			CaptureSource:         "roblox",
+			CaptureMode:           "auto",
+			HUDCalibrationOverlay: false,
 		},
 		ScreenRegions: map[string]ScreenRegion{
 			"active_capture": {
@@ -170,9 +362,13 @@ func Default() Config {
 			},
 		},
 		Automation: AutomationConfig{
+			Field:              "Pine Tree",
+			BeeCount:           45,
 			Pattern:            "e_lol",
 			PatternWidth:       5,
 			MoveSpeed:          28.0,
+			HasteCompensation:  true,
+			CustomPatternDSL:   "",
 			MouseHoldGather:    true,
 			SeekDetectedTokens: true,
 			TargetPriority: []string{
@@ -183,6 +379,55 @@ func Default() Config {
 				"pollen_bubble",
 				"hazard",
 			},
+		},
+		Presets: PresetsConfig{
+			Active: "blue_pine_meta",
+			Saved:  defaultPresets(),
+		},
+		Gameplay: GameplayConfig{
+			TaskPriority: defaultTaskPriority(),
+			Planters: PlantersConfig{
+				Enabled:        true,
+				MaxSlots:       3,
+				AllowPaper:     true,
+				AllowTicket:    true,
+				LootMode:       "full_grown",
+				NectarPriority: defaultNectarPriority(),
+			},
+			Quests: QuestsConfig{
+				Enabled:              true,
+				Strict100Percent:     true,
+				PauseOnStickerPrompt: true,
+				SkipGivers:           []string{},
+			},
+			Beesmas: BeesmasConfig{
+				Enabled:         true,
+				MenuLayoutMode:  "auto",
+				PinnedQuestsHUD: true,
+				BloomsEnabled:   true,
+				AutoBloomShaker: true,
+				ShakerSlot:      2,
+				Stations:        defaultBeesmasStations(),
+			},
+			Dispensers: DispensersConfig{
+				Enabled: true,
+				BugRuns: false,
+				Items:   defaultDispenserItems(),
+			},
+			Tools: ToolsConfig{
+				AutoJellyEnabled:      false,
+				AutoJellyTarget:       "Mythic",
+				AutoJellyPauseOnCombo: true,
+				AutoFeedEnabled:       false,
+				AutoFeedTreat:         "Treat",
+				AutoFeedAmount:        50,
+				AutoFeedGridView:      true,
+				MemoryMatchEnabled:    true,
+			},
+		},
+		Updates: UpdatesConfig{
+			Channel:        "alpha",
+			CheckOnStartup: false,
 		},
 	}
 }
@@ -205,10 +450,75 @@ func (c Config) Clone() Config {
 			out.ScreenRegions[k] = v
 		}
 	}
+	if c.Presets.Saved != nil {
+		out.Presets.Saved = make(map[string]PresetEntry, len(c.Presets.Saved))
+		for k, v := range c.Presets.Saved {
+			out.Presets.Saved[k] = v
+		}
+	}
+	if c.Gameplay.TaskPriority != nil {
+		out.Gameplay.TaskPriority = append([]string(nil), c.Gameplay.TaskPriority...)
+	}
+	if c.Gameplay.Planters.NectarPriority != nil {
+		out.Gameplay.Planters.NectarPriority = append([]string(nil), c.Gameplay.Planters.NectarPriority...)
+	}
+	if c.Gameplay.Quests.SkipGivers != nil {
+		out.Gameplay.Quests.SkipGivers = append([]string(nil), c.Gameplay.Quests.SkipGivers...)
+	}
+	if c.Gameplay.Beesmas.Stations != nil {
+		out.Gameplay.Beesmas.Stations = append([]string(nil), c.Gameplay.Beesmas.Stations...)
+	}
+	if c.Gameplay.Dispensers.Items != nil {
+		out.Gameplay.Dispensers.Items = append([]string(nil), c.Gameplay.Dispensers.Items...)
+	}
 	return out
 }
 
-// Normalize fills blank metadata fields without overriding valid user settings.
+func isRemovedTask(raw string) bool {
+	norm := strings.ToLower(strings.TrimSpace(raw))
+	if norm == "vic_hop" || norm == "vichop" {
+		return true
+	}
+	compact := strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(norm, "_", ""), " ", ""), "-", "")
+	return compact == "vichop"
+}
+
+func sanitizeTaskPriority(tasks []string) []string {
+	out := make([]string, 0, len(tasks))
+	seen := make(map[string]bool, len(tasks))
+	for _, t := range tasks {
+		clean := strings.ToLower(strings.TrimSpace(t))
+		if clean == "" || isRemovedTask(clean) || seen[clean] {
+			continue
+		}
+		seen[clean] = true
+		out = append(out, clean)
+	}
+	if len(out) == 0 {
+		return defaultTaskPriority()
+	}
+	return out
+}
+
+func dedupeStrings(items []string) []string {
+	out := make([]string, 0, len(items))
+	seen := make(map[string]bool, len(items))
+	for _, item := range items {
+		clean := strings.TrimSpace(item)
+		if clean == "" {
+			continue
+		}
+		key := strings.ToLower(clean)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, clean)
+	}
+	return out
+}
+
+// Normalize fills blank metadata fields and sanitizes legacy/removed tasks without overriding valid user settings.
 func (c *Config) Normalize() {
 	if strings.TrimSpace(c.App.Name) == "" {
 		c.App.Name = DefaultAppName
@@ -227,11 +537,79 @@ func (c *Config) Normalize() {
 	} else {
 		c.Vision.CaptureSource = strings.ToLower(strings.TrimSpace(c.Vision.CaptureSource))
 	}
+	if strings.TrimSpace(c.Vision.CaptureMode) == "" {
+		c.Vision.CaptureMode = "auto"
+	} else {
+		c.Vision.CaptureMode = strings.ToLower(strings.TrimSpace(c.Vision.CaptureMode))
+	}
+	if strings.TrimSpace(c.Automation.Field) == "" {
+		c.Automation.Field = "Pine Tree"
+	}
 	if strings.TrimSpace(c.Automation.Pattern) == "" {
 		c.Automation.Pattern = "e_lol"
 	}
 	if c.ScreenRegions == nil {
 		c.ScreenRegions = Default().ScreenRegions
+	}
+
+	if len(c.Presets.Saved) == 0 {
+		c.Presets.Saved = defaultPresets()
+	}
+	if strings.TrimSpace(c.Presets.Active) == "" {
+		c.Presets.Active = "blue_pine_meta"
+	}
+	if _, ok := c.Presets.Saved[c.Presets.Active]; !ok {
+		if _, hasBlue := c.Presets.Saved["blue_pine_meta"]; hasBlue {
+			c.Presets.Active = "blue_pine_meta"
+		} else {
+			for id := range c.Presets.Saved {
+				c.Presets.Active = id
+				break
+			}
+		}
+	}
+
+	c.Gameplay.TaskPriority = sanitizeTaskPriority(c.Gameplay.TaskPriority)
+	if strings.TrimSpace(c.Gameplay.Planters.LootMode) == "" {
+		c.Gameplay.Planters.LootMode = "full_grown"
+	} else {
+		c.Gameplay.Planters.LootMode = strings.ToLower(strings.TrimSpace(c.Gameplay.Planters.LootMode))
+	}
+	if c.Gameplay.Planters.NectarPriority == nil {
+		c.Gameplay.Planters.NectarPriority = defaultNectarPriority()
+	} else {
+		c.Gameplay.Planters.NectarPriority = dedupeStrings(c.Gameplay.Planters.NectarPriority)
+	}
+	if c.Gameplay.Quests.SkipGivers == nil {
+		c.Gameplay.Quests.SkipGivers = []string{}
+	} else {
+		c.Gameplay.Quests.SkipGivers = dedupeStrings(c.Gameplay.Quests.SkipGivers)
+	}
+	if strings.TrimSpace(c.Gameplay.Beesmas.MenuLayoutMode) == "" {
+		c.Gameplay.Beesmas.MenuLayoutMode = "auto"
+	} else {
+		c.Gameplay.Beesmas.MenuLayoutMode = strings.ToLower(strings.TrimSpace(c.Gameplay.Beesmas.MenuLayoutMode))
+	}
+	if c.Gameplay.Beesmas.Stations == nil {
+		c.Gameplay.Beesmas.Stations = defaultBeesmasStations()
+	} else {
+		c.Gameplay.Beesmas.Stations = dedupeStrings(c.Gameplay.Beesmas.Stations)
+	}
+	if c.Gameplay.Dispensers.Items == nil {
+		c.Gameplay.Dispensers.Items = defaultDispenserItems()
+	} else {
+		c.Gameplay.Dispensers.Items = dedupeStrings(c.Gameplay.Dispensers.Items)
+	}
+	if strings.TrimSpace(c.Gameplay.Tools.AutoJellyTarget) == "" {
+		c.Gameplay.Tools.AutoJellyTarget = "Mythic"
+	}
+	if strings.TrimSpace(c.Gameplay.Tools.AutoFeedTreat) == "" {
+		c.Gameplay.Tools.AutoFeedTreat = "Treat"
+	}
+	if strings.TrimSpace(c.Updates.Channel) == "" {
+		c.Updates.Channel = "alpha"
+	} else {
+		c.Updates.Channel = strings.ToLower(strings.TrimSpace(c.Updates.Channel))
 	}
 }
 
@@ -252,6 +630,9 @@ func (c Config) Validate() error {
 	if strings.TrimSpace(c.Keybinds.ToggleOverlay) == "" {
 		return errors.New("keybinds.toggle_overlay must not be empty")
 	}
+	if c.Safety.DisconnectGraceSec < 15 || c.Safety.DisconnectGraceSec > 600 {
+		return fmt.Errorf("safety.disconnect_grace_sec must be in [15, 600], got %d", c.Safety.DisconnectGraceSec)
+	}
 	if c.Vision.ConfidenceThreshold < 0.0 || c.Vision.ConfidenceThreshold > 1.0 {
 		return fmt.Errorf("vision.confidence_threshold must be in [0.0, 1.0], got %v", c.Vision.ConfidenceThreshold)
 	}
@@ -269,6 +650,11 @@ func (c Config) Validate() error {
 	default:
 		return fmt.Errorf("vision.capture_source must be one of roblox, synthetic, auto; got %q", c.Vision.CaptureSource)
 	}
+	switch strings.ToLower(strings.TrimSpace(c.Vision.CaptureMode)) {
+	case "auto", "mss", "wgc_dxgi":
+	default:
+		return fmt.Errorf("vision.capture_mode must be one of auto, mss, wgc_dxgi; got %q", c.Vision.CaptureMode)
+	}
 	if len(c.ScreenRegions) == 0 {
 		return errors.New("screen_regions must contain at least one region")
 	}
@@ -281,11 +667,52 @@ func (c Config) Validate() error {
 			return fmt.Errorf("screen_regions.%s out of normalized [0,1] bounds: x=%v y=%v w=%v h=%v", name, r.X, r.Y, r.W, r.H)
 		}
 	}
+	if c.Automation.BeeCount < 0 || c.Automation.BeeCount > 50 {
+		return fmt.Errorf("automation.bee_count must be in [0, 50], got %d", c.Automation.BeeCount)
+	}
 	if c.Automation.PatternWidth < 1 || c.Automation.PatternWidth > 30 {
 		return fmt.Errorf("automation.pattern_width must be in [1, 30], got %d", c.Automation.PatternWidth)
 	}
 	if c.Automation.MoveSpeed <= 0 || c.Automation.MoveSpeed > 200 {
 		return fmt.Errorf("automation.move_speed must be in (0, 200], got %v", c.Automation.MoveSpeed)
+	}
+	for id, preset := range c.Presets.Saved {
+		if strings.TrimSpace(id) == "" {
+			return errors.New("presets.saved key must not be empty")
+		}
+		if preset.PatternWidth < 1 || preset.PatternWidth > 30 {
+			return fmt.Errorf("presets.saved.%s.pattern_width must be in [1, 30], got %d", id, preset.PatternWidth)
+		}
+		if preset.MoveSpeed <= 0 || preset.MoveSpeed > 200 {
+			return fmt.Errorf("presets.saved.%s.move_speed must be in (0, 200], got %v", id, preset.MoveSpeed)
+		}
+		if preset.BeeCount < 0 || preset.BeeCount > 50 {
+			return fmt.Errorf("presets.saved.%s.bee_count must be in [0, 50], got %d", id, preset.BeeCount)
+		}
+	}
+	if c.Gameplay.Planters.MaxSlots < 1 || c.Gameplay.Planters.MaxSlots > 3 {
+		return fmt.Errorf("gameplay.planters.max_slots must be in [1, 3], got %d", c.Gameplay.Planters.MaxSlots)
+	}
+	switch strings.ToLower(strings.TrimSpace(c.Gameplay.Planters.LootMode)) {
+	case "full_grown", "timed_interval", "nectar_threshold":
+	default:
+		return fmt.Errorf("gameplay.planters.loot_mode must be one of full_grown, timed_interval, nectar_threshold; got %q", c.Gameplay.Planters.LootMode)
+	}
+	switch strings.ToLower(strings.TrimSpace(c.Gameplay.Beesmas.MenuLayoutMode)) {
+	case "auto", "grid_view", "classic_list":
+	default:
+		return fmt.Errorf("gameplay.beesmas.menu_layout_mode must be one of auto, grid_view, classic_list; got %q", c.Gameplay.Beesmas.MenuLayoutMode)
+	}
+	if c.Gameplay.Beesmas.ShakerSlot < 1 || c.Gameplay.Beesmas.ShakerSlot > 7 {
+		return fmt.Errorf("gameplay.beesmas.shaker_slot must be in [1, 7], got %d", c.Gameplay.Beesmas.ShakerSlot)
+	}
+	if c.Gameplay.Tools.AutoFeedAmount < 1 || c.Gameplay.Tools.AutoFeedAmount > 10000 {
+		return fmt.Errorf("gameplay.tools.auto_feed_amount must be in [1, 10000], got %d", c.Gameplay.Tools.AutoFeedAmount)
+	}
+	switch strings.ToLower(strings.TrimSpace(c.Updates.Channel)) {
+	case "alpha", "beta", "stable":
+	default:
+		return fmt.Errorf("updates.channel must be one of alpha, beta, stable; got %q", c.Updates.Channel)
 	}
 	return nil
 }

@@ -5,6 +5,8 @@ package ui
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -33,6 +35,7 @@ func newTestBridgeServer(t *testing.T) (*Server, *ipc.Hub) {
 			DPI:         96,
 			ScaleFactor: 1.0,
 			IsFocused:   true,
+			SessionID:   1,
 		}
 	})
 	return NewServer(hub, nil), hub
@@ -40,6 +43,12 @@ func newTestBridgeServer(t *testing.T) (*Server, *ipc.Hub) {
 
 func TestBridgeCallAllRoutes(t *testing.T) {
 	srv, hub := newTestBridgeServer(t)
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[{"tag_name":"v0.6.1-alpha","name":"Release 0.6.1-alpha","draft":false,"prerelease":true,"assets":[{"name":"Projecthoney-Desktop-Windows-x64.zip","browser_download_url":"https://example.test/app.zip"},{"name":"SHA256SUMS.txt","browser_download_url":"https://example.test/sums.txt"}]}]`))
+	}))
+	defer gh.Close()
+	srv.SetUpdaterBaseURL(gh.URL)
 
 	// 1. GET /api/status
 	res, err := srv.BridgeCall("/api/status", "GET", "")
@@ -143,8 +152,55 @@ func TestBridgeCallAllRoutes(t *testing.T) {
 		t.Fatalf("GET /api/window/locate failed: %v", err)
 	}
 	winResp := res.(map[string]any)
-	if winResp["found"] != true || winResp["hwnd"] != "0xABCD" {
+	if winResp["found"] != true || winResp["hwnd"] != "0xABCD" || winResp["session_id"] != float64(1) {
 		t.Fatalf("unexpected locate window response: %+v", winResp)
+	}
+
+	// 7. GET & POST /api/presets
+	res, err = srv.BridgeCall("/api/presets", "GET", "")
+	if err != nil {
+		t.Fatalf("GET /api/presets failed: %v", err)
+	}
+	presetsResp := res.(map[string]any)
+	if presetsResp["active"] != "blue_pine_meta" {
+		t.Fatalf("unexpected active preset: %+v", presetsResp)
+	}
+	res, err = srv.BridgeCall("/api/presets", "POST", `{"op":"activate","id":"red_scorch_precise"}`)
+	if err != nil {
+		t.Fatalf("POST /api/presets activate failed: %v", err)
+	}
+	if res.(map[string]any)["active"] != "red_scorch_precise" || hub.Config().Automation.Field != "Pepper" {
+		t.Fatalf("expected active red_scorch_precise on Pepper, got %+v", res)
+	}
+
+	// 8. POST /api/gameplay/action
+	res, err = srv.BridgeCall("/api/gameplay/action", "POST", `{"action":"plan_route","payload":{"target_field":"Pine Tree"}}`)
+	if err != nil {
+		t.Fatalf("POST /api/gameplay/action failed: %v", err)
+	}
+	if res.(map[string]any)["ok"] != true || res.(map[string]any)["action"] != "plan_route" {
+		t.Fatalf("unexpected gameplay action response: %+v", res)
+	}
+
+	// 9. GET & POST /api/updates/check
+	res, err = srv.BridgeCall("/api/updates/check", "GET", "")
+	if err != nil {
+		t.Fatalf("GET /api/updates/check failed: %v", err)
+	}
+	updGet := res.(map[string]any)
+	if updGet["ok"] != true || updGet["update_available"] != true || updGet["latest_version"] != "0.6.1-alpha" {
+		t.Fatalf("unexpected GET update response: %+v", updGet)
+	}
+	res, err = srv.BridgeCall("/api/updates/check", "POST", `{"channel":"stable"}`)
+	if err != nil {
+		t.Fatalf("POST /api/updates/check failed: %v", err)
+	}
+	updPost := res.(map[string]any)
+	if updPost["ok"] != true || updPost["channel"] != "stable" || updPost["update_available"] != false {
+		t.Fatalf("unexpected POST update response: %+v", updPost)
+	}
+	if hub.Status().UpdateStatus["channel"] != "stable" {
+		t.Fatalf("expected cached update_status in hub, got %+v", hub.Status().UpdateStatus)
 	}
 }
 
@@ -164,10 +220,14 @@ func TestBridgeCallErrorsAndShutdown(t *testing.T) {
 		{"wrong method status", "/api/status", "POST", "", "not allowed"},
 		{"wrong method control", "/api/control", "GET", "", "not allowed"},
 		{"wrong method reset", "/api/config/reset", "GET", "", "not allowed"},
+		{"wrong method gameplay", "/api/gameplay/action", "GET", "", "not allowed"},
 		{"bad control action", "/api/control", "POST", `{"action":"nope"}`, "unsupported control action"},
 		{"bad control json", "/api/control", "POST", `{bad`, "invalid control JSON"},
 		{"missing overlay field", "/api/control", "POST", `{"action":"set_overlay"}`, "overlay_enabled"},
 		{"invalid config json", "/api/config", "POST", `{bad`, ""},
+		{"missing preset op", "/api/presets", "POST", `{"id":"blue_pine_meta"}`, "op is required"},
+		{"delete builtin refused", "/api/presets", "POST", `{"op":"delete","id":"blue_pine_meta"}`, "built-in"},
+		{"missing gameplay action", "/api/gameplay/action", "POST", `{"payload":{}}`, "action is required"},
 	}
 	for _, tc := range badCases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -112,7 +112,7 @@ async def lifespan(_app: FastAPI):
         await orchestrator.stop_background_loop()
 
 
-app = FastAPI(title="Projecthoney Studio — by ARX", version="0.5.0-alpha", lifespan=lifespan)
+app = FastAPI(title="Projecthoney Studio — by ARX", version="0.6.0-alpha", lifespan=lifespan)
 
 if WEB_DIR.is_dir():
     app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")

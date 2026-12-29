@@ -10,141 +10,6 @@ permissions:
   contents: read
 
 jobs:
-  standalone:
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            asset: Projecthoney.exe
-            extras: "mss pynput pyinstaller"
-          - os: ubuntu-latest
-            asset: Projecthoney-Standalone-linux-amd64
-            extras: "mss pyinstaller"
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Setup Python 3.12
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-
-      - name: Install package and build dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install . ${{ matrix.extras }}
-
-      - name: Build standalone PyInstaller executable
-        run: python scripts/build_pyinstaller.py
-
-      - name: Isolated launch verification (POSIX)
-        if: runner.os != 'Windows'
-        shell: bash
-        run: |
-          set -euo pipefail
-          CHECK_DIR="${RUNNER_TEMP}/launch-check"
-          rm -rf "$CHECK_DIR"
-          mkdir -p "$CHECK_DIR"
-          cp "dist/${{ matrix.asset }}" "$CHECK_DIR/"
-          chmod +x "$CHECK_DIR/${{ matrix.asset }}"
-          "$CHECK_DIR/${{ matrix.asset }}" --self-test
-
-      - name: Isolated launch verification (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          $checkDir = Join-Path $env:RUNNER_TEMP "launch-check"
-          if (Test-Path $checkDir) { Remove-Item -Recurse -Force $checkDir }
-          New-Item -ItemType Directory -Path $checkDir | Out-Null
-          $exe = Join-Path $checkDir "${{ matrix.asset }}"
-          Copy-Item -Path "dist/${{ matrix.asset }}" -Destination $exe -Force
-
-          $selfTestRaw = & $exe --self-test
-          if ($LASTEXITCODE -ne 0) {
-            throw "--self-test failed with exit code $LASTEXITCODE"
-          }
-          $selfTestText = ($selfTestRaw -join "`n").Trim()
-          Write-Host "self-test output: $selfTestText"
-          $parsed = $selfTestText | ConvertFrom-Json
-          if ($parsed.status -ne "ok" -or $parsed.credits -ne "ARX" -or $parsed.app -ne "Projecthoney") {
-            throw "Unexpected --self-test JSON: $selfTestText"
-          }
-
-          $proc = Start-Process -FilePath $exe -ArgumentList "--no-browser","--non-interactive","--port","8765" -WorkingDirectory $checkDir -NoNewWindow -PassThru
-          try {
-            $ready = $false
-            $deadline = (Get-Date).AddSeconds(30)
-            while ((Get-Date) -lt $deadline) {
-              if ($proc.HasExited) {
-                $logPath = Join-Path $env:LOCALAPPDATA "Projecthoney\userdata\launch.log"
-                if (Test-Path $logPath) { Write-Host "--- launch.log ---"; Get-Content $logPath }
-                throw "Projecthoney.exe exited prematurely with code $($proc.ExitCode)"
-              }
-              try {
-                $resp = Invoke-RestMethod -Uri "http://127.0.0.1:8765/api/status" -TimeoutSec 2
-                if ($resp.credits -eq "ARX") {
-                  Write-Host "Verified live HTTP server: credits=$($resp.credits)"
-                  $ready = $true
-                  break
-                }
-              } catch {
-                Start-Sleep -Milliseconds 500
-              }
-            }
-            if (-not $ready) {
-              $logPath = Join-Path $env:LOCALAPPDATA "Projecthoney\userdata\launch.log"
-              if (Test-Path $logPath) { Write-Host "--- launch.log ---"; Get-Content $logPath }
-              throw "Timed out waiting for http://127.0.0.1:8765/api/status"
-            }
-          } finally {
-            if ($proc -and -not $proc.HasExited) {
-              Get-CimInstance Win32_Process -Filter "ParentProcessId = $($proc.Id)" -ErrorAction SilentlyContinue |
-                ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-              Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
-            }
-          }
-
-      - name: Upload standalone artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: standalone-${{ matrix.asset }}
-          path: dist/${{ matrix.asset }}
-          if-no-files-found: error
-
-  webinstaller:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Setup Python 3.12
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-
-      - name: Setup Go 1.24
-        uses: actions/setup-go@v7
-        with:
-          go-version: "1.24"
-          cache: false
-
-      - name: Security scan & cross-compile Go WebInstaller launchers
-        run: |
-          python scripts/build_executables.py
-          ./dist/Projecthoney-linux-amd64 --self-test
-
-      - name: Upload WebInstaller artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: webinstaller-binaries
-          path: |
-            dist/Projecthoney-WebInstaller*
-            dist/Projecthoney-linux-amd64
-          if-no-files-found: error
-
   desktop-windows:
     runs-on: windows-latest
     steps:
@@ -275,7 +140,7 @@ jobs:
             }
             Write-Host "$Label --self-test: $stdout"
             $parsed = $stdout | ConvertFrom-Json
-            if ($parsed.status -ne "ok" -or $parsed.credits -ne "ARX" -or $parsed.version -ne "0.5.0-alpha") {
+            if ($parsed.status -ne "ok" -or $parsed.credits -ne "ARX" -or $parsed.version -ne "0.6.0-alpha") {
               throw "Unexpected --self-test JSON from $ExePath : $stdout"
             }
           }
@@ -300,7 +165,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [standalone, webinstaller, desktop-windows]
+    needs: [desktop-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -330,44 +195,28 @@ jobs:
         shell: bash
         run: |
           cat <<'EOF' > release_notes.md
-          > **Alpha Release (`v0.5.0-alpha`)** — Most Windows users only need **ONE file**: **[`Projecthoney-Desktop-Windows-x64.zip`](https://github.com/ArxLive1/Projecthoney/releases/latest/download/Projecthoney-Desktop-Windows-x64.zip)**
+          > **Work in progress — Native desktop apps are still in Alpha (`v0.6.0-alpha`).**
+          > This pre-release ships the **native Windows desktop app ONLY** (`Projecthoney-Desktop-Windows-x64.zip`) plus `SHA256SUMS.txt`.
           > 100% open-source & external AI Bee Swarm Simulator macro (**zero Roblox injection, zero cookies, zero paid cloud API keys**). **Credits: ARX.**
 
           ### Quick Start (Windows — 3 Easy Steps, No Coding Needed)
-          1. Download **`Projecthoney-Desktop-Windows-x64.zip`** below.
+          1. Download **[`Projecthoney-Desktop-Windows-x64.zip`](https://github.com/ArxLive1/Projecthoney/releases/download/v0.6.0-alpha/Projecthoney-Desktop-Windows-x64.zip)** below.
           2. Right-click the `.zip` → **Extract All…** into a folder (keep `Projecthoney-Desktop.exe`, `projecthoney-vision.exe`, and `config.json` together).
           3. Double-click **`Projecthoney-Desktop.exe`** (look for the 3-honeycomb icon). If Windows SmartScreen warns on unsigned open-source builds, click **More info → Run anyway**.
 
           **Safety Hotkeys:** **`F1`** Start / Pause · **`F2`** Toggle Transparent AI Overlay · **`F3`** Instant Emergency Stop *(also auto-pauses when Roblox loses focus)*.
 
-          ### Which Download Should I Pick?
-          | Download | Best For |
+          ### Release Assets
+          | File | Description |
           | --- | --- |
-          | **`Projecthoney-Desktop-Windows-x64.zip`** | **Recommended for Windows** — Native WebView2 desktop app (no browser tab, no localhost, no black console) with Go backend, OpenCV/ONNX vision worker, and click-through overlay |
-          | **`Projecthoney.exe`** | Windows **Beesmas 2026 & Blooms Studio** (all-in-one Python 3.12 bundle; auto-opens local Studio UI) |
-          | **`Projecthoney-macos-arm64`** | macOS Apple Silicon (M1–M4) standalone Studio binary *(attached automatically once macOS build finishes)* |
-          | **`Projecthoney-Standalone-linux-amd64`** | Linux x64 standalone Studio binary (X11 / XWayland for live desktop input) |
+          | **`Projecthoney-Desktop-Windows-x64.zip`** | Native Windows x64 WebView2 desktop app (`Projecthoney-Desktop.exe`, `projecthoney-vision.exe`, `config.json`, `README.md`) — no browser tab, no localhost ports, no console window |
+          | **`SHA256SUMS.txt`** | SHA-256 checksum for verifying download integrity |
 
-          <details>
-          <summary><strong>What's New in v0.5.0-alpha</strong></summary>
+          ### Rollback & Backup Reference
+          - Stable `v0.5.0-alpha` source snapshot is preserved on branch **`backup/v0.5.0-alpha-stable`** (`38c05dc`).
+          - Previous non-native downloads have been retired; only the native Windows desktop archive and `SHA256SUMS.txt` are distributed.
 
-          - **Alpha Release Tagging (`v0.5.0-alpha`):** Unified version across the native Go desktop app, Python OpenCV/ONNX vision worker, Studio UI, and WebInstallers.
-          - **Simplistic 3-Honeycomb App Logo:** Embedded directly inside Windows `.exe` icons, taskbar, titlebar, favicons, and READMEs.
-          - **Standalone Native Windows Desktop App (`Projecthoney-Desktop-Windows-x64.zip`):** Native WebView2 window with zero browser tabs, zero localhost ports, and anonymous `stdin`/`stdout` pipe IPC.
-          - **Beginner-Friendly GitHub Repo:** Streamlined README, quick-start guides, issue templates, and cleaned-up release history.
-          - **Node 24 CI Workflows:** Clean, warning-free builds with automated PE `Subsystem == 2`, `.rsrc` icon/manifest, and `--self-test` verification.
-
-          </details>
-
-          <details>
-          <summary><strong>Lightweight WebInstallers & Checksums (`SHA256SUMS.txt`)</strong></summary>
-
-          - **`Projecthoney-WebInstaller.exe`** / **`-macos-arm64`** / **`-macos-amd64`** / **`Projecthoney-linux-amd64`** — Tiny Go launchers that bootstrap Python 3.12 automatically via `uv`.
-          - **`SHA256SUMS.txt`** — SHA-256 checksums for verifying download integrity (also supports `--self-test` on every binary).
-
-          </details>
-
-          Need step-by-step help? Read the **[Beginner Install & Setup Guide (`INSTALL.md`)](https://github.com/ArxLive1/Projecthoney/blob/main/INSTALL.md)** or **[Desktop App Guide (`desktop/README.md`)](https://github.com/ArxLive1/Projecthoney/blob/main/desktop/README.md)**.
+          Need step-by-step help? Read the **[Desktop App Guide (`desktop/README.md`)](https://github.com/ArxLive1/Projecthoney/blob/main/desktop/README.md)**.
           EOF
 
       - name: Publish GitHub Release assets
@@ -380,53 +229,13 @@ jobs:
             gh release upload "$TAG" release_raw/* --repo "${GITHUB_REPOSITORY}" --clobber
             gh release edit "$TAG" \
               --repo "${GITHUB_REPOSITORY}" \
+              --prerelease \
               --title "Projecthoney ${TAG} — Native Windows Desktop App Alpha (by ARX)" \
               --notes-file release_notes.md
           else
             gh release create "$TAG" release_raw/* \
               --repo "${GITHUB_REPOSITORY}" \
+              --prerelease \
               --title "Projecthoney ${TAG} — Native Windows Desktop App Alpha (by ARX)" \
               --notes-file release_notes.md
           fi
-
-  standalone-macos:
-    needs: [release]
-    runs-on: macos-latest
-    timeout-minutes: 15
-    permissions:
-      contents: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Setup Python 3.12
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-
-      - name: Install package and build dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install . mss pynput pyinstaller
-
-      - name: Build standalone macOS executable
-        run: python scripts/build_pyinstaller.py
-
-      - name: Isolated launch verification (macOS)
-        shell: bash
-        run: |
-          set -euo pipefail
-          CHECK_DIR="${RUNNER_TEMP}/launch-check"
-          rm -rf "$CHECK_DIR"
-          mkdir -p "$CHECK_DIR"
-          cp "dist/Projecthoney-macos-arm64" "$CHECK_DIR/"
-          chmod +x "$CHECK_DIR/Projecthoney-macos-arm64"
-          "$CHECK_DIR/Projecthoney-macos-arm64" --self-test
-
-      - name: Upload macOS binary to published release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          TAG="${GITHUB_REF_NAME}"
-          gh release upload "$TAG" dist/Projecthoney-macos-arm64 --repo "${GITHUB_REPOSITORY}" --clobber

@@ -69,6 +69,17 @@ var allowedBridgeRoutes = map[string]map[string]bool{
 	"/api/window/locate": {
 		http.MethodGet: true,
 	},
+	"/api/presets": {
+		http.MethodGet:  true,
+		http.MethodPost: true,
+	},
+	"/api/gameplay/action": {
+		http.MethodPost: true,
+	},
+	"/api/updates/check": {
+		http.MethodGet:  true,
+		http.MethodPost: true,
+	},
 }
 
 // BridgeCall dispatches REST API routes directly in memory without opening any TCP socket.

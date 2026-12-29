@@ -25,6 +25,7 @@ REQUIRED_HIDDEN_IMPORTS = (
     "desktop.vision",
     "desktop.vision.capture",
     "desktop.vision.detector",
+    "desktop.vision.gameplay",
     "desktop.vision.overlay",
 )
 
