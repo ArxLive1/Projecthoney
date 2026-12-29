@@ -48,5 +48,13 @@
   - [x] `.venv/bin/pytest desktop/tests/ -v` -> **45 passed, 0 failed**
   - [x] `.venv/bin/pytest tests/ -v` -> **38 passed, 1 StarletteDeprecationWarning** (`profiles/blue_pine_meta.json` restored)
   - [x] Secret/email scan on diff and new files -> clean
-- [ ] **Windows GitHub CI (`desktop.yml`)** — Pending
-- [ ] **Release `v0.6.0-alpha` (`release.yml`)** — Pending
+- [x] **Windows GitHub CI (`desktop.yml`)**
+  - [x] Run [`52580233361`](https://github.com/ArxLive1/Projecthoney/actions/runs/52580233361) (`main` @ `3fd5e7f`) -> `success` in `2m4s` on `windows-latest`
+  - [x] `Projecthoney-Desktop.exe` -> `PE Subsystem = 2`, `sections = 9`, `hasRsrc = True`, `desktop-go exit=0` (`version: "0.6.0-alpha"`, `credits: "ARX"`, `status: "ok"`)
+  - [x] `projecthoney-vision.exe` -> `PE Subsystem = 2`, `sections = 7`, `hasRsrc = True`, `vision-py exit=0` (`version: "0.6.0-alpha"`, `credits: "ARX"`, OpenCV `5.1.0`, ONNX Runtime `1.32.0`, `mss_available: true`, `status: "ok"`)
+- [x] **Release `v0.6.0-alpha` (`release.yml`)**
+  - [x] Annotated tag `v0.6.0-alpha` pushed on `3fd5e7f`
+  - [x] Run [`52580659118`](https://github.com/ArxLive1/Projecthoney/actions/runs/52580659118) -> `success` (`desktop-windows` `2m15s` + `release` `45s` only; zero non-native jobs)
+  - [x] Published pre-release: [`v0.6.0-alpha`](https://github.com/ArxLive1/Projecthoney/releases/tag/v0.6.0-alpha) (`isDraft: false`, `isPrerelease: true`)
+  - [x] Assets ONLY: `Projecthoney-Desktop-Windows-x64.zip` (`100,247,732` bytes, `sha256:e72eeca8590bc4483d2774c76a62cc1cb54f178f3adfc0d3d3b18dcafc27d9bc`) and `SHA256SUMS.txt` (`103` bytes, `sha256:fb3a1d53ad75ae7a76e3abe61157f2c4dba9a45dbcd47db2d7e6924bde10dd8c`)
+  - [x] Temporary draft `v0.5.0-alpha` release & tag deleted; backup branch `backup/v0.5.0-alpha-stable` confirmed intact at `38c05dc` (`38c05dccf256622fb8f23a814f4514fd74167792`)
