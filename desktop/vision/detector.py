@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -83,6 +84,8 @@ class Detection:
     ph: int
     region: str = "field_play_area"
     source: str = "opencv"
+    track_id: int = 0
+    age_frames: int = 1
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -293,21 +296,32 @@ def _sha256_short(path: Path, length: int = 12) -> str:
     return digest.hexdigest()[:length]
 
 
+def _bundled_model_candidates(config_dir: Path) -> list[Path]:
+    """Return ordered fallback paths for the bundled default yolov8n_bss.onnx model."""
+    out: list[Path] = [
+        config_dir / "models" / "yolov8n_bss.onnx",
+        Path(sys.executable).resolve().parent / "models" / "yolov8n_bss.onnx",
+    ]
+    meipass = str(getattr(sys, "_MEIPASS", "") or "").strip()
+    if meipass:
+        out.append(Path(meipass) / "models" / "yolov8n_bss.onnx")
+    out.append(Path(__file__).resolve().parent.parent / "models" / "yolov8n_bss.onnx")
+    out.append(config_dir.parent / "models" / "yolov8n_bss.onnx")
+    return out
+
+
 def inspect_onnx_models(
     config_dir: Path,
     configured_model_path: str,
 ) -> list[dict[str, Any]]:
-    """Scan models directories and configured path for `.onnx` models."""
+    """Scan models directories, bundled locations, and configured path for `.onnx` models."""
     cfg_dir = Path(config_dir)
     candidates: list[Path] = []
     active_targets: set[str] = set()
     active_dirs: set[str] = set()
 
-    for scan_dir in (cfg_dir.parent / "models", cfg_dir / "models"):
-        if scan_dir.is_dir():
-            candidates.extend(sorted(scan_dir.glob("*.onnx")))
-
     configured = str(configured_model_path or "").strip()
+    explicit_custom_missing = False
     if configured:
         raw_p = Path(configured)
         resolved = raw_p.resolve() if raw_p.is_absolute() else (cfg_dir / raw_p).resolve()
@@ -318,6 +332,37 @@ def inspect_onnx_models(
             active_targets.add(str(resolved))
             if resolved.suffix.lower() == ".onnx" or resolved.exists():
                 candidates.append(resolved)
+            if not resolved.exists() and raw_p.name.lower() != "yolov8n_bss.onnx" and raw_p.is_absolute():
+                explicit_custom_missing = True
+
+    scan_dirs: list[Path] = [
+        cfg_dir / "models",
+        cfg_dir.parent / "models",
+    ]
+    exe_models = Path(sys.executable).resolve().parent / "models"
+    if exe_models not in scan_dirs and getattr(sys, "frozen", False):
+        scan_dirs.append(exe_models)
+    meipass = str(getattr(sys, "_MEIPASS", "") or "").strip()
+    if meipass:
+        scan_dirs.append(Path(meipass) / "models")
+
+    for scan_dir in scan_dirs:
+        if scan_dir.is_dir():
+            candidates.extend(sorted(scan_dir.glob("*.onnx")))
+
+    has_existing_default = any(
+        c.name.lower() == "yolov8n_bss.onnx" and c.is_file() for c in candidates
+    )
+    if not has_existing_default and not explicit_custom_missing:
+        for fallback in _bundled_model_candidates(cfg_dir):
+            if fallback.is_file():
+                candidates.append(fallback)
+                if not configured or Path(configured).name.lower() == "yolov8n_bss.onnx":
+                    try:
+                        active_targets.add(str(fallback.resolve()))
+                    except OSError:
+                        active_targets.add(str(fallback))
+                break
 
     seen: set[str] = set()
     results: list[dict[str, Any]] = []
@@ -587,6 +632,48 @@ _DEFAULT_HSV_PROFILES: tuple[_ColorProfile, ...] = (
         base_confidence=0.78,
         shape_hint="spike",
     ),
+    _ColorProfile(
+        label="golden_bubble",
+        ranges=(((15, 165, 165), (19, 255, 255)),),
+        min_area=100,
+        base_confidence=0.71,
+        shape_hint="round",
+    ),
+    _ColorProfile(
+        label="precise_target",
+        ranges=(((4, 95, 185), (12, 145, 255)),),
+        min_area=90,
+        base_confidence=0.73,
+        shape_hint="round",
+    ),
+    _ColorProfile(
+        label="flame_fuel",
+        ranges=(((11, 170, 190), (14, 255, 255)),),
+        min_area=100,
+        base_confidence=0.70,
+        shape_hint="any",
+    ),
+    _ColorProfile(
+        label="tide_wave",
+        ranges=(((85, 165, 150), (99, 255, 255)),),
+        min_area=100,
+        base_confidence=0.71,
+        shape_hint="any",
+    ),
+    _ColorProfile(
+        label="bloom",
+        ranges=(((148, 65, 185), (170, 118, 255)),),
+        min_area=90,
+        base_confidence=0.72,
+        shape_hint="round",
+    ),
+    _ColorProfile(
+        label="triangulate",
+        ranges=(((62, 35, 195), (81, 118, 255)),),
+        min_area=85,
+        base_confidence=0.71,
+        shape_hint="any",
+    ),
 )
 
 
@@ -717,8 +804,124 @@ class HybridCVDetector:
         return nms_boxes(detections, iou_threshold=iou_thresh)
 
 
+class TemporalTokenTracker:
+    """Lightweight IoU token tracker providing stable track_id, smoothed bboxes, and age_frames."""
+
+    def __init__(
+        self,
+        *,
+        iou_threshold: float = 0.25,
+        ema_alpha: float = 0.65,
+        max_missed: int = 4,
+    ) -> None:
+        self.iou_threshold = float(iou_threshold)
+        self.ema_alpha = max(0.1, min(1.0, float(ema_alpha)))
+        self.max_missed = max(0, int(max_missed))
+        self._next_id = 1
+        self._tracks: dict[int, dict[str, Any]] = {}
+
+    def reset(self) -> None:
+        self._tracks.clear()
+        self._next_id = 1
+
+    def update(self, detections: Sequence[Detection], frame_w: int = 0, frame_h: int = 0) -> list[Detection]:
+        if not detections:
+            stale = [tid for tid, t in self._tracks.items() if t["missed"] >= self.max_missed]
+            for tid in stale:
+                del self._tracks[tid]
+            for t in self._tracks.values():
+                t["missed"] += 1
+            return []
+
+        unmatched_tracks = set(self._tracks.keys())
+        tracked: list[Detection] = []
+        a = self.ema_alpha
+        b = 1.0 - a
+
+        for det in detections:
+            best_tid = 0
+            best_iou = self.iou_threshold
+            for tid in unmatched_tracks:
+                prev = self._tracks[tid]["det"]
+                if prev.label != det.label:
+                    continue
+                iou = _box_iou(det, prev)
+                if iou >= best_iou:
+                    best_iou = iou
+                    best_tid = tid
+
+            if best_tid:
+                unmatched_tracks.remove(best_tid)
+                tr = self._tracks[best_tid]
+                prev = tr["det"]
+                age = int(tr["age"]) + 1
+                spx = int(round(a * det.px + b * prev.px))
+                spy = int(round(a * det.py + b * prev.py))
+                spw = max(1, int(round(a * det.pw + b * prev.pw)))
+                sph = max(1, int(round(a * det.ph + b * prev.ph)))
+                if frame_w > 0 and frame_h > 0:
+                    snx = max(0.0, min(1.0, float(spx) / float(frame_w)))
+                    sny = max(0.0, min(1.0, float(spy) / float(frame_h)))
+                    snw = max(0.0, min(1.0 - snx, float(spw) / float(frame_w)))
+                    snh = max(0.0, min(1.0 - sny, float(sph) / float(frame_h)))
+                else:
+                    snx = max(0.0, min(1.0, a * det.nx + b * prev.nx))
+                    sny = max(0.0, min(1.0, a * det.ny + b * prev.ny))
+                    snw = max(0.0, min(1.0 - snx, a * det.nw + b * prev.nw))
+                    snh = max(0.0, min(1.0 - sny, a * det.nh + b * prev.nh))
+
+                out_det = Detection(
+                    label=det.label,
+                    confidence=det.confidence,
+                    nx=round(snx, 5),
+                    ny=round(sny, 5),
+                    nw=round(snw, 5),
+                    nh=round(snh, 5),
+                    px=spx,
+                    py=spy,
+                    pw=spw,
+                    ph=sph,
+                    region=det.region,
+                    source=det.source,
+                    track_id=best_tid,
+                    age_frames=age,
+                )
+                tr["det"] = out_det
+                tr["age"] = age
+                tr["missed"] = 0
+                tracked.append(out_det)
+            else:
+                tid = self._next_id
+                self._next_id += 1
+                out_det = Detection(
+                    label=det.label,
+                    confidence=det.confidence,
+                    nx=det.nx,
+                    ny=det.ny,
+                    nw=det.nw,
+                    nh=det.nh,
+                    px=det.px,
+                    py=det.py,
+                    pw=det.pw,
+                    ph=det.ph,
+                    region=det.region,
+                    source=det.source,
+                    track_id=tid,
+                    age_frames=1,
+                )
+                self._tracks[tid] = {"det": out_det, "age": 1, "missed": 0}
+                tracked.append(out_det)
+
+        for tid in list(unmatched_tracks):
+            self._tracks[tid]["missed"] += 1
+            if self._tracks[tid]["missed"] > self.max_missed:
+                del self._tracks[tid]
+
+        return tracked
+
+
 class VisionDetector:
-    """Unified detector selecting ONNX, Hybrid CV, or fused mode."""
+    """Unified detector selecting fused ONNX+OpenCV, ONNX-only, or Hybrid CV fallback."""
 
     def __init__(
         self,
@@ -728,7 +931,7 @@ class VisionDetector:
         hybrid_cv_fallback: bool = True,
         confidence_threshold: float = 0.40,
         iou_threshold: float = 0.45,
-        mode: str = "auto",
+        mode: str = "fused",
     ) -> None:
         self.confidence_threshold = float(confidence_threshold)
         self.iou_threshold = float(iou_threshold)
@@ -739,19 +942,31 @@ class VisionDetector:
             confidence_threshold=self.confidence_threshold,
             iou_threshold=self.iou_threshold,
         )
+        self.tracker = TemporalTokenTracker()
         self.onnx_detectors: list[ONNXDetector] = []
         self.loaded_models: list[str] = []
         self._load_models(model_path)
 
     def _resolve_model_path(self, model_path: str | Path | None) -> Path | None:
-        if not model_path:
-            return None
-        p = Path(model_path)
-        if not p.is_absolute():
-            candidate = (self.config_dir / p).resolve()
-            if candidate.exists():
-                return candidate
-        return p
+        if model_path:
+            p = Path(model_path)
+            if p.is_absolute():
+                if p.exists():
+                    return p
+                if p.name.lower() != "yolov8n_bss.onnx":
+                    return p
+            else:
+                candidate = (self.config_dir / p).resolve()
+                if candidate.exists():
+                    return candidate
+
+        for fallback in _bundled_model_candidates(self.config_dir):
+            if fallback.is_file():
+                return fallback
+
+        if model_path:
+            return Path(model_path)
+        return None
 
     def _load_models(self, model_path: str | Path | None) -> None:
         self.onnx_detectors = []
@@ -787,7 +1002,7 @@ class VisionDetector:
     def backend(self) -> str:
         if self.mode == "hybrid_cv":
             return "opencv"
-        if self.mode == "fused" and self.onnx_loaded:
+        if self.onnx_loaded and self.mode == "fused" and self.hybrid_cv_fallback:
             return "onnx+opencv"
         if self.onnx_loaded:
             return "onnx"
@@ -823,6 +1038,7 @@ class VisionDetector:
         confidence_threshold: float | None = None,
         iou_threshold: float | None = None,
         screen_regions: Mapping[str, Mapping[str, Any]] | None = None,
+        track: bool = True,
     ) -> list[Detection]:
         if frame is None:
             return []
@@ -833,7 +1049,7 @@ class VisionDetector:
         run_onnx = self.onnx_loaded and self.mode in ("auto", "onnx", "fused")
         run_cv = (
             self.mode == "hybrid_cv"
-            or (self.mode == "fused")
+            or (self.mode == "fused" and self.hybrid_cv_fallback)
             or (self.mode == "auto" and (not self.onnx_loaded and self.hybrid_cv_fallback))
         )
 
@@ -858,4 +1074,7 @@ class VisionDetector:
             )
         if len(results) > 1:
             results = nms_boxes(results, iou_threshold=iou)
+        if track and frame.ndim == 3:
+            fh, fw = frame.shape[:2]
+            results = self.tracker.update(results, frame_w=fw, frame_h=fh)
         return results

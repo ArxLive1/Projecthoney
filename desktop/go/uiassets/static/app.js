@@ -1,11 +1,11 @@
-// Projecthoney Desktop — Frontend Control Logic (v0.6.0-alpha)
+// Projecthoney Desktop — Frontend Control Logic (v0.7.0-alpha)
 // Created & Credited to ARX
 // SPDX-License-Identifier: MIT
 
 (() => {
   'use strict';
 
-  const APP_VERSION = '0.6.0-alpha';
+  const APP_VERSION = '0.7.0-alpha';
 
   const KEYBIND_DEFS = [
     { key: 'emergency_stop', label: 'Emergency Stop' },
@@ -66,7 +66,7 @@
     quests: { label: 'Quests', desc: 'Strict 100% turn-in & sticker guard' },
     dispensers: { label: 'Dispensers', desc: '7 free dispensers & Wealth Clock' },
     bug_runs: { label: 'Bug Runs', desc: 'Optional mob & bug run cycle' },
-    gather: { label: 'Gather', desc: 'Haste-compensated field gathering' },
+    gather: { label: 'Gather', desc: 'AI Gather & haste-compensated field play' },
   };
   const DEFAULT_TASK_ORDER = ['planters', 'beesmas', 'quests', 'dispensers', 'bug_runs', 'gather'];
 
@@ -97,12 +97,81 @@
     { id: 'glue', label: 'Glue' },
   ];
 
+  const HIVE_AI_PRESETS = {
+    blue: {
+      presetId: 'blue_pine_meta',
+      field: 'Pine Tree',
+      target_priority: ['token_link', 'pollen_bubble', 'ability_token', 'beesmas_snowflake', 'rare_drop', 'hazard'],
+      precise_target_hold: false,
+      bubble_mark_chain: true,
+    },
+    red: {
+      presetId: 'red_scorch_precise',
+      field: 'Pepper',
+      target_priority: ['precise_target', 'token_link', 'flame_fuel', 'ability_token', 'rare_drop', 'hazard'],
+      precise_target_hold: true,
+      bubble_mark_chain: true,
+    },
+    white: {
+      presetId: 'white_gummy_vector',
+      field: 'Spider',
+      target_priority: ['token_link', 'triangulate_mark', 'ability_token', 'rare_drop', 'beesmas_snowflake', 'hazard'],
+      precise_target_hold: true,
+      bubble_mark_chain: true,
+    },
+    mixed: {
+      presetId: 'mixed_progression',
+      field: 'Mountain Top',
+      target_priority: ['token_link', 'ability_token', 'rare_drop', 'beesmas_snowflake', 'pollen_bubble', 'hazard'],
+      precise_target_hold: true,
+      bubble_mark_chain: true,
+    },
+  };
+
+  const TOKEN_CATEGORY_DEFS = [
+    { key: 'token_link', label: 'Token Link' },
+    { key: 'bubbles', label: 'Bubbles & Frogs' },
+    { key: 'precise_targets', label: 'Precise & Targets' },
+    { key: 'flames', label: 'Flames & Scorch' },
+    { key: 'marks', label: 'Marks & Triangulate' },
+    { key: 'abilities', label: 'Abilities' },
+    { key: 'blooms_snowflakes', label: 'Blooms & Snowflakes' },
+    { key: 'rare_loot', label: 'Rare Loot' },
+  ];
+
+  const HOTBAR_TOY_DEFS = [
+    { key: 'snowflake', label: 'Snowflake', slot: 2, interval_sec: 180 },
+    { key: 'micro_converter', label: 'Micro-Converter', slot: 3, interval_sec: 600 },
+    { key: 'coconut', label: 'Coconut', slot: 4, interval_sec: 120 },
+    { key: 'gumdrops', label: 'Gumdrops', slot: 5, interval_sec: 90 },
+    { key: 'whirligig', label: 'Whirligig', slot: 6, interval_sec: 300 },
+  ];
+
   const BUILTIN_PRESET_IDS = new Set([
     'blue_pine_meta',
     'red_scorch_precise',
     'white_gummy_vector',
     'mixed_progression',
   ]);
+
+  const DEFAULT_TOKEN_CATS = {
+    token_link: true,
+    bubbles: true,
+    precise_targets: true,
+    flames: true,
+    marks: true,
+    abilities: true,
+    blooms_snowflakes: true,
+    rare_loot: true,
+  };
+
+  const DEFAULT_HOTBAR_TOYS = {
+    snowflake: { enabled: false, slot: 2, interval_sec: 180 },
+    micro_converter: { enabled: false, slot: 3, interval_sec: 600 },
+    coconut: { enabled: false, slot: 4, interval_sec: 120 },
+    gumdrops: { enabled: false, slot: 5, interval_sec: 90 },
+    whirligig: { enabled: false, slot: 6, interval_sec: 300 },
+  };
 
   const FALLBACK_CONFIG = {
     app: {
@@ -141,10 +210,11 @@
       confidence_threshold: 0.40,
       iou_threshold: 0.45,
       target_fps: 30,
-      model_path: '../models/yolov8n_bss.onnx',
+      model_path: 'models/yolov8n_bss.onnx',
       hybrid_cv_fallback: true,
-      overlay_enabled: false,
+      overlay_enabled: true,
       overlay_opacity: 0.88,
+      live_preview_enabled: true,
       capture_source: 'roblox',
       capture_mode: 'auto',
       hud_calibration_overlay: false,
@@ -158,13 +228,29 @@
     automation: {
       field: 'Pine Tree',
       bee_count: 45,
-      pattern: 'e_lol',
+      pattern: 'ai_gather',
+      hive_color: 'blue',
       pattern_width: 5,
       move_speed: 28.0,
       haste_compensation: true,
       custom_pattern_dsl: '',
       mouse_hold_gather: true,
       seek_detected_tokens: true,
+      auto_sprinkler: true,
+      sprinkler_slot: 1,
+      drift_compensation: true,
+      field_anchor: 'center',
+      max_drift_studs: 18,
+      eco_mode: false,
+      loot_mode: false,
+      duped_token_priority: true,
+      precise_target_hold: true,
+      bubble_mark_chain: true,
+      hazard_dodge: true,
+      auto_convert_bag: true,
+      backpack_convert_pct: 95,
+      token_category_toggles: { ...DEFAULT_TOKEN_CATS },
+      hotbar_toys: deepClone(DEFAULT_HOTBAR_TOYS),
       target_priority: [
         'token_link',
         'ability_token',
@@ -181,7 +267,7 @@
           name: 'Blue Hive — Pine Tree Meta',
           hive_color: 'blue',
           field: 'Pine Tree',
-          pattern: 'e_lol',
+          pattern: 'ai_gather',
           pattern_width: 5,
           move_speed: 31.0,
           bee_count: 50,
@@ -191,7 +277,7 @@
           name: 'Red Hive — Scorch-Saw & Precise',
           hive_color: 'red',
           field: 'Pepper',
-          pattern: 'stationary',
+          pattern: 'ai_gather',
           pattern_width: 5,
           move_speed: 33.0,
           bee_count: 50,
@@ -201,7 +287,7 @@
           name: 'White Hive — Gummyballer & Vector',
           hive_color: 'white',
           field: 'Spider',
-          pattern: 'super_cat',
+          pattern: 'ai_gather',
           pattern_width: 5,
           move_speed: 32.0,
           bee_count: 50,
@@ -211,7 +297,7 @@
           name: 'Mixed Hive — All-Round Progression',
           hive_color: 'mixed',
           field: 'Mountain Top',
-          pattern: 'e_lol',
+          pattern: 'ai_gather',
           pattern_width: 5,
           move_speed: 28.0,
           bee_count: 35,
@@ -268,6 +354,9 @@
 
   let currentConfig = deepClone(FALLBACK_CONFIG);
   let latestStatus = null;
+  let latestAuthStatus = { configured: false, unlocked: true, username: '', lock_on_startup: true, storage_path: '' };
+  let latestDiagnostics = null;
+  let lastDoctorSig = '';
   let settingsDirty = false;
   let visionDirty = false;
   let gatherDirty = false;
@@ -368,13 +457,49 @@
     slider.style.setProperty('--progress', `${pct.toFixed(1)}%`);
   }
 
+  function syncSwitchVisual(input) {
+    if (!input) return;
+    const on = Boolean(input.checked);
+    if (!hasNativeSwitch) {
+      input.setAttribute('aria-checked', String(on));
+    }
+    const row = input.closest('.switch-row');
+    if (row) row.dataset.on = String(on);
+    const toy = input.closest('.toy-card');
+    if (toy) toy.dataset.on = String(on);
+    const ctrl = input.parentElement && input.parentElement.classList.contains('switch-ctrl')
+      ? input.parentElement
+      : null;
+    const pill = ctrl ? ctrl.querySelector('.switch-state-pill') : null;
+    if (pill) {
+      pill.dataset.on = String(on);
+      pill.textContent = on ? 'ON' : 'OFF';
+    }
+  }
+
   function bindSwitchA11y(input) {
-    if (!input || hasNativeSwitch) return;
-    input.setAttribute('role', 'switch');
-    input.setAttribute('aria-checked', String(input.checked));
-    input.addEventListener('change', () => {
-      input.setAttribute('aria-checked', String(input.checked));
-    });
+    if (!input) return;
+    if (input.dataset.swBound === '1') {
+      syncSwitchVisual(input);
+      return;
+    }
+    input.dataset.swBound = '1';
+    if (!hasNativeSwitch) {
+      input.setAttribute('role', 'switch');
+    }
+    const parent = input.parentElement;
+    if (parent && !parent.classList.contains('switch-ctrl')) {
+      const wrap = document.createElement('span');
+      wrap.className = 'switch-ctrl';
+      const pill = document.createElement('span');
+      pill.className = 'switch-state-pill';
+      pill.setAttribute('aria-hidden', 'true');
+      parent.insertBefore(wrap, input);
+      wrap.appendChild(pill);
+      wrap.appendChild(input);
+    }
+    syncSwitchVisual(input);
+    input.addEventListener('change', () => syncSwitchVisual(input));
   }
 
   function syncSwitchFallback() {
@@ -387,9 +512,7 @@
   function setSwitchChecked(el, checked) {
     if (!el) return;
     el.checked = Boolean(checked);
-    if (!hasNativeSwitch) {
-      el.setAttribute('aria-checked', String(el.checked));
-    }
+    bindSwitchA11y(el);
   }
 
   function showBanner(id, message, kind = 'ok') {
@@ -462,6 +585,8 @@
     }
     if (targetPanelId === 'panel-vision') {
       drawVisionCanvas();
+    } else if (targetPanelId === 'panel-troubleshooting' && !latestDiagnostics) {
+      runDiagnosticsCheck();
     }
   }
 
@@ -596,6 +721,7 @@
       const raw = await window.__phBridgeCall(url, method, bodyStr);
       const data = typeof raw === 'string' ? (raw ? JSON.parse(raw) : null) : raw;
       if (data && data.ok === false && data.error) {
+        if (data.locked) fetchAuthStatus();
         throw new Error(data.error);
       }
       return data;
@@ -616,6 +742,7 @@
       data = null;
     }
     if (!res.ok) {
+      if (res.status === 423) fetchAuthStatus();
       const errMsg = (data && (data.error || data.message)) || `HTTP ${res.status}`;
       throw new Error(errMsg);
     }
@@ -694,7 +821,23 @@
     if (incoming.keybinds) Object.assign(base.keybinds, incoming.keybinds);
     if (incoming.safety) Object.assign(base.safety, incoming.safety);
     if (incoming.vision) Object.assign(base.vision, incoming.vision);
-    if (incoming.automation) Object.assign(base.automation, incoming.automation);
+    if (incoming.automation && typeof incoming.automation === 'object') {
+      const a = incoming.automation;
+      Object.assign(base.automation, a);
+      base.automation.token_category_toggles = {
+        ...DEFAULT_TOKEN_CATS,
+        ...(a.token_category_toggles && typeof a.token_category_toggles === 'object' ? a.token_category_toggles : {}),
+      };
+      const toys = deepClone(DEFAULT_HOTBAR_TOYS);
+      if (a.hotbar_toys && typeof a.hotbar_toys === 'object') {
+        Object.keys(toys).forEach((k) => {
+          if (a.hotbar_toys[k] && typeof a.hotbar_toys[k] === 'object') {
+            Object.assign(toys[k], a.hotbar_toys[k]);
+          }
+        });
+      }
+      base.automation.hotbar_toys = toys;
+    }
     if (incoming.updates) Object.assign(base.updates, incoming.updates);
     if (incoming.presets && typeof incoming.presets === 'object') {
       if (incoming.presets.active) base.presets.active = incoming.presets.active;
@@ -752,6 +895,8 @@
       showBanner('gather-feedback', 'Saved Gather & Presets configuration to config.json.', 'ok');
     } else if (source === 'timers') {
       showBanner('timers-feedback', 'Saved Timers & Beesmas configuration to config.json.', 'ok');
+    } else if (source === 'dashboard') {
+      appendLocalLog('ok', 'Quick switch saved to config.json.');
     } else {
       showBanner('settings-feedback', 'Saved configuration to config.json.', 'ok');
     }
@@ -1236,6 +1381,100 @@
     });
   }
 
+  function syncHiveCards(hiveColor) {
+    const color = String(hiveColor || 'blue').toLowerCase();
+    document.querySelectorAll('#hive-ai-cards .hive-card').forEach((btn) => {
+      const active = btn.dataset.hive === color;
+      btn.dataset.active = String(active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+  }
+
+  function buildTokenCategoriesGrid() {
+    const grid = byId('token-categories-grid');
+    if (!grid) return;
+    clearChildren(grid);
+    const toggles = { ...DEFAULT_TOKEN_CATS, ...(currentConfig.automation.token_category_toggles || {}) };
+    TOKEN_CATEGORY_DEFS.forEach(({ key, label }) => {
+      const lbl = document.createElement('label');
+      lbl.className = 'switch-row';
+      lbl.htmlFor = `tok-cat-${key}`;
+      const span = document.createElement('span');
+      span.textContent = label;
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.id = `tok-cat-${key}`;
+      input.setAttribute('switch', '');
+      input.dataset.tokCat = key;
+      input.checked = Boolean(toggles[key]);
+      lbl.appendChild(span);
+      lbl.appendChild(input);
+      grid.appendChild(lbl);
+      bindSwitchA11y(input);
+    });
+  }
+
+  function buildHotbarToysGrid() {
+    const grid = byId('hotbar-toys-grid');
+    if (!grid) return;
+    clearChildren(grid);
+    const toys = currentConfig.automation.hotbar_toys || DEFAULT_HOTBAR_TOYS;
+    HOTBAR_TOY_DEFS.forEach((def) => {
+      const cfg = { ...def, ...(toys[def.key] || {}) };
+      const card = makeEl('div', 'toy-card');
+      card.dataset.toyKey = def.key;
+      card.dataset.on = String(Boolean(cfg.enabled));
+
+      const head = makeEl('div', 'toy-card-head');
+      const title = document.createElement('label');
+      title.htmlFor = `toy-en-${def.key}`;
+      title.textContent = def.label;
+      const sw = document.createElement('input');
+      sw.type = 'checkbox';
+      sw.id = `toy-en-${def.key}`;
+      sw.setAttribute('switch', '');
+      sw.dataset.toyRole = 'enabled';
+      sw.setAttribute('aria-label', `Enable ${def.label} auto-use`);
+      sw.checked = Boolean(cfg.enabled);
+      head.appendChild(title);
+      head.appendChild(sw);
+
+      const fields = makeEl('div', 'toy-fields');
+      const slotLbl = document.createElement('label');
+      slotLbl.htmlFor = `toy-slot-${def.key}`;
+      slotLbl.appendChild(makeEl('span', '', 'Slot (1–7)'));
+      const slotIn = document.createElement('input');
+      slotIn.type = 'number';
+      slotIn.id = `toy-slot-${def.key}`;
+      slotIn.min = '1';
+      slotIn.max = '7';
+      slotIn.step = '1';
+      slotIn.dataset.toyRole = 'slot';
+      slotIn.value = String(clamp(cfg.slot ?? def.slot, 1, 7));
+      slotLbl.appendChild(slotIn);
+
+      const intLbl = document.createElement('label');
+      intLbl.htmlFor = `toy-int-${def.key}`;
+      intLbl.appendChild(makeEl('span', '', 'Every (sec)'));
+      const intIn = document.createElement('input');
+      intIn.type = 'number';
+      intIn.id = `toy-int-${def.key}`;
+      intIn.min = '10';
+      intIn.max = '3600';
+      intIn.step = '5';
+      intIn.dataset.toyRole = 'interval';
+      intIn.value = String(clamp(cfg.interval_sec ?? def.interval_sec, 10, 3600));
+      intLbl.appendChild(intIn);
+
+      fields.appendChild(slotLbl);
+      fields.appendChild(intLbl);
+      card.appendChild(head);
+      card.appendChild(fields);
+      grid.appendChild(card);
+      bindSwitchA11y(sw);
+    });
+  }
+
   // ---- Populate & Collect Forms ----
   function syncHotkeyBadges() {
     const kb = currentConfig.keybinds || {};
@@ -1253,8 +1492,16 @@
     setText('upd-current-ver', ver);
     syncHotkeyBadges();
 
-    setSwitchChecked(byId('quick-focus-pause-switch'), cfg.safety.pause_on_focus_loss);
+    // 8 Quick Master Switches on Dashboard
+    const auto = cfg.automation || {};
+    setSwitchChecked(byId('dash-sw-ai-gather'), (auto.pattern || 'ai_gather') === 'ai_gather' && auto.seek_detected_tokens !== false);
     setSwitchChecked(byId('quick-overlay-switch'), cfg.vision.overlay_enabled);
+    setSwitchChecked(byId('dash-sw-dipper'), auto.mouse_hold_gather !== false);
+    setSwitchChecked(byId('dash-sw-sprinkler'), auto.auto_sprinkler !== false);
+    setSwitchChecked(byId('dash-sw-drift'), auto.drift_compensation !== false);
+    setSwitchChecked(byId('dash-sw-haste'), auto.haste_compensation !== false);
+    setSwitchChecked(byId('dash-sw-convert'), auto.auto_convert_bag !== false);
+    setSwitchChecked(byId('quick-focus-pause-switch'), cfg.safety.pause_on_focus_loss);
     setText('buff-active-preset', cfg.presets.active || 'blue_pine_meta');
 
     if (!visionDirty) {
@@ -1283,35 +1530,60 @@
       const modeEl = byId('vis-capture-mode');
       if (modeEl) modeEl.value = cfg.vision.capture_mode || 'auto';
       const mdlEl = byId('vis-model-path');
-      if (mdlEl) mdlEl.value = cfg.vision.model_path || '';
+      if (mdlEl) mdlEl.value = cfg.vision.model_path || 'models/yolov8n_bss.onnx';
       setSwitchChecked(byId('vis-hybrid-switch'), cfg.vision.hybrid_cv_fallback);
       setSwitchChecked(byId('vis-hud-cal-switch'), cfg.vision.hud_calibration_overlay);
       setSwitchChecked(byId('vis-overlay-switch'), cfg.vision.overlay_enabled);
+      setSwitchChecked(byId('vis-live-preview-switch'), cfg.vision.live_preview_enabled !== false);
     }
 
     if (!gatherDirty) {
+      syncHiveCards(auto.hive_color || 'blue');
       renderPresetSelector();
       const fieldSel = byId('gather-field');
-      if (fieldSel) populateSelectOptions(fieldSel, BSS_FIELDS, cfg.automation.field || 'Pine Tree');
+      if (fieldSel) populateSelectOptions(fieldSel, BSS_FIELDS, auto.field || 'Pine Tree');
       const beeSlider = byId('gather-bee-count');
       if (beeSlider) {
-        beeSlider.value = String(clamp(cfg.automation.bee_count ?? 45, 0, 50));
+        beeSlider.value = String(clamp(auto.bee_count ?? 45, 0, 50));
         setText('gather-bee-count-val', beeSlider.value);
         setRangeProgress(beeSlider);
       }
       const patEl = byId('gather-pattern');
-      if (patEl) patEl.value = cfg.automation.pattern || 'e_lol';
+      if (patEl) patEl.value = auto.pattern || 'ai_gather';
       const pwEl = byId('gather-pattern-width');
-      if (pwEl) pwEl.value = String(cfg.automation.pattern_width ?? 5);
+      if (pwEl) pwEl.value = String(auto.pattern_width ?? 5);
       const msEl = byId('gather-move-speed');
-      if (msEl) msEl.value = String(cfg.automation.move_speed ?? 28.0);
-      setSwitchChecked(byId('gather-haste-comp'), cfg.automation.haste_compensation);
-      setSwitchChecked(byId('cfg-mouse-gather'), cfg.automation.mouse_hold_gather);
-      setSwitchChecked(byId('cfg-seek-tokens'), cfg.automation.seek_detected_tokens);
+      if (msEl) msEl.value = String(auto.move_speed ?? 28.0);
+      setSwitchChecked(byId('gather-haste-comp'), auto.haste_compensation);
+      setSwitchChecked(byId('cfg-mouse-gather'), auto.mouse_hold_gather);
+      setSwitchChecked(byId('cfg-seek-tokens'), auto.seek_detected_tokens);
+
+      setSwitchChecked(byId('ai-eco-mode'), auto.eco_mode);
+      setSwitchChecked(byId('ai-loot-mode'), auto.loot_mode);
+      setSwitchChecked(byId('ai-duped-priority'), auto.duped_token_priority !== false);
+      setSwitchChecked(byId('ai-precise-hold'), auto.precise_target_hold !== false);
+      setSwitchChecked(byId('ai-bubble-mark-chain'), auto.bubble_mark_chain !== false);
+      setSwitchChecked(byId('ai-hazard-dodge'), auto.hazard_dodge !== false);
+      setSwitchChecked(byId('ai-auto-sprinkler'), auto.auto_sprinkler !== false);
+      setSwitchChecked(byId('ai-drift-comp'), auto.drift_compensation !== false);
+      setSwitchChecked(byId('ai-auto-convert'), auto.auto_convert_bag !== false);
+
+      const spEl = byId('ai-sprinkler-slot');
+      if (spEl) spEl.value = String(clamp(auto.sprinkler_slot ?? 1, 1, 7));
+      const ancEl = byId('ai-field-anchor');
+      if (ancEl) ancEl.value = auto.field_anchor || 'center';
+      const drEl = byId('ai-max-drift');
+      if (drEl) drEl.value = String(clamp(auto.max_drift_studs ?? 18, 4, 60));
+      const bpEl = byId('ai-backpack-pct');
+      if (bpEl) bpEl.value = String(clamp(auto.backpack_convert_pct ?? 95, 50, 100));
+
       const prioEl = byId('cfg-target-priority');
-      if (prioEl) prioEl.value = (cfg.automation.target_priority || []).join(', ');
+      if (prioEl) prioEl.value = (auto.target_priority || []).join(', ');
       const dslEl = byId('gather-pattern-dsl');
-      if (dslEl) dslEl.value = cfg.automation.custom_pattern_dsl || '';
+      if (dslEl) dslEl.value = auto.custom_pattern_dsl || '';
+
+      buildTokenCategoriesGrid();
+      buildHotbarToysGrid();
 
       const tools = cfg.gameplay.tools || {};
       setSwitchChecked(byId('tool-jelly-enabled'), tools.auto_jelly_enabled);
@@ -1325,7 +1597,7 @@
       if (fAmt) fAmt.value = String(tools.auto_feed_amount ?? 50);
       setSwitchChecked(byId('tool-feed-grid-view'), tools.auto_feed_grid_view);
       setSwitchChecked(byId('tool-mm-enabled'), tools.memory_match_enabled);
-      setText('route-cost-readout', `Hive → ${cfg.automation.field || 'Pine Tree'}`);
+      setText('route-cost-readout', `Hive → ${auto.field || 'Pine Tree'}`);
     }
 
     if (!timersDirty) {
@@ -1424,25 +1696,56 @@
     cfg.vision.confidence_threshold = Number(clamp(byId('vis-conf-slider')?.value ?? 0.4, 0.05, 0.95).toFixed(2));
     cfg.vision.iou_threshold = Number(clamp(byId('vis-iou-slider')?.value ?? 0.45, 0.1, 0.9).toFixed(2));
     cfg.vision.target_fps = Math.round(clamp(byId('vis-target-fps')?.value ?? 30, 1, 120));
-    cfg.vision.model_path = (byId('vis-model-path')?.value || '').trim();
+    cfg.vision.model_path = (byId('vis-model-path')?.value || 'models/yolov8n_bss.onnx').trim();
     cfg.vision.capture_source = byId('vis-capture-source')?.value || 'roblox';
     cfg.vision.capture_mode = byId('vis-capture-mode')?.value || 'auto';
     cfg.vision.hybrid_cv_fallback = Boolean(byId('vis-hybrid-switch')?.checked);
     cfg.vision.hud_calibration_overlay = Boolean(byId('vis-hud-cal-switch')?.checked);
     cfg.vision.overlay_enabled = Boolean(byId('vis-overlay-switch')?.checked);
+    cfg.vision.live_preview_enabled = Boolean(byId('vis-live-preview-switch')?.checked);
     cfg.vision.overlay_opacity = Number(clamp(byId('vis-opacity-slider')?.value ?? 0.88, 0.1, 1.0).toFixed(2));
 
     // Gather & Automation & Tools
     cfg.automation.field = byId('gather-field')?.value || 'Pine Tree';
     cfg.automation.bee_count = Math.round(clamp(byId('gather-bee-count')?.value ?? 45, 0, 50));
-    cfg.automation.pattern = byId('gather-pattern')?.value || 'e_lol';
+    cfg.automation.pattern = byId('gather-pattern')?.value || 'ai_gather';
     cfg.automation.pattern_width = Math.round(clamp(byId('gather-pattern-width')?.value ?? 5, 1, 20));
     cfg.automation.move_speed = clamp(byId('gather-move-speed')?.value ?? 28.0, 1, 100);
     cfg.automation.haste_compensation = Boolean(byId('gather-haste-comp')?.checked);
     cfg.automation.mouse_hold_gather = Boolean(byId('cfg-mouse-gather')?.checked);
     cfg.automation.seek_detected_tokens = Boolean(byId('cfg-seek-tokens')?.checked);
+    cfg.automation.eco_mode = Boolean(byId('ai-eco-mode')?.checked);
+    cfg.automation.loot_mode = Boolean(byId('ai-loot-mode')?.checked);
+    cfg.automation.duped_token_priority = Boolean(byId('ai-duped-priority')?.checked);
+    cfg.automation.precise_target_hold = Boolean(byId('ai-precise-hold')?.checked);
+    cfg.automation.bubble_mark_chain = Boolean(byId('ai-bubble-mark-chain')?.checked);
+    cfg.automation.hazard_dodge = Boolean(byId('ai-hazard-dodge')?.checked);
+    cfg.automation.auto_sprinkler = Boolean(byId('ai-auto-sprinkler')?.checked);
+    cfg.automation.sprinkler_slot = Math.round(clamp(byId('ai-sprinkler-slot')?.value ?? 1, 1, 7));
+    cfg.automation.drift_compensation = Boolean(byId('ai-drift-comp')?.checked);
+    cfg.automation.field_anchor = byId('ai-field-anchor')?.value || 'center';
+    cfg.automation.max_drift_studs = Math.round(clamp(byId('ai-max-drift')?.value ?? 18, 4, 60));
+    cfg.automation.auto_convert_bag = Boolean(byId('ai-auto-convert')?.checked);
+    cfg.automation.backpack_convert_pct = Math.round(clamp(byId('ai-backpack-pct')?.value ?? 95, 50, 100));
     cfg.automation.target_priority = parseList(byId('cfg-target-priority')?.value);
     cfg.automation.custom_pattern_dsl = byId('gather-pattern-dsl')?.value || '';
+
+    const tokCats = {};
+    document.querySelectorAll('#token-categories-grid input[data-tok-cat]').forEach((el) => {
+      tokCats[el.dataset.tokCat] = Boolean(el.checked);
+    });
+    if (Object.keys(tokCats).length > 0) cfg.automation.token_category_toggles = tokCats;
+
+    const toys = {};
+    document.querySelectorAll('#hotbar-toys-grid .toy-card[data-toy-key]').forEach((card) => {
+      const k = card.dataset.toyKey;
+      toys[k] = {
+        enabled: Boolean(card.querySelector('[data-toy-role="enabled"]')?.checked),
+        slot: Math.round(clamp(card.querySelector('[data-toy-role="slot"]')?.value ?? 2, 1, 7)),
+        interval_sec: Math.round(clamp(card.querySelector('[data-toy-role="interval"]')?.value ?? 180, 10, 3600)),
+      };
+    });
+    if (Object.keys(toys).length > 0) cfg.automation.hotbar_toys = toys;
 
     cfg.gameplay.tools = {
       auto_jelly_enabled: Boolean(byId('tool-jelly-enabled')?.checked),
@@ -1843,6 +2146,273 @@
     });
   }
 
+  // ---- On-Device Local Account Lock ----
+  function renderAuthStatus(auth) {
+    if (!auth || typeof auth !== 'object') return;
+    latestAuthStatus = auth;
+    const configured = Boolean(auth.configured);
+    const unlocked = Boolean(auth.unlocked);
+    const locked = configured && !unlocked;
+
+    const hdrBtn = byId('btn-account-header');
+    if (hdrBtn) {
+      hdrBtn.dataset.configured = String(configured);
+      hdrBtn.dataset.locked = String(locked);
+      if (!configured) hdrBtn.textContent = 'Account: Local Lock';
+      else if (locked) hdrBtn.textContent = 'Locked';
+      else hdrBtn.textContent = `User: ${auth.username || 'Local'}`;
+    }
+
+    const pill = byId('local-auth-state-pill');
+    if (pill) {
+      if (!configured) { pill.textContent = 'Not Configured'; pill.dataset.ok = 'false'; }
+      else if (locked) { pill.textContent = 'Locked'; pill.dataset.ok = 'error'; }
+      else { pill.textContent = `Unlocked · ${auth.username || 'Local'}`; pill.dataset.ok = 'true'; }
+    }
+    if (auth.storage_path) setText('local-auth-storage-path', auth.storage_path);
+    const lockNowBtn = byId('btn-local-auth-lock-now');
+    if (lockNowBtn) lockNowBtn.disabled = !configured || locked;
+    const startSw = byId('local-auth-startup-lock');
+    if (startSw && document.activeElement !== startSw) {
+      setSwitchChecked(startSw, configured ? auth.lock_on_startup !== false : true);
+    }
+    const userIn = byId('local-auth-username');
+    if (userIn && !userIn.value && auth.username) userIn.value = auth.username;
+    const curPw = byId('local-auth-current-password');
+    if (curPw) curPw.required = configured;
+
+    const dlg = byId('local-auth-lock-dialog');
+    if (!dlg) return;
+    if (locked) {
+      const unlockUser = byId('unlock-username');
+      if (unlockUser && !unlockUser.value && auth.username) unlockUser.value = auth.username;
+      if (!dlg.open && typeof dlg.showModal === 'function') {
+        dlg.showModal();
+      }
+    } else if (dlg.open && typeof dlg.close === 'function') {
+      dlg.close();
+      hideBanner('unlock-error-msg');
+      const pw = byId('unlock-password');
+      if (pw) pw.value = '';
+    }
+  }
+
+  function initLockDialog() {
+    const dlg = byId('local-auth-lock-dialog');
+    if (!dlg) return;
+    // Fallback for engines without closedby="none": block Esc dismissal while locked.
+    dlg.addEventListener('cancel', (e) => {
+      if (latestAuthStatus && latestAuthStatus.configured && !latestAuthStatus.unlocked) {
+        e.preventDefault();
+      }
+    });
+  }
+
+  async function fetchAuthStatus() {
+    try {
+      const res = await apiFetch('/api/auth/status', { method: 'GET' });
+      const st = res && res.auth_status ? res.auth_status : res;
+      if (st && typeof st.configured === 'boolean') renderAuthStatus(st);
+    } catch {
+      // Ignore if backend unavailable yet
+    }
+  }
+
+  // ---- AI Gather Telemetry, Vision Health & Live Camera Preview ----
+  function renderAITelemetry(snap) {
+    const gp = snap.gameplay || {};
+    const ag = gp.ai_guidance || snap.ai_guidance || {};
+    const input = snap.input || {};
+    const hive = String(ag.hive_color || input.active_hive_mode || currentConfig.automation.hive_color || 'blue').toLowerCase();
+    const badge = byId('dash-hive-badge');
+    if (badge) {
+      badge.dataset.hive = hive;
+      badge.textContent = `${hive.toUpperCase()} HIVE AI`;
+    }
+    const locked = ag.locked_label || input.last_target || 'Scanning…';
+    setText('dash-ai-target', locked);
+    const confVal = ag.locked_target && typeof ag.locked_target.confidence === 'number'
+      ? `${(ag.locked_target.confidence * 100).toFixed(0)}%`
+      : '—';
+    setText('dash-ai-conf', confVal);
+    setText('dash-ai-step', ag.action_step || input.active_step || 'idle');
+
+    const bagRaw = typeof ag.bag_fill_pct === 'number'
+      ? ag.bag_fill_pct
+      : (typeof input.bag_fill_pct === 'number' ? input.bag_fill_pct : 0);
+    const bagPct = clamp(Math.round(bagRaw), 0, 100);
+    setText('dash-bag-pct', `${bagPct}%`);
+    const bagFill = byId('dash-bag-fill');
+    if (bagFill) {
+      bagFill.style.inlineSize = `${bagPct}%`;
+      bagFill.dataset.high = String(bagPct >= (currentConfig.automation.backpack_convert_pct || 95));
+    }
+
+    const spPill = byId('dash-sprinkler-pill');
+    if (spPill) {
+      const placed = Boolean(input.sprinkler_placed);
+      spPill.dataset.ok = placed ? 'true' : 'false';
+      spPill.textContent = placed ? 'Sprinkler: Placed' : 'Sprinkler: Pending';
+    }
+    const ovPill = byId('dash-overlay-pill');
+    if (ovPill) {
+      const ovOn = Boolean(snap.overlay_active);
+      ovPill.dataset.ok = ovOn ? 'true' : 'warn';
+      ovPill.textContent = ovOn ? 'Overlay: Active' : 'Overlay: Off';
+    }
+  }
+
+  function renderVisionHealth(vh, snap) {
+    const h = vh && typeof vh === 'object' ? vh : {};
+    const backend = String(h.capture_backend || snap.vision_backend || currentConfig.vision.capture_mode || 'auto');
+    const onnxPill = byId('vh-onnx-pill');
+    if (onnxPill) {
+      const ok = Boolean(h.onnx_loaded);
+      onnxPill.dataset.ok = ok ? 'true' : 'warn';
+      onnxPill.textContent = ok ? 'ONNX Loaded' : 'ONNX: Fallback CV';
+    }
+    const capPill = byId('vh-capture-pill');
+    if (capPill) {
+      capPill.dataset.ok = h.is_black_frame ? 'error' : 'true';
+      capPill.textContent = h.is_black_frame ? `Capture: BLACK (${backend})` : `Capture: ${backend}`;
+    }
+    const brPill = byId('vh-brightness-pill');
+    if (brPill) {
+      const br = typeof h.frame_brightness === 'number' ? h.frame_brightness.toFixed(1) : '—';
+      brPill.dataset.ok = h.is_black_frame ? 'error' : 'true';
+      brPill.textContent = `Brightness: ${br}`;
+    }
+    const resPill = byId('vh-res-pill');
+    if (resPill) {
+      const resOk = h.resolution_ok !== false;
+      resPill.dataset.ok = resOk ? 'true' : 'warn';
+      resPill.textContent = resOk ? `Resolution OK${h.resolution_label ? ' (' + h.resolution_label + ')' : ''}` : `Screen Too Small${h.resolution_label ? ' (' + h.resolution_label + ')' : ''}`;
+    }
+    const ovPill = byId('vh-overlay-pill');
+    if (ovPill) {
+      ovPill.dataset.ok = h.overlay_active ? 'true' : 'false';
+      ovPill.textContent = `Overlay: ${h.overlay_backend || 'auto'}`;
+    }
+  }
+
+  function renderPreviewFrame(dataUri) {
+    const img = byId('vision-preview-img');
+    const empty = byId('vision-preview-empty');
+    if (!img || !empty) return;
+    if (typeof dataUri === 'string' && dataUri.startsWith('data:image/')) {
+      if (img.src !== dataUri) img.src = dataUri;
+      img.hidden = false;
+      empty.hidden = true;
+    } else if (!img.getAttribute('src')) {
+      img.hidden = true;
+      empty.hidden = false;
+    }
+  }
+
+  // ---- 12-Check Interactive Auto-Troubleshooter ----
+  const CHECK_BADGE_LABELS = { pass: 'PASS', warn: 'CHECK', fail: 'FIX NEEDED' };
+
+  function renderDiagnostics(report) {
+    if (!report || typeof report !== 'object') return;
+    latestDiagnostics = report;
+    const checks = Array.isArray(report.checks) ? report.checks : [];
+    const total = report.total_checks || checks.length || 12;
+    const passed = report.score_passed ?? checks.filter((c) => c.status === 'pass').length;
+
+    const banner = byId('doctor-banner');
+    if (banner) banner.dataset.status = report.overall_status || 'attention';
+    setText('doctor-score', `${passed} / ${total} Checks Passing`);
+    setText('doctor-summary', report.summary_plain_english || 'System check complete.');
+
+    const fixAllBtn = byId('btn-autofix-all');
+    if (fixAllBtn) fixAllBtn.disabled = (report.fixable_count ?? 0) === 0;
+
+    const grid = byId('doctor-grid');
+    if (!grid) return;
+    const sig = JSON.stringify(checks.map((c) => [c.id, c.status, c.summary, c.fix_id, c.can_auto_fix]));
+    if (sig === lastDoctorSig && grid.children.length === checks.length) return;
+    lastDoctorSig = sig;
+    clearChildren(grid);
+
+    checks.forEach((c) => {
+      const st = c.status === 'pass' || c.status === 'warn' || c.status === 'fail' ? c.status : 'warn';
+      const card = makeEl('article', 'check-card');
+      card.dataset.status = st;
+
+      const head = makeEl('div', 'check-card-head');
+      head.appendChild(makeEl('h3', 'check-title', c.title || c.id || 'Check'));
+      const badge = makeEl('span', 'check-badge', CHECK_BADGE_LABELS[st] || 'CHECK');
+      badge.dataset.status = st;
+      head.appendChild(badge);
+      card.appendChild(head);
+
+      card.appendChild(makeEl('p', 'check-text', c.summary || ''));
+      if (c.detail) card.appendChild(makeEl('p', 'check-fix-note', `What it means: ${c.detail}`));
+      if (c.how_to_fix && st !== 'pass') card.appendChild(makeEl('p', 'check-fix-note', `How to fix: ${c.how_to_fix}`));
+
+      if (c.can_auto_fix && c.fix_id && st !== 'pass') {
+        const btn = makeEl('button', 'btn btn-sm btn-primary', 'Auto-Fix Now');
+        btn.type = 'button';
+        btn.addEventListener('click', () => applyDiagnosticFix(c.fix_id, c.title || c.fix_id));
+        card.appendChild(btn);
+      }
+      grid.appendChild(card);
+    });
+  }
+
+  async function runDiagnosticsCheck() {
+    try {
+      const res = await apiFetch('/api/diagnostics/run', { method: 'GET' });
+      const report = res && res.diagnostics ? res.diagnostics : res;
+      renderDiagnostics(report);
+      showBanner('doctor-feedback', `System check finished: ${report.score_passed ?? 0} / ${report.total_checks ?? 12} checks passing.`, report.overall_status === 'healthy' ? 'ok' : 'warn');
+    } catch (err) {
+      showBanner('doctor-feedback', `Diagnostics failed: ${err.message}`, 'error');
+    }
+  }
+
+  async function applyDiagnosticFix(fixId, label) {
+    try {
+      const res = await apiFetch('/api/diagnostics/autofix', {
+        method: 'POST',
+        body: JSON.stringify({ fix_id: fixId }),
+      });
+      if (res && res.config) {
+        currentConfig = mergeConfig(res.config);
+        populateConfigForms(currentConfig);
+      }
+      if (res && res.diagnostics) renderDiagnostics(res.diagnostics);
+      if (res && res.status) renderStatus(res.status);
+      showBanner('doctor-feedback', res?.message || `Applied Auto-Fix: ${label || fixId}.`, 'ok');
+    } catch (err) {
+      showBanner('doctor-feedback', `Auto-Fix failed: ${err.message}`, 'error');
+    }
+  }
+
+  async function copyDiagnosticReport() {
+    const r = latestDiagnostics;
+    if (!r) {
+      showBanner('doctor-feedback', 'Run Full System Check first to generate a report.', 'warn');
+      return;
+    }
+    const win = latestStatus?.window || {};
+    const lines = [
+      `Projecthoney Desktop v${currentConfig.app.version || APP_VERSION} Diagnostic Report (ARX)`,
+      `Overall: ${r.overall_status || 'unknown'} (${r.score_passed ?? 0}/${r.total_checks ?? 12} passing)`,
+      `Summary: ${r.summary_plain_english || ''}`,
+      `Window: ${win.found ? `${win.client_w}x${win.client_h} @ ${win.dpi || 96} DPI (session ${win.session_id ?? 0})` : 'Not found'}`,
+      `Pattern: ${currentConfig.automation.pattern} | Hive: ${currentConfig.automation.hive_color || 'blue'} | Model: ${currentConfig.vision.model_path}`,
+      '--- Checks ---',
+      ...(Array.isArray(r.checks) ? r.checks.map((c) => `[${String(c.status || '').toUpperCase()}] ${c.title}: ${c.summary}`) : []),
+    ];
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      showBanner('doctor-feedback', 'Copied diagnostic report to clipboard.', 'ok');
+    } catch {
+      showBanner('doctor-feedback', 'Clipboard unavailable. Run system check inside the desktop app or copy manually.', 'warn');
+    }
+  }
+
   function renderStatus(snap) {
     if (!snap || typeof snap !== 'object') return;
     latestStatus = snap;
@@ -1914,6 +2484,11 @@
     setText('vis-overlay-status', snap.overlay_active ? 'Active' : 'Inactive');
     setText('vis-det-count', String(detections.length));
 
+    if (snap.auth_status) renderAuthStatus(snap.auth_status);
+    renderAITelemetry(snap);
+    renderVisionHealth(snap.vision_health, snap);
+    renderPreviewFrame(snap.preview_frame || snap.gameplay?.preview_frame);
+    if (snap.diagnostics) renderDiagnostics(snap.diagnostics);
     if (snap.gameplay) renderGameplaySnapshot(snap.gameplay);
     if (Array.isArray(snap.models)) renderModelsTable(snap.models);
     if (snap.update_status) renderUpdateResult(snap.update_status);
@@ -2105,17 +2680,60 @@
     byId('btn-estop-header')?.addEventListener('click', triggerEmergencyStop);
     byId('btn-locate-window')?.addEventListener('click', locateWindowNow);
 
+    const saveQuickSwitch = async (mutateFn) => {
+      const cfg = deepClone(currentConfig);
+      mutateFn(cfg);
+      try {
+        await saveConfigObject(cfg, 'dashboard');
+      } catch (err) {
+        appendLocalLog('error', `Quick switch save failed: ${err.message}`);
+        populateConfigForms(currentConfig);
+      }
+    };
+    byId('dash-sw-ai-gather')?.addEventListener('change', (e) => {
+      const on = e.target.checked;
+      saveQuickSwitch((cfg) => {
+        cfg.automation.pattern = on ? 'ai_gather' : 'e_lol';
+        cfg.automation.seek_detected_tokens = on;
+      });
+    });
     byId('quick-overlay-switch')?.addEventListener('change', (e) => {
       const enabled = e.target.checked;
       currentConfig.vision.overlay_enabled = enabled;
       setSwitchChecked(byId('vis-overlay-switch'), enabled);
       sendControl({ action: 'set_overlay', overlay_enabled: enabled });
+      saveQuickSwitch((cfg) => { cfg.vision.overlay_enabled = enabled; });
     });
-    byId('quick-focus-pause-switch')?.addEventListener('change', async (e) => {
-      const cfg = deepClone(currentConfig);
-      cfg.safety.pause_on_focus_loss = e.target.checked;
-      try { await saveConfigObject(cfg, 'settings'); }
-      catch (err) { appendLocalLog('error', `Failed to save focus-loss toggle: ${err.message}`); }
+    byId('dash-sw-dipper')?.addEventListener('change', (e) => saveQuickSwitch((cfg) => { cfg.automation.mouse_hold_gather = e.target.checked; }));
+    byId('dash-sw-sprinkler')?.addEventListener('change', (e) => saveQuickSwitch((cfg) => { cfg.automation.auto_sprinkler = e.target.checked; }));
+    byId('dash-sw-drift')?.addEventListener('change', (e) => saveQuickSwitch((cfg) => { cfg.automation.drift_compensation = e.target.checked; }));
+    byId('dash-sw-haste')?.addEventListener('change', (e) => saveQuickSwitch((cfg) => { cfg.automation.haste_compensation = e.target.checked; }));
+    byId('dash-sw-convert')?.addEventListener('change', (e) => saveQuickSwitch((cfg) => { cfg.automation.auto_convert_bag = e.target.checked; }));
+    byId('quick-focus-pause-switch')?.addEventListener('change', (e) => saveQuickSwitch((cfg) => { cfg.safety.pause_on_focus_loss = e.target.checked; }));
+
+    // 1-Click Hive AI Mode Cards
+    document.querySelectorAll('#hive-ai-cards .hive-card').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const hive = btn.dataset.hive || 'blue';
+        const presetMeta = HIVE_AI_PRESETS[hive] || HIVE_AI_PRESETS.blue;
+        const cfg = deepClone(currentConfig);
+        cfg.automation.hive_color = hive;
+        cfg.automation.pattern = 'ai_gather';
+        cfg.automation.seek_detected_tokens = true;
+        cfg.automation.field = presetMeta.field;
+        cfg.automation.target_priority = presetMeta.target_priority.slice();
+        cfg.automation.precise_target_hold = presetMeta.precise_target_hold;
+        cfg.automation.bubble_mark_chain = presetMeta.bubble_mark_chain;
+        if (cfg.presets.saved && cfg.presets.saved[presetMeta.presetId]) {
+          cfg.presets.active = presetMeta.presetId;
+        }
+        try {
+          await saveConfigObject(cfg, 'gather');
+          showBanner('gather-feedback', `Switched to ${hive.toUpperCase()} Hive AI mode (${presetMeta.field}).`, 'ok');
+        } catch (err) {
+          showBanner('gather-feedback', `Hive AI switch failed: ${err.message}`, 'error');
+        }
+      });
     });
 
     // Presets & Gather
@@ -2295,8 +2913,22 @@
     wireRange('vis-iou-slider', 'vis-iou-val');
     wireRange('vis-opacity-slider', 'vis-opacity-val');
 
-    ['vis-target-fps', 'vis-capture-source', 'vis-capture-mode', 'vis-model-path', 'vis-hybrid-switch', 'vis-hud-cal-switch'].forEach((id) => {
+    ['vis-target-fps', 'vis-capture-source', 'vis-capture-mode', 'vis-model-path', 'vis-hybrid-switch', 'vis-hud-cal-switch', 'vis-live-preview-switch'].forEach((id) => {
       byId(id)?.addEventListener('change', () => setDirtyFlag('vision', true));
+    });
+    byId('vis-live-preview-switch')?.addEventListener('change', async (e) => {
+      const cfg = deepClone(currentConfig);
+      cfg.vision.live_preview_enabled = e.target.checked;
+      try { await saveConfigObject(cfg, 'vision'); }
+      catch (err) { appendLocalLog('error', `Failed to save preview toggle: ${err.message}`); }
+    });
+    byId('btn-capture-preview')?.addEventListener('click', async () => {
+      try {
+        await sendGameplayAction('capture_preview', {});
+        appendLocalLog('info', 'Requested immediate camera preview snapshot.');
+      } catch (err) {
+        appendLocalLog('error', `Capture test frame failed: ${err.message}`);
+      }
     });
     byId('vis-overlay-switch')?.addEventListener('change', (e) => {
       const enabled = e.target.checked;
@@ -2315,6 +2947,125 @@
         appendLocalLog('info', 'Requested .onnx model scan.');
       } catch (err) {
         appendLocalLog('error', `Model refresh failed: ${err.message}`);
+      }
+    });
+
+    // Self-Troubleshooter (12-check Auto-Doctor)
+    byId('btn-run-diagnostics')?.addEventListener('click', runDiagnosticsCheck);
+    byId('btn-autofix-all')?.addEventListener('click', () => applyDiagnosticFix('fix_all', 'All Fixable Issues'));
+    byId('btn-copy-diagnostics')?.addEventListener('click', copyDiagnosticReport);
+
+    // Header Account Chip & Password Visibility Toggles
+    byId('btn-account-header')?.addEventListener('click', async () => {
+      if (latestAuthStatus && latestAuthStatus.configured && latestAuthStatus.unlocked) {
+        try {
+          const res = await apiFetch('/api/auth/lock', { method: 'POST', body: '{}' });
+          renderAuthStatus(res?.auth_status || res);
+        } catch (err) {
+          appendLocalLog('error', `Lock failed: ${err.message}`);
+        }
+        return;
+      }
+      const settingsTab = byId('tab-btn-settings');
+      if (settingsTab) selectTab(settingsTab, { focus: false, scroll: true });
+      byId('local-account-section')?.scrollIntoView({ behavior: prefersReducedMotion ? 'auto' : 'smooth', block: 'start' });
+    });
+
+    document.querySelectorAll('.pwd-toggle-btn[data-pwd-target]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const input = byId(btn.dataset.pwdTarget);
+        if (!input) return;
+        const showing = input.type === 'text';
+        input.type = showing ? 'password' : 'text';
+        btn.setAttribute('aria-pressed', String(!showing));
+        btn.textContent = showing ? 'Show' : 'Hide';
+        btn.setAttribute('aria-label', showing ? 'Show password' : 'Hide password');
+      });
+    });
+
+    // On-Device Local Account Forms
+    byId('local-auth-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hideBanner('local-auth-feedback');
+      const username = (byId('local-auth-username')?.value || '').trim();
+      const current_password = byId('local-auth-current-password')?.value || '';
+      const new_password = byId('local-auth-new-password')?.value || '';
+      const lock_on_startup = Boolean(byId('local-auth-startup-lock')?.checked);
+      try {
+        const res = await apiFetch('/api/auth/setup', {
+          method: 'POST',
+          body: JSON.stringify({ username, current_password, new_password, lock_on_startup }),
+        });
+        if (res?.auth_status) renderAuthStatus(res.auth_status);
+        if (res?.status) renderStatus(res.status);
+        const curEl = byId('local-auth-current-password');
+        const newEl = byId('local-auth-new-password');
+        if (curEl) curEl.value = '';
+        if (newEl) newEl.value = '';
+        showBanner('local-auth-feedback', 'On-device local account saved securely on this PC.', 'ok');
+      } catch (err) {
+        showBanner('local-auth-feedback', `Account update failed: ${err.message}`, 'error');
+      }
+    });
+
+    byId('local-auth-startup-lock')?.addEventListener('change', async (e) => {
+      if (!latestAuthStatus?.configured || !latestAuthStatus?.unlocked) return;
+      try {
+        const res = await apiFetch('/api/auth/toggle-startup-lock', {
+          method: 'POST',
+          body: JSON.stringify({ lock_on_startup: e.target.checked }),
+        });
+        if (res?.auth_status) renderAuthStatus(res.auth_status);
+      } catch (err) {
+        showBanner('local-auth-feedback', `Startup lock toggle failed: ${err.message}`, 'error');
+        setSwitchChecked(e.target, !e.target.checked);
+      }
+    });
+
+    byId('btn-local-auth-lock-now')?.addEventListener('click', async () => {
+      try {
+        const res = await apiFetch('/api/auth/lock', { method: 'POST', body: '{}' });
+        if (res?.auth_status) renderAuthStatus(res.auth_status);
+      } catch (err) {
+        showBanner('local-auth-feedback', `Lock failed: ${err.message}`, 'error');
+      }
+    });
+
+    byId('btn-local-auth-reset')?.addEventListener('click', async () => {
+      const confirm_phrase = (byId('local-auth-reset-input')?.value || '').trim();
+      try {
+        const res = await apiFetch('/api/auth/reset-local', {
+          method: 'POST',
+          body: JSON.stringify({ confirm_phrase }),
+        });
+        if (res?.auth_status) renderAuthStatus(res.auth_status);
+        if (res?.status) renderStatus(res.status);
+        const inp = byId('local-auth-reset-input');
+        if (inp) inp.value = '';
+        const det = byId('local-auth-reset-details');
+        if (det) det.open = false;
+        showBanner('local-auth-feedback', 'Local lock reset on this PC. Your config.json presets were preserved.', 'ok');
+      } catch (err) {
+        showBanner('local-auth-feedback', `Reset failed: ${err.message}`, 'error');
+      }
+    });
+
+    byId('local-auth-unlock-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hideBanner('unlock-error-msg');
+      const username = (byId('unlock-username')?.value || '').trim();
+      const password = byId('unlock-password')?.value || '';
+      try {
+        const res = await apiFetch('/api/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({ username, password }),
+        });
+        if (res?.auth_status) renderAuthStatus(res.auth_status);
+        if (res?.status) renderStatus(res.status);
+        fetchConfig();
+        runDiagnosticsCheck();
+      } catch (err) {
+        showBanner('unlock-error-msg', `Unlock failed: ${err.message}`, 'error');
       }
     });
 
@@ -2352,6 +3103,7 @@
     initTabs();
     initAccordion();
     initShutdownDialog();
+    initLockDialog();
     initCanvasCursor();
     buildKeybindGrid();
     populateConfigForms(currentConfig);
@@ -2363,13 +3115,17 @@
       const netRow = byId('headless-network-row');
       if (netRow) netRow.hidden = true;
       disableBrowserisms();
+      fetchAuthStatus();
       fetchConfig();
       refreshStatusOnce();
+      runDiagnosticsCheck();
       return;
     }
 
+    fetchAuthStatus();
     fetchConfig();
     refreshStatusOnce();
+    runDiagnosticsCheck();
     startPolling();
     connectWebSocket();
   }

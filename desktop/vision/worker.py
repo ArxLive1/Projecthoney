@@ -45,10 +45,11 @@ from desktop.vision.capture import (
     SyntheticRobloxCapture,
     WindowRect,
     enable_dpi_awareness,
+    encode_preview_data_uri,
     mss_available,
 )
 from desktop.vision.detector import VisionDetector, inspect_onnx_models
-from desktop.vision.gameplay import GameplayEngine
+from desktop.vision.gameplay import GameplayEngine, build_vision_health
 from desktop.vision.overlay import TransparentOverlay
 
 DEFAULT_WS_URL = "ws://127.0.0.1:8787/ws/vision"
@@ -286,8 +287,16 @@ def _run_self_test() -> int:
     overlay = TransparentOverlay(enabled=False, force_headless=False)
     try:
         headless_fallback = overlay.is_headless
+        overlay_backend = overlay.backend_name
     finally:
         overlay.close()
+
+    cfg_dir = (
+        Path(sys.executable).resolve().parent
+        if getattr(sys, "frozen", False)
+        else Path(__file__).resolve().parent.parent
+    )
+    det = VisionDetector(model_path="models/yolov8n_bss.onnx", config_dir=cfg_dir)
 
     payload = {
         "app": APP_NAME,
@@ -295,8 +304,11 @@ def _run_self_test() -> int:
         "credits": __credits__,
         "opencv_version": getattr(cv2, "__version__", "unavailable"),
         "onnxruntime_version": getattr(ort, "__version__", "unavailable") if ort else "unavailable",
+        "onnx_model_bundled": bool(det.onnx_loaded),
+        "loaded_models": list(det.loaded_models),
         "mss_available": bool(mss_available()),
         "overlay_headless_fallback": bool(headless_fallback),
+        "overlay_backend": overlay_backend,
         "status": "ok",
     }
     print(json.dumps(payload), flush=True)
@@ -335,7 +347,7 @@ class VisionWorker:
         vision_cfg = self._vision_cfg()
         self.target_fps = self._resolve_fps(vision_cfg)
         self.detector = VisionDetector(
-            model_path=vision_cfg.get("model_path", "../models/yolov8n_bss.onnx"),
+            model_path=vision_cfg.get("model_path", "models/yolov8n_bss.onnx"),
             config_dir=self.config_dir,
             hybrid_cv_fallback=bool(vision_cfg.get("hybrid_cv_fallback", True)),
             confidence_threshold=float(vision_cfg.get("confidence_threshold", 0.40)),
@@ -345,6 +357,7 @@ class VisionWorker:
         self.gameplay = GameplayEngine(
             self.config,
             model_inspector=self._inspect_models,
+            preview_builder=self._build_preview_snapshot,
             models=self.models,
             cv_interval_sec=0.25,
         )
@@ -353,14 +366,21 @@ class VisionWorker:
             opacity=float(vision_cfg.get("overlay_opacity", 0.88)),
             force_headless=self.no_overlay,
         )
+        self.overlay.hud_calibration = bool(vision_cfg.get("hud_calibration_overlay", False))
+        self.overlay.hive_mode = self.gameplay.ai_gather.hive_color.upper()
+
         self._active_source_name = ""
         self._active_capture_opts: tuple[str, bool] = ("auto", True)
         self._capture: RobloxWindowCapture | SyntheticRobloxCapture | None = None
         self._send_lock: asyncio.Lock | None = None
         self._last_rect: WindowRect = WindowRect()
+        self._last_frame: Any = None
         self._last_detections: list[dict[str, Any]] = []
         self._last_infer_ms: float = 0.0
         self._last_fps: float = 0.0
+        self._last_preview_ts: float = 0.0
+        self._preview_interval_sec: float = 1.0
+        self._last_preview_frame: str = ""
         self._rebuild_capture(self._desired_source_name())
 
     def _vision_cfg(self) -> dict[str, Any]:
@@ -376,7 +396,7 @@ class VisionWorker:
         return raw if isinstance(raw, dict) else None
 
     def _configured_model_path(self) -> str:
-        return str(self._vision_cfg().get("model_path", "../models/yolov8n_bss.onnx") or "")
+        return str(self._vision_cfg().get("model_path", "models/yolov8n_bss.onnx") or "")
 
     def _inspect_models(self) -> list[dict[str, Any]]:
         models = inspect_onnx_models(self.config_dir, self._configured_model_path())
@@ -395,6 +415,71 @@ class VisionWorker:
         if self.source_override:
             return self.source_override.lower()
         return str(self._vision_cfg().get("capture_source", "auto")).lower()
+
+    def _build_preview_snapshot(self) -> str:
+        frame = self._last_frame
+        if frame is None and self._capture is not None:
+            captured, rect = self._capture.capture()
+            if captured is not None:
+                frame = captured
+                self._last_frame = captured
+                if isinstance(rect, WindowRect):
+                    self._last_rect = rect
+                dets = self.detector.detect(captured, screen_regions=self._screen_regions())
+                self._last_detections = [d.to_dict() for d in dets]
+                self.gameplay.process_frame(
+                    captured,
+                    detections=self._last_detections,
+                    state=self.state,
+                    force=True,
+                )
+        if frame is None:
+            return ""
+        hud_regs = self._screen_regions() if self._vision_cfg().get("hud_calibration_overlay", False) else None
+        locked = self.gameplay.last_ai_guidance.get("locked_target")
+        uri = encode_preview_data_uri(
+            frame,
+            self._last_detections,
+            locked_target=locked,
+            hud_regions=hud_regs,
+            max_width=320,
+        )
+        if uri:
+            self._last_preview_frame = uri
+            self._last_preview_ts = time.monotonic()
+            self.gameplay.set_preview_frame(uri)
+        return uri
+
+    def _collect_vision_health(self, det_count: int) -> dict[str, Any]:
+        cap = self._capture
+        if cap is not None and hasattr(cap, "capture_diagnostics"):
+            diag = cap.capture_diagnostics()
+        else:
+            diag = {
+                "frame_brightness": 0.0,
+                "is_black_frame": False,
+                "resolution_ok": False,
+                "resolution_label": "0x0",
+                "active_capture_backend": "unavailable",
+                "capture_hint": "Capture backend not initialized.",
+            }
+        health = build_vision_health(
+            onnx_loaded=self.detector.onnx_loaded,
+            loaded_models=self.detector.loaded_models,
+            capture_backend=diag.get("active_capture_backend", "unavailable"),
+            frame_brightness=float(diag.get("frame_brightness", 0.0)),
+            is_black_frame=bool(diag.get("is_black_frame", False)),
+            resolution_ok=bool(diag.get("resolution_ok", False)),
+            resolution_label=str(diag.get("resolution_label", "0x0")),
+            overlay_active=bool(self.overlay.enabled),
+            overlay_backend=self.overlay.backend_name,
+            detections_count=det_count,
+            ai_gather_active=(self.gameplay.pattern_name == "ai_gather"),
+            active_hive_mode=self.gameplay.ai_gather.hive_color,
+            capture_hint=str(diag.get("capture_hint", "")),
+        )
+        self.gameplay.set_vision_health(health)
+        return health
 
     def _rebuild_capture(self, mode: str) -> None:
         mode = mode.lower()
@@ -451,7 +536,10 @@ class VisionWorker:
         self.models = self._inspect_models()
         self.gameplay.models = list(self.models)
         self.gameplay.update_from_config(new_cfg)
+        self.overlay.hive_mode = self.gameplay.ai_gather.hive_color.upper()
         if not self.no_overlay:
+            if "hud_calibration_overlay" in v:
+                self.overlay.hud_calibration = bool(v["hud_calibration_overlay"])
             if "overlay_opacity" in v:
                 self.overlay.set_opacity(float(v["overlay_opacity"]))
             if "overlay_enabled" in v:
@@ -465,10 +553,12 @@ class VisionWorker:
             "credits": __credits__,
             "backend": self.detector.backend,
             "onnx_loaded": self.detector.onnx_loaded,
+            "onnx_model_bundled": bool(self.detector.onnx_loaded),
             "loaded_models": list(self.detector.loaded_models),
             "models": list(self.models),
             "opencv_version": getattr(cv2, "__version__", ""),
             "overlay_supported": not self.no_overlay,
+            "overlay_backend": self.overlay.backend_name,
         }
 
     def _build_detections_payload(
@@ -479,8 +569,10 @@ class VisionWorker:
         fps: float,
         infer_ms: float,
         action_result: dict[str, Any] | None = None,
+        preview_frame: str = "",
     ) -> dict[str, Any]:
         self.seq += 1
+        health = self._collect_vision_health(len(objects))
         payload: dict[str, Any] = {
             "type": "detections",
             "seq": self.seq,
@@ -491,8 +583,13 @@ class VisionWorker:
             "overlay_active": bool(self.overlay.enabled),
             "window": rect.to_dict(),
             "objects": objects,
+            "ai_guidance": dict(self.gameplay.last_ai_guidance),
+            "vision_health": health,
             "gameplay": self.gameplay.snapshot(),
         }
+        chosen_preview = preview_frame or self._last_preview_frame
+        if chosen_preview:
+            payload["preview_frame"] = chosen_preview
         if action_result is not None:
             payload["action_result"] = action_result
         return payload
@@ -522,19 +619,25 @@ class VisionWorker:
                     self.apply_config_update(cfg)
                 if "state" in msg:
                     self.state = str(msg["state"])
+                    self.gameplay.set_state(self.state)
             elif mtype == "gameplay_action":
                 action = str(msg.get("action", "") or "")
                 raw_payload = msg.get("payload")
                 action_payload = raw_payload if isinstance(raw_payload, dict) else {}
                 result = self.gameplay.handle_action(action, action_payload)
-                if action.strip().lower() == "inspect_models":
+                act_l = action.strip().lower()
+                if act_l == "inspect_models":
                     self.models = list(self.gameplay.models)
+                forced_preview = ""
+                if act_l == "capture_preview" and isinstance(result.get("result"), dict):
+                    forced_preview = str(result["result"].get("preview_frame", "") or "")
                 status_payload = self._build_detections_payload(
                     rect=self._last_rect,
                     objects=list(self._last_detections),
                     fps=self._last_fps,
                     infer_ms=self._last_infer_ms,
                     action_result=result,
+                    preview_frame=forced_preview,
                 )
                 try:
                     await self._send_json(ws, status_payload)
@@ -543,11 +646,13 @@ class VisionWorker:
             elif mtype == "state_update":
                 self.state = str(msg.get("state", self.state))
                 self.emergency_stopped = bool(msg.get("emergency_stopped", self.emergency_stopped))
+                self.gameplay.set_state(self.state)
                 if self.emergency_stopped or self.state in ("emergency_stopped", "paused_focus_loss"):
                     self.overlay.clear()
             elif mtype == "emergency_stop":
                 self.state = "emergency_stopped"
                 self.emergency_stopped = True
+                self.gameplay.set_state(self.state)
                 self.overlay.clear()
             elif mtype == "shutdown":
                 self.stop_event.set()
@@ -570,27 +675,61 @@ class VisionWorker:
 
             infer_start = time.monotonic()
             if frame is not None and rect.found and not rect.is_minimized:
+                self._last_frame = frame
                 detections = self.detector.detect(
                     frame,
                     screen_regions=self._screen_regions(),
                 )
-                self.gameplay.process_frame(frame)
+                det_dicts = [d.to_dict() for d in detections]
+                self.gameplay.process_frame(
+                    frame,
+                    detections=det_dicts,
+                    state=self.state,
+                )
             else:
                 detections = []
+                det_dicts = []
             infer_ms = (time.monotonic() - infer_start) * 1000.0
 
+            locked_target = self.gameplay.last_ai_guidance.get("locked_target")
+            hud_cal = bool(self._vision_cfg().get("hud_calibration_overlay", False))
             if self.overlay.enabled and not self.emergency_stopped:
-                self.overlay.update(detections, rect)
-            elif self.overlay.last_drawn:
+                self.overlay.update(
+                    detections,
+                    rect,
+                    locked_target=locked_target,
+                    hud_regions=self._screen_regions(),
+                    hud_calibration=hud_cal,
+                    hive_mode=self.gameplay.ai_gather.hive_color,
+                )
+            elif self.overlay.last_drawn or self.overlay.target_vector is not None:
                 self.overlay.clear()
 
+            # Throttled (~1 Hz) annotated JPEG preview when enabled or explicitly requested
             now = time.monotonic()
+            preview_uri = ""
+            live_preview_on = bool(self._vision_cfg().get("live_preview_enabled", False))
+            want_preview = self.gameplay.consume_preview_request() or (
+                live_preview_on and (now - self._last_preview_ts) >= self._preview_interval_sec
+            )
+            if want_preview and frame is not None and rect.found and not rect.is_minimized:
+                preview_uri = encode_preview_data_uri(
+                    frame,
+                    det_dicts,
+                    locked_target=locked_target,
+                    hud_regions=(self._screen_regions() if hud_cal else None),
+                    max_width=320,
+                )
+                if preview_uri:
+                    self._last_preview_frame = preview_uri
+                    self._last_preview_ts = now
+                    self.gameplay.set_preview_frame(preview_uri)
+
             dt = max(1e-4, now - prev_frame_ts)
             prev_frame_ts = now
             inst_fps = 1.0 / dt
             ema_fps = inst_fps if ema_fps == 0.0 else (ema_fps * 0.8 + inst_fps * 0.2)
 
-            det_dicts = [d.to_dict() for d in detections]
             self._last_rect = rect
             self._last_detections = det_dicts
             self._last_fps = ema_fps
@@ -601,6 +740,7 @@ class VisionWorker:
                 objects=det_dicts,
                 fps=ema_fps,
                 infer_ms=infer_ms,
+                preview_frame=preview_uri,
             )
 
             try:

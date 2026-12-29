@@ -80,6 +80,31 @@ var allowedBridgeRoutes = map[string]map[string]bool{
 		http.MethodGet:  true,
 		http.MethodPost: true,
 	},
+	"/api/diagnostics/run": {
+		http.MethodGet:  true,
+		http.MethodPost: true,
+	},
+	"/api/diagnostics/autofix": {
+		http.MethodPost: true,
+	},
+	"/api/auth/status": {
+		http.MethodGet: true,
+	},
+	"/api/auth/setup": {
+		http.MethodPost: true,
+	},
+	"/api/auth/login": {
+		http.MethodPost: true,
+	},
+	"/api/auth/lock": {
+		http.MethodPost: true,
+	},
+	"/api/auth/toggle-startup-lock": {
+		http.MethodPost: true,
+	},
+	"/api/auth/reset-local": {
+		http.MethodPost: true,
+	},
 }
 
 // BridgeCall dispatches REST API routes directly in memory without opening any TCP socket.

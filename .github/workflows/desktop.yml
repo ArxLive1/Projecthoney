@@ -60,6 +60,8 @@ jobs:
           Copy-Item -Path desktop\dist\projecthoney-vision.exe -Destination desktop\package\projecthoney-vision.exe -Force
           Copy-Item -Path desktop\config.json -Destination desktop\package\config.json -Force
           Copy-Item -Path desktop\README.md -Destination desktop\package\README.md -Force
+          New-Item -ItemType Directory -Force -Path desktop\package\models | Out-Null
+          if (Test-Path desktop\models) { Copy-Item -Path desktop\models\* -Destination desktop\package\models\ -Recurse -Force }
 
       - name: Verify PE GUI subsystem, .rsrc section, and --self-test outputs
         shell: pwsh
@@ -141,8 +143,11 @@ jobs:
             }
             Write-Host "$Label --self-test: $stdout"
             $parsed = $stdout | ConvertFrom-Json
-            if ($parsed.status -ne "ok" -or $parsed.credits -ne "ARX" -or $parsed.version -ne "0.6.0-alpha") {
+            if ($parsed.status -ne "ok" -or $parsed.credits -ne "ARX" -or $parsed.version -ne "0.7.0-alpha") {
               throw "Unexpected --self-test JSON from $ExePath : $stdout"
+            }
+            if ($Label -eq "vision-py" -and $parsed.onnx_model_bundled -ne $true) {
+              throw "Expected onnx_model_bundled=true in vision-py --self-test JSON from $ExePath : $stdout"
             }
           }
 

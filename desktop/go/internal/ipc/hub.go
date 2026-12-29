@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
@@ -17,7 +19,9 @@ import (
 	"time"
 
 	"github.com/ArxLive1/Projecthoney/desktop/go/internal/config"
+	"github.com/ArxLive1/Projecthoney/desktop/go/internal/diagnostics"
 	"github.com/ArxLive1/Projecthoney/desktop/go/internal/input"
+	"github.com/ArxLive1/Projecthoney/desktop/go/internal/localauth"
 	"github.com/ArxLive1/Projecthoney/desktop/go/internal/window"
 	"github.com/ArxLive1/Projecthoney/desktop/go/internal/ws"
 )
@@ -29,10 +33,12 @@ const (
 	StatePausedFocusLoss  = "paused_focus_loss"
 	StateEmergencyStopped = "emergency_stopped"
 
-	maxLogEntries  = 200
-	uiChannelCap   = 1
-	visionChanCap  = 8
-	uiBroadcastInt = 250 * time.Millisecond
+	maxLogEntries       = 200
+	uiChannelCap        = 1
+	visionChanCap       = 8
+	uiBroadcastInt      = 250 * time.Millisecond
+	maxPreviewFrameLen  = 200 * 1024
+	previewFrameDataURI = "data:image/jpeg;base64,"
 
 	pipeScannerInitBuf = 64 * 1024
 	pipeScannerMaxBuf  = 2 * 1024 * 1024
@@ -79,8 +85,12 @@ type StatusSnapshot struct {
 	LoadedModels     []string            `json:"loaded_models"`
 	OpenCVVersion    string              `json:"opencv_version"`
 	Gameplay         map[string]any      `json:"gameplay,omitempty"`
+	VisionHealth     map[string]any      `json:"vision_health,omitempty"`
+	PreviewFrame     string              `json:"preview_frame,omitempty"`
 	Models           []map[string]any    `json:"models"`
 	UpdateStatus     map[string]any      `json:"update_status,omitempty"`
+	AuthStatus       localauth.Status    `json:"auth_status"`
+	Diagnostics      diagnostics.Report  `json:"diagnostics"`
 	Window           window.WindowInfo   `json:"window"`
 	Input            input.StatsSnapshot `json:"input"`
 	Detections       []Detection         `json:"detections"`
@@ -116,6 +126,9 @@ type Hub struct {
 	shutdownFn func()
 	locateFn   func(titles, procs []string) window.WindowInfo
 
+	authMu sync.RWMutex
+	auth   *localauth.Manager
+
 	mu               sync.RWMutex
 	cfg              config.Config
 	state            string
@@ -133,7 +146,10 @@ type Hub struct {
 	loadedModels     []string
 	openCVVersion    string
 	overlaySupported bool
+	shiftLockStuck   bool
 	gameplay         map[string]any
+	visionHealth     map[string]any
+	previewFrame     string
 	models           []map[string]any
 	updateStatus     map[string]any
 
@@ -147,6 +163,23 @@ type Hub struct {
 	nativeUISubs  map[*nativeUISub]struct{}
 }
 
+func newDefaultAuthManager(configPath string) *localauth.Manager {
+	trimmed := strings.TrimSpace(configPath)
+	if trimmed == "" {
+		return localauth.NewInMemoryManager()
+	}
+	absCfg, errCfg := filepath.Abs(trimmed)
+	absTmp, errTmp := filepath.Abs(os.TempDir())
+	if errCfg == nil && errTmp == nil {
+		sep := string(os.PathSeparator)
+		cleanTmp := strings.TrimRight(absTmp, sep) + sep
+		if strings.HasPrefix(absCfg, cleanTmp) {
+			return localauth.NewManager(filepath.Join(filepath.Dir(absCfg), "local_account.json"))
+		}
+	}
+	return localauth.NewManager(localauth.DefaultAccountPath())
+}
+
 // NewHub initializes a state hub wired to an input controller and config file path.
 func NewHub(cfg config.Config, configPath string, inputCtrl *input.Controller) *Hub {
 	cfg.Normalize()
@@ -157,6 +190,7 @@ func NewHub(cfg config.Config, configPath string, inputCtrl *input.Controller) *
 		configPath:    configPath,
 		inputCtrl:     inputCtrl,
 		locateFn:      window.LocateRobloxWindow,
+		auth:          newDefaultAuthManager(configPath),
 		cfg:           cfg.Clone(),
 		state:         StateIdle,
 		stateReason:   "Ready",
@@ -188,6 +222,124 @@ func (h *Hub) SetWindowLocator(fn func(titles, procs []string) window.WindowInfo
 		h.locateFn = fn
 	}
 	h.mu.Unlock()
+}
+
+// SetAuthManager overrides the on-device local account manager (used by tests or host wiring).
+func (h *Hub) SetAuthManager(m *localauth.Manager) {
+	if m == nil {
+		return
+	}
+	h.authMu.Lock()
+	h.auth = m
+	h.authMu.Unlock()
+	h.pushUIStatus()
+}
+
+// AuthManager returns the active local account lock manager.
+func (h *Hub) AuthManager() *localauth.Manager {
+	h.authMu.RLock()
+	defer h.authMu.RUnlock()
+	return h.auth
+}
+
+// AuthStatus returns the safe public snapshot of the local account lock state.
+func (h *Hub) AuthStatus() localauth.Status {
+	mgr := h.AuthManager()
+	if mgr == nil {
+		return localauth.Status{Unlocked: true}
+	}
+	return mgr.Status()
+}
+
+// IsAuthLocked reports whether a configured local account currently locks mutating controls.
+func (h *Hub) IsAuthLocked() bool {
+	mgr := h.AuthManager()
+	if mgr == nil {
+		return false
+	}
+	return mgr.IsLocked()
+}
+
+// NotifyStatusChanged pushes an updated status snapshot to WS and native UI subscribers.
+func (h *Hub) NotifyStatusChanged() {
+	h.pushUIStatus()
+}
+
+func (h *Hub) diagnosticInput(authSt localauth.Status) diagnostics.Input {
+	h.mu.RLock()
+	cfg := h.cfg.Clone()
+	loaded := append([]string(nil), h.loadedModels...)
+	in := diagnostics.Input{
+		Config:           cfg,
+		ConfigPath:       h.configPath,
+		VisionConnected:  h.visionConnected,
+		VisionBackend:    h.visionBackend,
+		VisionFPS:        h.visionFPS,
+		ONNXLoaded:       h.onnxLoaded,
+		LoadedModels:     loaded,
+		OverlayActive:    h.overlayActive,
+		EmergencyStopped: h.emergencyStopped,
+		ShiftLockStuck:   h.shiftLockStuck,
+		VisionHealth:     cloneMapAny(h.visionHealth),
+		Window:           h.lastWindow,
+		AuthStatus:       authSt,
+	}
+	h.mu.RUnlock()
+	return in
+}
+
+// Diagnostics runs the 12-check beginner Auto-Doctor against current live state.
+func (h *Hub) Diagnostics() diagnostics.Report {
+	return diagnostics.Evaluate(h.diagnosticInput(h.AuthStatus()))
+}
+
+// ApplyDiagnosticFix applies one safe Auto-Doctor fix (or "fix_all"), persists config, and optionally clears F3 latch.
+func (h *Hub) ApplyDiagnosticFix(fixID string) (config.Config, string, bool, diagnostics.Report, error) {
+	in := h.diagnosticInput(h.AuthStatus())
+	nextCfg, msg, wantClearEstop, err := diagnostics.ApplyAutoFix(fixID, in.Config)
+	if err != nil {
+		return config.Config{}, "", false, diagnostics.Report{}, err
+	}
+	// When running fix_all during an active black-frame condition, also switch capture mode to window_direct.
+	if strings.EqualFold(strings.TrimSpace(fixID), "fix_all") {
+		if isBlack, ok := in.VisionHealth["is_black_frame"].(bool); ok && isBlack {
+			nextCfg.Vision.CaptureMode = "window_direct"
+			if !strings.Contains(msg, "window_direct") {
+				msg = strings.TrimSuffix(msg, ".") + " Also switched capture mode to window_direct."
+			}
+		}
+	}
+
+	var saved config.Config
+	if strings.EqualFold(strings.TrimSpace(fixID), "clear_estop_latch") {
+		saved = h.Config()
+	} else {
+		saved, err = h.UpdateConfig(nextCfg)
+		if err != nil {
+			return config.Config{}, "", false, diagnostics.Report{}, err
+		}
+	}
+
+	clearedEstop := false
+	if wantClearEstop {
+		h.mu.Lock()
+		if h.emergencyStopped {
+			h.emergencyStopped = false
+			h.state = StateIdle
+			h.stateReason = "Emergency stop latch cleared by Auto-Doctor"
+			clearedEstop = true
+		}
+		win := h.lastWindow
+		h.mu.Unlock()
+		if clearedEstop {
+			h.inputCtrl.SetState(StateIdle, false)
+			h.broadcastStateUpdate(StateIdle, false, win)
+		}
+	}
+
+	h.AddLog("info", "Auto-Doctor: "+msg)
+	h.pushUIStatus()
+	return saved, msg, clearedEstop, h.Diagnostics(), nil
 }
 
 // RequestShutdown broadcasts shutdown to vision workers and triggers the host shutdown handler.
@@ -576,6 +728,9 @@ func fillPresetDefaults(p config.PresetEntry, fallbackName string) config.Preset
 }
 
 func applyPresetToAutomation(cfg *config.Config, p config.PresetEntry) {
+	if hc := strings.ToLower(strings.TrimSpace(p.HiveColor)); hc == "blue" || hc == "red" || hc == "white" || hc == "mixed" {
+		cfg.Automation.HiveColor = hc
+	}
 	if strings.TrimSpace(p.Field) != "" {
 		cfg.Automation.Field = p.Field
 	}
@@ -812,6 +967,7 @@ func cloneMapJSON(src map[string]any) map[string]any {
 // Status returns a consistent point-in-time snapshot for /api/status and /ws/ui.
 func (h *Hub) Status() StatusSnapshot {
 	inStats := h.inputCtrl.Stats()
+	authStatus := h.AuthStatus()
 
 	h.mu.RLock()
 	dets := make([]Detection, len(h.detections))
@@ -821,8 +977,25 @@ func (h *Hub) Status() StatusSnapshot {
 	loadedModels := make([]string, len(h.loadedModels))
 	copy(loadedModels, h.loadedModels)
 	gameplay := cloneMapAny(h.gameplay)
+	visionHealth := cloneMapAny(h.visionHealth)
+	previewFrame := h.previewFrame
 	models := cloneSliceMapAny(h.models)
 	updateStatus := cloneMapAny(h.updateStatus)
+	diagIn := diagnostics.Input{
+		Config:           h.cfg.Clone(),
+		ConfigPath:       h.configPath,
+		VisionConnected:  h.visionConnected,
+		VisionBackend:    h.visionBackend,
+		VisionFPS:        h.visionFPS,
+		ONNXLoaded:       h.onnxLoaded,
+		LoadedModels:     append([]string(nil), h.loadedModels...),
+		OverlayActive:    h.overlayActive,
+		EmergencyStopped: h.emergencyStopped,
+		ShiftLockStuck:   h.shiftLockStuck,
+		VisionHealth:     cloneMapAny(h.visionHealth),
+		Window:           h.lastWindow,
+		AuthStatus:       authStatus,
+	}
 	snap := StatusSnapshot{
 		App:              h.cfg.App.Name,
 		Version:          h.cfg.App.Version,
@@ -840,8 +1013,11 @@ func (h *Hub) Status() StatusSnapshot {
 		LoadedModels:     loadedModels,
 		OpenCVVersion:    h.openCVVersion,
 		Gameplay:         gameplay,
+		VisionHealth:     visionHealth,
+		PreviewFrame:     previewFrame,
 		Models:           models,
 		UpdateStatus:     updateStatus,
+		AuthStatus:       authStatus,
 		Window:           h.lastWindow,
 		Input:            inStats,
 		Detections:       dets,
@@ -849,6 +1025,7 @@ func (h *Hub) Status() StatusSnapshot {
 		ConfigPath:       h.configPath,
 	}
 	h.mu.RUnlock()
+	snap.Diagnostics = diagnostics.Evaluate(diagIn)
 	if snap.Detections == nil {
 		snap.Detections = []Detection{}
 	}
@@ -1247,7 +1424,21 @@ type visionEnvelope struct {
 	Window           *window.WindowInfo `json:"window"`
 	Objects          []Detection        `json:"objects"`
 	Gameplay         map[string]any     `json:"gameplay"`
+	VisionHealth     map[string]any     `json:"vision_health"`
+	PreviewFrame     string             `json:"preview_frame"`
+	AIGuidance       *input.AIGuidance  `json:"ai_guidance"`
 	Models           []map[string]any   `json:"models"`
+}
+
+func sanitizePreviewFrame(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || len(trimmed) > maxPreviewFrameLen {
+		return ""
+	}
+	if !strings.HasPrefix(trimmed, previewFrameDataURI) {
+		return ""
+	}
+	return trimmed
 }
 
 func (h *Hub) handleVisionMessage(payload []byte) {
@@ -1272,6 +1463,12 @@ func (h *Hub) handleVisionMessage(payload []byte) {
 		}
 		if env.Gameplay != nil {
 			h.gameplay = cloneMapAny(env.Gameplay)
+		}
+		if env.VisionHealth != nil {
+			h.visionHealth = cloneMapAny(env.VisionHealth)
+			if stuck, ok := env.VisionHealth["shift_lock_stuck"].(bool); ok {
+				h.shiftLockStuck = stuck
+			}
 		}
 		h.mu.Unlock()
 		h.AddLog("info", fmt.Sprintf("Vision hello: backend=%s onnx=%v cv=%s", env.Backend, env.ONNXLoaded, env.OpenCVVersion))
@@ -1303,12 +1500,41 @@ func (h *Hub) handleVisionMessage(payload []byte) {
 		if env.Gameplay != nil {
 			h.gameplay = cloneMapAny(env.Gameplay)
 		}
+		var vh map[string]any
+		if env.VisionHealth != nil {
+			vh = env.VisionHealth
+		} else if env.Gameplay != nil {
+			if nested, ok := env.Gameplay["vision_health"].(map[string]any); ok {
+				vh = nested
+			}
+		}
+		if vh != nil {
+			h.visionHealth = cloneMapAny(vh)
+			if stuck, ok := vh["shift_lock_stuck"].(bool); ok {
+				h.shiftLockStuck = stuck
+			}
+			if onnxOK, ok := vh["onnx_loaded"].(bool); ok {
+				h.onnxLoaded = onnxOK
+			}
+		}
+		rawPreview := env.PreviewFrame
+		if rawPreview == "" && env.Gameplay != nil {
+			if nestedPreview, ok := env.Gameplay["preview_frame"].(string); ok {
+				rawPreview = nestedPreview
+			}
+		}
+		if safePreview := sanitizePreviewFrame(rawPreview); safePreview != "" {
+			h.previewFrame = safePreview
+		}
 		if env.Models != nil {
 			h.models = cloneSliceMapAny(env.Models)
 		}
 		priorities := append([]string(nil), h.cfg.Automation.TargetPriority...)
 		h.mu.Unlock()
 
+		if env.AIGuidance != nil {
+			h.inputCtrl.EnqueueAIGuidance(*env.AIGuidance)
+		}
 		best := pickPriorityTarget(env.Objects, priorities)
 		if best != nil {
 			h.inputCtrl.EnqueueTarget(&input.DetectionRef{

@@ -5,6 +5,8 @@ package input
 
 import (
 	"context"
+	"math"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -16,6 +18,9 @@ const (
 	defaultQueueCap  = 16
 	defaultTickEvery = 50 * time.Millisecond
 	targetFreshTTL   = 2 * time.Second
+	maxPendingTaps   = 16
+	minTapMS         = 20
+	maxTapMS         = 120
 )
 
 // Backend abstracts OS-level keyboard/mouse injection and virtual test backends.
@@ -40,20 +45,48 @@ type DetectionRef struct {
 	Region     string  `json:"region"`
 }
 
+// KeyTap describes a discrete short key press executed non-blockingly across ticks.
+type KeyTap struct {
+	Key string `json:"key"`
+	MS  int    `json:"ms"`
+}
+
+// AIGuidance carries per-frame steering, sniper hold, and discrete tap actions from AI gather.
+type AIGuidance struct {
+	Mode        string   `json:"mode"`
+	HiveColor   string   `json:"hive_color"`
+	LockedLabel string   `json:"locked_label"`
+	ActionStep  string   `json:"action_step"`
+	MoveKeys    []string `json:"move_keys"`
+	TapKeys     []KeyTap `json:"tap_keys"`
+	SpeedScale  float64  `json:"speed_scale"`
+	BagFillPct  float64  `json:"bag_fill_pct"`
+}
+
 // StatsSnapshot represents input telemetry exposed via /api/status and /ws/ui.
 type StatsSnapshot struct {
-	HeldKeys   []string `json:"held_keys"`
-	MouseDown  bool     `json:"mouse_down"`
-	QueueDepth int      `json:"queue_depth"`
-	TicksTotal uint64   `json:"ticks_total"`
-	ActiveStep string   `json:"active_step"`
-	LastTarget string   `json:"last_target"`
+	HeldKeys        []string `json:"held_keys"`
+	MouseDown       bool     `json:"mouse_down"`
+	QueueDepth      int      `json:"queue_depth"`
+	TicksTotal      uint64   `json:"ticks_total"`
+	ActiveStep      string   `json:"active_step"`
+	LastTarget      string   `json:"last_target"`
+	SprinklerPlaced bool     `json:"sprinkler_placed"`
+	LastActionTap   string   `json:"last_action_tap"`
+	ActiveHiveMode  string   `json:"active_hive_mode"`
+	BagFillPct      float64  `json:"bag_fill_pct"`
+}
+
+type activeKeyTap struct {
+	key   string
+	until time.Time
 }
 
 type commandKind int
 
 const (
 	cmdTarget commandKind = iota + 1
+	cmdAIGuidance
 	cmdConfig
 	cmdState
 	cmdRelease
@@ -63,6 +96,8 @@ type command struct {
 	kind             commandKind
 	target           *DetectionRef
 	targetAt         time.Time
+	guidance         *AIGuidance
+	guidanceAt       time.Time
 	cfg              config.Config
 	state            string
 	emergencyStopped bool
@@ -83,6 +118,14 @@ type Controller struct {
 	lastTarget       string
 	latestTarget     *DetectionRef
 	latestTargetAt   time.Time
+	latestGuidance   *AIGuidance
+	latestGuidanceAt time.Time
+	pendingTaps      []KeyTap
+	activeTap        *activeKeyTap
+	sprinklerPlaced  bool
+	lastActionTap    string
+	activeHiveMode   string
+	bagFillPct       float64
 	patternStep      int
 	tickInterval     time.Duration
 }
@@ -92,13 +135,18 @@ func NewController(backend Backend, cfg config.Config) *Controller {
 	if backend == nil {
 		backend = NewBackend()
 	}
+	hive := strings.TrimSpace(cfg.Automation.HiveColor)
+	if hive == "" {
+		hive = "blue"
+	}
 	return &Controller{
-		backend:      backend,
-		cmdCh:        make(chan command, defaultQueueCap),
-		cfg:          cfg.Clone(),
-		state:        "idle",
-		activeStep:   "idle",
-		tickInterval: defaultTickEvery,
+		backend:        backend,
+		cmdCh:          make(chan command, defaultQueueCap),
+		cfg:            cfg.Clone(),
+		state:          "idle",
+		activeStep:     "idle",
+		activeHiveMode: hive,
+		tickInterval:   defaultTickEvery,
 	}
 }
 
@@ -134,11 +182,37 @@ func (c *Controller) EnqueueTarget(ref *DetectionRef) {
 	})
 }
 
+// EnqueueAIGuidance submits the latest AI gather guidance and optional discrete key taps non-blockingly.
+func (c *Controller) EnqueueAIGuidance(g AIGuidance) {
+	cp := AIGuidance{
+		Mode:        strings.TrimSpace(g.Mode),
+		HiveColor:   strings.ToLower(strings.TrimSpace(g.HiveColor)),
+		LockedLabel: strings.TrimSpace(g.LockedLabel),
+		ActionStep:  strings.TrimSpace(g.ActionStep),
+		SpeedScale:  g.SpeedScale,
+		BagFillPct:  g.BagFillPct,
+	}
+	if len(g.MoveKeys) > 0 {
+		cp.MoveKeys = append([]string(nil), g.MoveKeys...)
+	}
+	if len(g.TapKeys) > 0 {
+		cp.TapKeys = append([]KeyTap(nil), g.TapKeys...)
+	}
+	c.enqueue(command{
+		kind:       cmdAIGuidance,
+		guidance:   &cp,
+		guidanceAt: time.Now(),
+	})
+}
+
 // UpdateConfig pushes an updated config snapshot to the input loop.
 func (c *Controller) UpdateConfig(cfg config.Config) {
 	cloned := cfg.Clone()
 	c.mu.Lock()
 	c.cfg = cloned.Clone()
+	if strings.TrimSpace(cloned.Automation.HiveColor) != "" {
+		c.activeHiveMode = strings.ToLower(strings.TrimSpace(cloned.Automation.HiveColor))
+	}
 	c.mu.Unlock()
 	c.enqueue(command{
 		kind: cmdConfig,
@@ -149,10 +223,23 @@ func (c *Controller) UpdateConfig(cfg config.Config) {
 // SetState updates automation execution state synchronously and notifies the loop.
 func (c *Controller) SetState(state string, emergencyStopped bool) {
 	c.mu.Lock()
+	prevState := c.state
 	c.state = state
 	c.emergencyStopped = emergencyStopped
 	if state != "running" {
 		c.activeStep = state
+		c.activeTap = nil
+		c.pendingTaps = nil
+		if emergencyStopped || state == "idle" || state == "emergency_stopped" || prevState == "running" && state != "paused" && state != "paused_focus_loss" {
+			c.sprinklerPlaced = false
+			c.latestGuidance = nil
+			c.latestGuidanceAt = time.Time{}
+		}
+	}
+	if emergencyStopped || state == "idle" || state == "emergency_stopped" {
+		c.sprinklerPlaced = false
+		c.latestGuidance = nil
+		c.latestGuidanceAt = time.Time{}
 	}
 	c.mu.Unlock()
 	c.enqueue(command{
@@ -181,6 +268,10 @@ func (c *Controller) ReleaseAll() error {
 	c.mu.Lock()
 	c.latestTarget = nil
 	c.latestTargetAt = time.Time{}
+	c.latestGuidance = nil
+	c.latestGuidanceAt = time.Time{}
+	c.pendingTaps = nil
+	c.activeTap = nil
 	if c.state != "running" {
 		c.activeStep = c.state
 	} else {
@@ -198,12 +289,16 @@ func (c *Controller) Stats() StatsSnapshot {
 	}
 	c.mu.RLock()
 	snap := StatsSnapshot{
-		HeldKeys:   held,
-		MouseDown:  c.backend.MouseDownState(),
-		QueueDepth: len(c.cmdCh),
-		TicksTotal: c.ticksTotal,
-		ActiveStep: c.activeStep,
-		LastTarget: c.lastTarget,
+		HeldKeys:        held,
+		MouseDown:       c.backend.MouseDownState(),
+		QueueDepth:      len(c.cmdCh),
+		TicksTotal:      c.ticksTotal,
+		ActiveStep:      c.activeStep,
+		LastTarget:      c.lastTarget,
+		SprinklerPlaced: c.sprinklerPlaced,
+		LastActionTap:   c.lastActionTap,
+		ActiveHiveMode:  c.activeHiveMode,
+		BagFillPct:      c.bagFillPct,
 	}
 	c.mu.RUnlock()
 	return snap
@@ -238,9 +333,36 @@ func (c *Controller) drainCommands() {
 				c.latestTarget = cmd.target
 				c.latestTargetAt = cmd.targetAt
 				c.mu.Unlock()
+			case cmdAIGuidance:
+				if cmd.guidance == nil {
+					continue
+				}
+				c.mu.Lock()
+				c.latestGuidance = cmd.guidance
+				c.latestGuidanceAt = cmd.guidanceAt
+				if cmd.guidance.HiveColor != "" {
+					c.activeHiveMode = cmd.guidance.HiveColor
+				}
+				c.bagFillPct = clampFloat(cmd.guidance.BagFillPct, 0, 100)
+				if c.state == "running" && !c.emergencyStopped && len(cmd.guidance.TapKeys) > 0 {
+					for _, tap := range cmd.guidance.TapKeys {
+						cleanKey := strings.TrimSpace(tap.Key)
+						if cleanKey == "" || len(c.pendingTaps) >= maxPendingTaps {
+							continue
+						}
+						c.pendingTaps = append(c.pendingTaps, KeyTap{
+							Key: cleanKey,
+							MS:  clampInt(tap.MS, minTapMS, maxTapMS),
+						})
+					}
+				}
+				c.mu.Unlock()
 			case cmdConfig:
 				c.mu.Lock()
 				c.cfg = cmd.cfg.Clone()
+				if strings.TrimSpace(cmd.cfg.Automation.HiveColor) != "" {
+					c.activeHiveMode = strings.ToLower(strings.TrimSpace(cmd.cfg.Automation.HiveColor))
+				}
 				c.mu.Unlock()
 			case cmdState:
 				// SetState updates state synchronously under mu; waking via queue avoids stale overwrites.
@@ -255,6 +377,310 @@ func (c *Controller) drainCommands() {
 	}
 }
 
+func clampInt(v, lo, hi int) int {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+func clampFloat(v, lo, hi float64) float64 {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+func normalizeMoveKey(raw string, kb config.KeybindsConfig) string {
+	k := strings.TrimSpace(raw)
+	switch strings.ToLower(k) {
+	case "w", "forward":
+		return strings.TrimSpace(kb.MoveForward)
+	case "a", "left":
+		return strings.TrimSpace(kb.MoveLeft)
+	case "s", "backward", "back":
+		return strings.TrimSpace(kb.MoveBackward)
+	case "d", "right":
+		return strings.TrimSpace(kb.MoveRight)
+	default:
+		return k
+	}
+}
+
+func scaleTicks(base int, speedScale float64) int {
+	if base < 2 {
+		base = 2
+	}
+	if speedScale <= 0 {
+		speedScale = 1.0
+	}
+	scaled := int(math.Round(float64(base) / speedScale))
+	if scaled < 2 {
+		return 2
+	}
+	return scaled
+}
+
+func (c *Controller) applyTargetSteering(desiredKeys map[string]bool, target *DetectionRef, kb config.KeybindsConfig) (string, string) {
+	lastTargetLabel := target.Label
+	cx := target.NX + target.NW/2.0
+	cy := target.NY + target.NH/2.0
+	dx := cx - 0.5
+	dy := cy - 0.5
+	const deadzone = 0.06
+	if strings.EqualFold(target.Label, "hazard") {
+		if dx >= 0 {
+			addKey(desiredKeys, kb.MoveLeft)
+		} else {
+			addKey(desiredKeys, kb.MoveRight)
+		}
+		if dy >= 0 {
+			addKey(desiredKeys, kb.MoveForward)
+		} else {
+			addKey(desiredKeys, kb.MoveBackward)
+		}
+		return "evade:" + target.Label, lastTargetLabel
+	}
+	if dx < -deadzone {
+		addKey(desiredKeys, kb.MoveLeft)
+	} else if dx > deadzone {
+		addKey(desiredKeys, kb.MoveRight)
+	}
+	if dy < -deadzone {
+		addKey(desiredKeys, kb.MoveForward)
+	} else if dy > deadzone {
+		addKey(desiredKeys, kb.MoveBackward)
+	}
+	if len(desiredKeys) == 0 {
+		addKey(desiredKeys, kb.MoveForward)
+	}
+	return "seek:" + target.Label, lastTargetLabel
+}
+
+func applyPatternStep(desiredKeys map[string]bool, pattern string, step, width int, speedScale float64, kb config.KeybindsConfig) string {
+	baseWidth := max(4, width*2)
+	widthTicks := scaleTicks(baseWidth, speedScale)
+	shortTicks := scaleTicks(max(2, width/2), speedScale)
+
+	switch strings.ToLower(strings.TrimSpace(pattern)) {
+	case "stationary":
+		return "stationary:hold"
+
+	case "squares", "square":
+		switch (step / widthTicks) % 4 {
+		case 0:
+			addKey(desiredKeys, kb.MoveForward)
+			return "square:forward"
+		case 1:
+			addKey(desiredKeys, kb.MoveRight)
+			return "square:right"
+		case 2:
+			addKey(desiredKeys, kb.MoveBackward)
+			return "square:backward"
+		default:
+			addKey(desiredKeys, kb.MoveLeft)
+			return "square:left"
+		}
+
+	case "snake":
+		switch (step / widthTicks) % 4 {
+		case 0:
+			addKey(desiredKeys, kb.MoveRight)
+			return "snake:right"
+		case 1:
+			addKey(desiredKeys, kb.MoveForward)
+			return "snake:shift_up"
+		case 2:
+			addKey(desiredKeys, kb.MoveLeft)
+			return "snake:left"
+		default:
+			addKey(desiredKeys, kb.MoveBackward)
+			return "snake:shift_down"
+		}
+
+	case "corner_x_snake":
+		switch (step / widthTicks) % 6 {
+		case 0:
+			addKey(desiredKeys, kb.MoveForward)
+			addKey(desiredKeys, kb.MoveLeft)
+			return "corner_x_snake:corner_fl"
+		case 1:
+			addKey(desiredKeys, kb.MoveBackward)
+			addKey(desiredKeys, kb.MoveRight)
+			return "corner_x_snake:cross_br"
+		case 2:
+			addKey(desiredKeys, kb.MoveRight)
+			return "corner_x_snake:lane_r"
+		case 3:
+			addKey(desiredKeys, kb.MoveForward)
+			return "corner_x_snake:step_up"
+		case 4:
+			addKey(desiredKeys, kb.MoveLeft)
+			return "corner_x_snake:lane_l"
+		default:
+			addKey(desiredKeys, kb.MoveBackward)
+			return "corner_x_snake:step_down"
+		}
+
+	case "super_cat":
+		switch (step / widthTicks) % 6 {
+		case 0:
+			addKey(desiredKeys, kb.MoveForward)
+			addKey(desiredKeys, kb.MoveRight)
+			return "super_cat:arc_fr"
+		case 1:
+			addKey(desiredKeys, kb.MoveLeft)
+			return "super_cat:cross_l"
+		case 2:
+			addKey(desiredKeys, kb.MoveBackward)
+			addKey(desiredKeys, kb.MoveRight)
+			return "super_cat:arc_br"
+		case 3:
+			addKey(desiredKeys, kb.MoveForward)
+			addKey(desiredKeys, kb.MoveLeft)
+			return "super_cat:arc_fl"
+		case 4:
+			addKey(desiredKeys, kb.MoveRight)
+			return "super_cat:cross_r"
+		default:
+			addKey(desiredKeys, kb.MoveBackward)
+			addKey(desiredKeys, kb.MoveLeft)
+			return "super_cat:arc_bl"
+		}
+
+	case "fork":
+		switch (step / widthTicks) % 6 {
+		case 0:
+			addKey(desiredKeys, kb.MoveForward)
+			return "fork:prong_left_up"
+		case 1:
+			addKey(desiredKeys, kb.MoveBackward)
+			return "fork:prong_left_down"
+		case 2:
+			addKey(desiredKeys, kb.MoveRight)
+			return "fork:shift_mid"
+		case 3:
+			addKey(desiredKeys, kb.MoveForward)
+			return "fork:prong_mid_up"
+		case 4:
+			addKey(desiredKeys, kb.MoveRight)
+			addKey(desiredKeys, kb.MoveBackward)
+			return "fork:prong_right"
+		default:
+			addKey(desiredKeys, kb.MoveLeft)
+			return "fork:return_left"
+		}
+
+	case "kettle":
+		switch (step / shortTicks) % 8 {
+		case 0:
+			addKey(desiredKeys, kb.MoveForward)
+			return "kettle:north"
+		case 1:
+			addKey(desiredKeys, kb.MoveForward)
+			addKey(desiredKeys, kb.MoveRight)
+			return "kettle:ne"
+		case 2:
+			addKey(desiredKeys, kb.MoveRight)
+			return "kettle:east"
+		case 3:
+			addKey(desiredKeys, kb.MoveBackward)
+			addKey(desiredKeys, kb.MoveRight)
+			return "kettle:se"
+		case 4:
+			addKey(desiredKeys, kb.MoveBackward)
+			return "kettle:south"
+		case 5:
+			addKey(desiredKeys, kb.MoveBackward)
+			addKey(desiredKeys, kb.MoveLeft)
+			return "kettle:sw"
+		case 6:
+			addKey(desiredKeys, kb.MoveLeft)
+			return "kettle:west"
+		default:
+			addKey(desiredKeys, kb.MoveForward)
+			addKey(desiredKeys, kb.MoveLeft)
+			return "kettle:nw"
+		}
+
+	case "lines":
+		laneCycle := widthTicks + shortTicks
+		pos := step % (laneCycle * 2)
+		switch {
+		case pos < widthTicks:
+			addKey(desiredKeys, kb.MoveRight)
+			return "lines:right"
+		case pos < laneCycle:
+			addKey(desiredKeys, kb.MoveForward)
+			return "lines:shift_up"
+		case pos < laneCycle+widthTicks:
+			addKey(desiredKeys, kb.MoveLeft)
+			return "lines:left"
+		default:
+			addKey(desiredKeys, kb.MoveBackward)
+			return "lines:shift_down"
+		}
+
+	case "slimline":
+		slimTicks := scaleTicks(max(3, width), speedScale)
+		switch (step / slimTicks) % 4 {
+		case 0:
+			addKey(desiredKeys, kb.MoveForward)
+			return "slimline:up"
+		case 1:
+			addKey(desiredKeys, kb.MoveRight)
+			return "slimline:nudge_r"
+		case 2:
+			addKey(desiredKeys, kb.MoveBackward)
+			return "slimline:down"
+		default:
+			addKey(desiredKeys, kb.MoveLeft)
+			return "slimline:nudge_l"
+		}
+
+	case "ai_gather":
+		microTicks := scaleTicks(3, speedScale)
+		switch (step / microTicks) % 4 {
+		case 0:
+			addKey(desiredKeys, kb.MoveForward)
+			return "ai_gather:anchor_sweep_n"
+		case 1:
+			addKey(desiredKeys, kb.MoveRight)
+			return "ai_gather:anchor_sweep_e"
+		case 2:
+			addKey(desiredKeys, kb.MoveBackward)
+			return "ai_gather:anchor_sweep_s"
+		default:
+			addKey(desiredKeys, kb.MoveLeft)
+			return "ai_gather:anchor_sweep_w"
+		}
+
+	default: // e_lol default sweeping pattern
+		switch (step / widthTicks) % 4 {
+		case 0:
+			addKey(desiredKeys, kb.MoveForward)
+			addKey(desiredKeys, kb.MoveRight)
+			return "e_lol:sweep_fr"
+		case 1:
+			addKey(desiredKeys, kb.MoveBackward)
+			return "e_lol:sweep_back"
+		case 2:
+			addKey(desiredKeys, kb.MoveForward)
+			addKey(desiredKeys, kb.MoveLeft)
+			return "e_lol:sweep_fl"
+		default:
+			addKey(desiredKeys, kb.MoveBackward)
+			return "e_lol:return"
+		}
+	}
+}
+
 func (c *Controller) stepOnce(now time.Time) {
 	c.mu.Lock()
 	state := c.state
@@ -262,7 +688,20 @@ func (c *Controller) stepOnce(now time.Time) {
 	cfg := c.cfg.Clone()
 	target := c.latestTarget
 	targetAt := c.latestTargetAt
+	guidance := c.latestGuidance
+	guidanceAt := c.latestGuidanceAt
 	step := c.patternStep
+	curTap := c.activeTap
+	var nextTap *KeyTap
+	if curTap != nil && !now.Before(curTap.until) {
+		c.activeTap = nil
+		curTap = nil
+	}
+	if curTap == nil && len(c.pendingTaps) > 0 && !estop && state == "running" {
+		t := c.pendingTaps[0]
+		c.pendingTaps = c.pendingTaps[1:]
+		nextTap = &t
+	}
 	c.mu.Unlock()
 
 	if estop || state != "running" {
@@ -278,95 +717,69 @@ func (c *Controller) stepOnce(now time.Time) {
 	desiredKeys := make(map[string]bool)
 	stepLabel := "pattern:" + cfg.Automation.Pattern
 	lastTargetLabel := ""
+	hiveMode := strings.ToLower(strings.TrimSpace(cfg.Automation.HiveColor))
+	if hiveMode == "" {
+		hiveMode = "blue"
+	}
 
-	if cfg.Automation.SeekDetectedTokens && target != nil && !targetAt.IsZero() && now.Sub(targetAt) <= targetFreshTTL {
-		lastTargetLabel = target.Label
-		cx := target.NX + target.NW/2.0
-		cy := target.NY + target.NH/2.0
-		dx := cx - 0.5
-		dy := cy - 0.5
-		const deadzone = 0.06
-		if strings.EqualFold(target.Label, "hazard") {
-			// Evade hazards away from center.
-			stepLabel = "evade:" + target.Label
-			if dx >= 0 {
-				addKey(desiredKeys, cfg.Keybinds.MoveLeft)
-			} else {
-				addKey(desiredKeys, cfg.Keybinds.MoveRight)
+	freshGuidance := guidance != nil && !guidanceAt.IsZero() && now.Sub(guidanceAt) <= targetFreshTTL
+	freshTarget := target != nil && !targetAt.IsZero() && now.Sub(targetAt) <= targetFreshTTL
+
+	speedScale := 1.0
+	if freshGuidance && guidance.SpeedScale > 0 {
+		speedScale = clampFloat(guidance.SpeedScale, 0.35, 3.0)
+	} else if cfg.Automation.HasteCompensation && cfg.Automation.MoveSpeed > 0 {
+		speedScale = clampFloat(cfg.Automation.MoveSpeed/28.0, 0.5, 2.5)
+	}
+
+	if strings.EqualFold(cfg.Automation.Pattern, "ai_gather") {
+		if freshGuidance {
+			if guidance.HiveColor != "" {
+				hiveMode = guidance.HiveColor
 			}
-			if dy >= 0 {
-				addKey(desiredKeys, cfg.Keybinds.MoveForward)
-			} else {
-				addKey(desiredKeys, cfg.Keybinds.MoveBackward)
+			lastTargetLabel = guidance.LockedLabel
+			stepLabel = guidance.ActionStep
+			if stepLabel == "" {
+				stepLabel = "ai_gather:active"
 			}
+			if strings.HasPrefix(strings.ToLower(stepLabel), "ai_hold:") {
+				// Precise sniper hold: keep movement keys empty while swinging dipper.
+			} else if len(guidance.MoveKeys) > 0 {
+				for _, raw := range guidance.MoveKeys {
+					addKey(desiredKeys, normalizeMoveKey(raw, cfg.Keybinds))
+				}
+			} else if cfg.Automation.SeekDetectedTokens && freshTarget {
+				stepLabel, lastTargetLabel = c.applyTargetSteering(desiredKeys, target, cfg.Keybinds)
+			} else {
+				stepLabel = applyPatternStep(desiredKeys, "ai_gather", step, cfg.Automation.PatternWidth, speedScale, cfg.Keybinds)
+			}
+		} else if cfg.Automation.SeekDetectedTokens && freshTarget {
+			stepLabel, lastTargetLabel = c.applyTargetSteering(desiredKeys, target, cfg.Keybinds)
 		} else {
-			stepLabel = "seek:" + target.Label
-			if dx < -deadzone {
-				addKey(desiredKeys, cfg.Keybinds.MoveLeft)
-			} else if dx > deadzone {
-				addKey(desiredKeys, cfg.Keybinds.MoveRight)
-			}
-			if dy < -deadzone {
-				addKey(desiredKeys, cfg.Keybinds.MoveForward)
-			} else if dy > deadzone {
-				addKey(desiredKeys, cfg.Keybinds.MoveBackward)
-			}
-			if len(desiredKeys) == 0 {
-				addKey(desiredKeys, cfg.Keybinds.MoveForward)
-			}
+			stepLabel = applyPatternStep(desiredKeys, "ai_gather", step, cfg.Automation.PatternWidth, speedScale, cfg.Keybinds)
 		}
+	} else if cfg.Automation.SeekDetectedTokens && freshTarget {
+		stepLabel, lastTargetLabel = c.applyTargetSteering(desiredKeys, target, cfg.Keybinds)
 	} else {
-		widthTicks := max(4, cfg.Automation.PatternWidth*2)
-		phase := (step / widthTicks) % 4
-		switch strings.ToLower(cfg.Automation.Pattern) {
-		case "squares", "square":
-			switch phase {
-			case 0:
-				addKey(desiredKeys, cfg.Keybinds.MoveForward)
-				stepLabel = "square:forward"
-			case 1:
-				addKey(desiredKeys, cfg.Keybinds.MoveRight)
-				stepLabel = "square:right"
-			case 2:
-				addKey(desiredKeys, cfg.Keybinds.MoveBackward)
-				stepLabel = "square:backward"
-			default:
-				addKey(desiredKeys, cfg.Keybinds.MoveLeft)
-				stepLabel = "square:left"
-			}
-		case "snake":
-			switch phase {
-			case 0:
-				addKey(desiredKeys, cfg.Keybinds.MoveRight)
-				stepLabel = "snake:right"
-			case 1:
-				addKey(desiredKeys, cfg.Keybinds.MoveForward)
-				stepLabel = "snake:shift_up"
-			case 2:
-				addKey(desiredKeys, cfg.Keybinds.MoveLeft)
-				stepLabel = "snake:left"
-			default:
-				addKey(desiredKeys, cfg.Keybinds.MoveBackward)
-				stepLabel = "snake:shift_down"
-			}
-		default: // e_lol default sweeping pattern
-			switch phase {
-			case 0:
-				addKey(desiredKeys, cfg.Keybinds.MoveForward)
-				addKey(desiredKeys, cfg.Keybinds.MoveRight)
-				stepLabel = "e_lol:sweep_fr"
-			case 1:
-				addKey(desiredKeys, cfg.Keybinds.MoveBackward)
-				stepLabel = "e_lol:sweep_back"
-			case 2:
-				addKey(desiredKeys, cfg.Keybinds.MoveForward)
-				addKey(desiredKeys, cfg.Keybinds.MoveLeft)
-				stepLabel = "e_lol:sweep_fl"
-			default:
-				addKey(desiredKeys, cfg.Keybinds.MoveBackward)
-				stepLabel = "e_lol:return"
-			}
+		stepLabel = applyPatternStep(desiredKeys, cfg.Automation.Pattern, step, cfg.Automation.PatternWidth, speedScale, cfg.Keybinds)
+	}
+
+	var startedTap *activeKeyTap
+	var tapLabel string
+	var placedSprinkler bool
+	if nextTap != nil {
+		ms := clampInt(nextTap.MS, minTapMS, maxTapMS)
+		startedTap = &activeKeyTap{
+			key:   nextTap.Key,
+			until: now.Add(time.Duration(ms) * time.Millisecond),
 		}
+		tapLabel = nextTap.Key
+		if cfg.Automation.AutoSprinkler && nextTap.Key == strconv.Itoa(cfg.Automation.SprinklerSlot) {
+			placedSprinkler = true
+		}
+		addKey(desiredKeys, nextTap.Key)
+	} else if curTap != nil {
+		addKey(desiredKeys, curTap.key)
 	}
 
 	if !c.syncKeysAndMouse(desiredKeys, cfg.Automation.MouseHoldGather) {
@@ -377,8 +790,16 @@ func (c *Controller) stepOnce(now time.Time) {
 	c.ticksTotal++
 	c.patternStep = step + 1
 	c.activeStep = stepLabel
+	c.activeHiveMode = hiveMode
 	if lastTargetLabel != "" {
 		c.lastTarget = lastTargetLabel
+	}
+	if startedTap != nil {
+		c.activeTap = startedTap
+		c.lastActionTap = tapLabel
+	}
+	if placedSprinkler {
+		c.sprinklerPlaced = true
 	}
 	c.mu.Unlock()
 }

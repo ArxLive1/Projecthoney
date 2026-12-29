@@ -59,6 +59,8 @@ jobs:
           Copy-Item -Path desktop\dist\projecthoney-vision.exe -Destination desktop\package\projecthoney-vision.exe -Force
           Copy-Item -Path desktop\config.json -Destination desktop\package\config.json -Force
           Copy-Item -Path desktop\README.md -Destination desktop\package\README.md -Force
+          New-Item -ItemType Directory -Force -Path desktop\package\models | Out-Null
+          if (Test-Path desktop\models) { Copy-Item -Path desktop\models\* -Destination desktop\package\models\ -Recurse -Force }
 
       - name: Verify PE GUI subsystem, .rsrc section, and --self-test outputs
         shell: pwsh
@@ -140,8 +142,11 @@ jobs:
             }
             Write-Host "$Label --self-test: $stdout"
             $parsed = $stdout | ConvertFrom-Json
-            if ($parsed.status -ne "ok" -or $parsed.credits -ne "ARX" -or $parsed.version -ne "0.6.0-alpha") {
+            if ($parsed.status -ne "ok" -or $parsed.credits -ne "ARX" -or $parsed.version -ne "0.7.0-alpha") {
               throw "Unexpected --self-test JSON from $ExePath : $stdout"
+            }
+            if ($Label -eq "vision-py" -and $parsed.onnx_model_bundled -ne $true) {
+              throw "Expected onnx_model_bundled=true in vision-py --self-test JSON from $ExePath : $stdout"
             }
           }
 
@@ -195,28 +200,41 @@ jobs:
         shell: bash
         run: |
           cat <<'EOF' > release_notes.md
-          > **Work in progress — Native desktop apps are still in Alpha (`v0.6.0-alpha`).**
+          > **Work in progress — Native desktop apps are still in Alpha (`v0.7.0-alpha`).**
           > This pre-release ships the **native Windows desktop app ONLY** (`Projecthoney-Desktop-Windows-x64.zip`) plus `SHA256SUMS.txt`.
           > 100% open-source & external AI Bee Swarm Simulator macro (**zero Roblox injection, zero cookies, zero paid cloud API keys**). **Credits: ARX.**
 
+          ### What's New in `v0.7.0-alpha`
+          - **Revolution-Style Hive AI Token Gathering** — Blue, Red, White, and Mixed hive gathering support.
+          - **Fixed Pure-Win32 Live Token Overlay** — Enabled **ON by default** with live token boxes (press **`F2`** to toggle).
+          - **Bundled `yolov8n_bss.onnx` Model + OpenCV Fusion** — Pre-packaged under `models/` and fused with OpenCV detection out of the box (no manual model download required).
+          - **Live In-App Camera Snapshot Preview** — Preview what the vision worker sees directly inside the desktop app.
+          - **`PrintWindow` Direct-Capture Fallback** — More reliable capture fallback when standard screen capture cannot read the Roblox window.
+          - **Self-Integrated 12-Check Auto-Troubleshooter** — Built-in 12-check diagnostics with **1-click Auto-Fix** for common setup and capture issues.
+          - **Green (ON) / Red (OFF) Switches** — Clear high-contrast toggle switches across the desktop UI.
+          - **On-Device Local Username & Password App Lock** — Optional local lock screen with credentials stored strictly on-device.
+
           ### Quick Start (Windows — 3 Easy Steps, No Coding Needed)
-          1. Download **[`Projecthoney-Desktop-Windows-x64.zip`](https://github.com/ArxLive1/Projecthoney/releases/download/v0.6.0-alpha/Projecthoney-Desktop-Windows-x64.zip)** below.
-          2. Right-click the `.zip` → **Extract All…** into a folder (keep `Projecthoney-Desktop.exe`, `projecthoney-vision.exe`, and `config.json` together).
+          1. Download **[`Projecthoney-Desktop-Windows-x64.zip`](https://github.com/ArxLive1/Projecthoney/releases/download/v0.7.0-alpha/Projecthoney-Desktop-Windows-x64.zip)** below.
+          2. Right-click the `.zip` → **Extract All…** into a folder (keep `Projecthoney-Desktop.exe`, `projecthoney-vision.exe`, `config.json`, and `models/` together).
           3. Double-click **`Projecthoney-Desktop.exe`** (look for the 3-honeycomb icon). If Windows SmartScreen warns on unsigned open-source builds, click **More info → Run anyway**.
 
-          **Safety Hotkeys:** **`F1`** Start / Pause · **`F2`** Toggle Transparent AI Overlay · **`F3`** Instant Emergency Stop *(also auto-pauses when Roblox loses focus)*.
+          **Safety Hotkeys:** **`F1`** Start / Pause · **`F2`** Toggle Transparent AI Overlay (ON by default) · **`F3`** Instant Emergency Stop *(also auto-pauses when Roblox loses focus)*.
 
           ### Release Assets
           | File | Description |
           | --- | --- |
-          | **`Projecthoney-Desktop-Windows-x64.zip`** | Native Windows x64 WebView2 desktop app (`Projecthoney-Desktop.exe`, `projecthoney-vision.exe`, `config.json`, `README.md`) — no browser tab, no localhost ports, no console window |
+          | **`Projecthoney-Desktop-Windows-x64.zip`** | Native Windows x64 WebView2 desktop app (`Projecthoney-Desktop.exe`, `projecthoney-vision.exe`, `config.json`, `README.md`, `models/`) — no browser tab, no localhost ports, no console window |
           | **`SHA256SUMS.txt`** | SHA-256 checksum for verifying download integrity |
 
           ### Rollback & Backup Reference
+          - Stable `v0.6.0-alpha` source snapshot is preserved on branch **`backup/v0.6.0-alpha-stable`** (`8c6e0fd`).
           - Stable `v0.5.0-alpha` source snapshot is preserved on branch **`backup/v0.5.0-alpha-stable`** (`38c05dc`).
-          - Previous non-native downloads have been retired; only the native Windows desktop archive and `SHA256SUMS.txt` are distributed.
+          - Previous non-native downloads remain retired; only the native Windows desktop archive and `SHA256SUMS.txt` are distributed.
 
-          Need step-by-step help? Read the **[Desktop App Guide (`desktop/README.md`)](https://github.com/ArxLive1/Projecthoney/blob/main/desktop/README.md)**.
+          ### Documentation & Future Plans
+          - Step-by-step help: **[Desktop App Guide (`desktop/README.md`)](https://github.com/ArxLive1/Projecthoney/blob/main/desktop/README.md)**
+          - Upcoming features: **[Projecthoney Roadmap (`ROADMAP.md`)](https://github.com/ArxLive1/Projecthoney/blob/main/ROADMAP.md)**
           EOF
 
       - name: Publish GitHub Release assets

@@ -1,7 +1,7 @@
 {
   "app": {
     "name": "Projecthoney Desktop",
-    "version": "0.6.0-alpha",
+    "version": "0.7.0-alpha",
     "credits": "ARX",
     "host": "127.0.0.1",
     "port": 8787,
@@ -40,10 +40,11 @@
     "confidence_threshold": 0.40,
     "iou_threshold": 0.45,
     "target_fps": 30,
-    "model_path": "../models/yolov8n_bss.onnx",
+    "model_path": "models/yolov8n_bss.onnx",
     "hybrid_cv_fallback": true,
-    "overlay_enabled": false,
+    "overlay_enabled": true,
     "overlay_opacity": 0.88,
+    "live_preview_enabled": true,
     "capture_source": "roblox",
     "capture_mode": "auto",
     "hud_calibration_overlay": false
@@ -85,13 +86,64 @@
   "automation": {
     "field": "Pine Tree",
     "bee_count": 45,
-    "pattern": "e_lol",
+    "pattern": "ai_gather",
+    "hive_color": "blue",
     "pattern_width": 5,
     "move_speed": 28.0,
     "haste_compensation": true,
     "custom_pattern_dsl": "",
     "mouse_hold_gather": true,
     "seek_detected_tokens": true,
+    "auto_sprinkler": true,
+    "sprinkler_slot": 1,
+    "drift_compensation": true,
+    "field_anchor": "center",
+    "max_drift_studs": 18,
+    "eco_mode": false,
+    "loot_mode": false,
+    "duped_token_priority": true,
+    "precise_target_hold": true,
+    "bubble_mark_chain": true,
+    "hazard_dodge": true,
+    "auto_convert_bag": true,
+    "backpack_convert_pct": 95,
+    "token_category_toggles": {
+      "token_link": true,
+      "bubbles": true,
+      "precise_targets": true,
+      "flames": true,
+      "marks": true,
+      "abilities": true,
+      "blooms_snowflakes": true,
+      "rare_loot": true
+    },
+    "hotbar_toys": {
+      "snowflake": {
+        "enabled": false,
+        "slot": 2,
+        "interval_sec": 180
+      },
+      "micro_converter": {
+        "enabled": false,
+        "slot": 3,
+        "interval_sec": 600
+      },
+      "coconut": {
+        "enabled": false,
+        "slot": 4,
+        "interval_sec": 120
+      },
+      "gumdrops": {
+        "enabled": false,
+        "slot": 5,
+        "interval_sec": 90
+      },
+      "whirligig": {
+        "enabled": false,
+        "slot": 6,
+        "interval_sec": 300
+      }
+    },
     "target_priority": [
       "token_link",
       "ability_token",
@@ -108,7 +160,7 @@
         "name": "Blue Hive — Pine Tree Meta",
         "hive_color": "blue",
         "field": "Pine Tree",
-        "pattern": "e_lol",
+        "pattern": "ai_gather",
         "pattern_width": 5,
         "move_speed": 31.0,
         "bee_count": 50,
@@ -118,7 +170,7 @@
         "name": "Red Hive — Scorch-Saw & Precise",
         "hive_color": "red",
         "field": "Pepper",
-        "pattern": "stationary",
+        "pattern": "ai_gather",
         "pattern_width": 5,
         "move_speed": 33.0,
         "bee_count": 50,
@@ -128,7 +180,7 @@
         "name": "White Hive — Gummyballer & Vector",
         "hive_color": "white",
         "field": "Spider",
-        "pattern": "super_cat",
+        "pattern": "ai_gather",
         "pattern_width": 5,
         "move_speed": 32.0,
         "bee_count": 50,
@@ -138,7 +190,7 @@
         "name": "Mixed Hive — All-Round Progression",
         "hive_color": "mixed",
         "field": "Mountain Top",
-        "pattern": "e_lol",
+        "pattern": "ai_gather",
         "pattern_width": 5,
         "move_speed": 28.0,
         "bee_count": 35,

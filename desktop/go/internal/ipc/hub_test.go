@@ -5,9 +5,11 @@ package ipc
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -252,7 +254,7 @@ func TestHubManagePresetAllOpsAndUpdateStatus(t *testing.T) {
 	if err != nil {
 		t.Fatalf("activate failed: %v", err)
 	}
-	if saved.Presets.Active != "red_scorch_precise" || saved.Automation.Field != "Pepper" || saved.Automation.Pattern != "corner_x_snake" {
+	if saved.Presets.Active != "red_scorch_precise" || saved.Automation.Field != "Pepper" || saved.Automation.Pattern != "ai_gather" {
 		t.Fatalf("unexpected activated config: active=%q auto=%+v res=%+v", saved.Presets.Active, saved.Automation, res)
 	}
 
@@ -392,5 +394,66 @@ pausedSeen:
 	hub.clientsMu.RUnlock()
 	if remaining != 0 {
 		t.Fatalf("expected 0 remaining nativeUISubs, got %d", remaining)
+	}
+}
+
+func TestHubAIGuidancePreviewAndAutoDoctor(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	cfg := config.Default()
+	cfg.Vision.OverlayEnabled = false
+	cfg.Automation.Pattern = "e_lol"
+	cfg.Automation.SeekDetectedTokens = false
+	backend := input.NewBackend()
+	ctrl := input.NewController(backend, cfg)
+	hub := NewHub(cfg, cfgPath, ctrl)
+	hub.EmergencyStop("test latch")
+
+	validPreview := "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ=="
+	msg := `{"type":"detections","seq":9,"fps":28.4,"inference_ms":3.1,"backend":"onnx+opencv","overlay_active":false,"vision_health":{"onnx_loaded":true,"capture_backend":"mss","frame_brightness":0.4,"is_black_frame":true,"resolution_ok":true},"preview_frame":"` + validPreview + `","ai_guidance":{"mode":"ai_gather","hive_color":"red","locked_label":"precise_target","action_step":"ai_hold:precise_target","move_keys":[],"tap_keys":[],"speed_scale":1.1,"bag_fill_pct":73.2},"objects":[{"label":"precise_target","confidence":0.91,"nx":0.48,"ny":0.48,"nw":0.05,"nh":0.05}]}`
+	hub.handleVisionMessage([]byte(msg))
+
+	// Invalid preview prefix must be ignored while retaining previous valid preview.
+	hub.handleVisionMessage([]byte(`{"type":"detections","seq":10,"preview_frame":"data:image/png;base64,iVBORw0KGgo="}`))
+
+	st := hub.Status()
+	if st.PreviewFrame != validPreview {
+		t.Fatalf("expected preserved valid JPEG preview frame, got %q", st.PreviewFrame)
+	}
+	if st.VisionHealth["is_black_frame"] != true {
+		t.Fatalf("expected vision_health stored, got %+v", st.VisionHealth)
+	}
+	if st.Input.QueueDepth == 0 {
+		t.Fatalf("expected ai_guidance enqueued into input controller")
+	}
+	if st.Diagnostics.TotalChecks != 12 || st.Diagnostics.OverallStatus != "critical" {
+		t.Fatalf("expected 12-check critical diagnostic report, got %+v", st.Diagnostics)
+	}
+
+	// Apply fix_all -> clears estop, switches capture_mode to window_direct (black frame!), enables ai_gather + overlay.
+	saved, fixMsg, cleared, rep, err := hub.ApplyDiagnosticFix("fix_all")
+	if err != nil {
+		t.Fatalf("ApplyDiagnosticFix fix_all failed: %v", err)
+	}
+	if !cleared || fixMsg == "" {
+		t.Fatalf("expected cleared=true and non-empty message, got cleared=%v msg=%q", cleared, fixMsg)
+	}
+	if saved.Vision.CaptureMode != "window_direct" || !saved.Vision.OverlayEnabled || saved.Automation.Pattern != "ai_gather" || !saved.Automation.SeekDetectedTokens {
+		t.Fatalf("unexpected fixed config: vision=%+v auto=%+v", saved.Vision, saved.Automation)
+	}
+	if hub.Status().EmergencyStopped {
+		t.Fatalf("expected emergency stop cleared after fix_all")
+	}
+	if rep.TotalChecks != 12 {
+		t.Fatalf("expected 12 checks after fix_all, got %d", rep.TotalChecks)
+	}
+}
+
+func TestSupervisorNeverPassesNoOverlay(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "proc", "supervisor.go"))
+	if err != nil {
+		t.Fatalf("read supervisor.go failed: %v", err)
+	}
+	if bytes.Contains(data, []byte("--no-overlay")) {
+		t.Fatalf("supervisor.go must never pass --no-overlay so F2/dynamic overlay toggles work")
 	}
 }

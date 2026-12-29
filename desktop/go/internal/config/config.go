@@ -14,7 +14,7 @@ import (
 
 const (
 	DefaultAppName = "Projecthoney Desktop"
-	DefaultVersion = "0.6.0-alpha"
+	DefaultVersion = "0.7.0-alpha"
 	DefaultCredits = "ARX"
 )
 
@@ -68,6 +68,7 @@ type VisionConfig struct {
 	CaptureSource         string  `json:"capture_source"`
 	CaptureMode           string  `json:"capture_mode"`
 	HUDCalibrationOverlay bool    `json:"hud_calibration_overlay"`
+	LivePreviewEnabled    bool    `json:"live_preview_enabled"`
 }
 
 // ScreenRegion defines a normalized ROI rectangle within the Roblox client area.
@@ -80,18 +81,41 @@ type ScreenRegion struct {
 	H       float64 `json:"h"`
 }
 
-// AutomationConfig defines pattern movement, field targeting, and DSL behavior.
+// HotbarToyConfig defines opt-in auto-use settings for a single hotbar toy slot.
+type HotbarToyConfig struct {
+	Enabled     bool `json:"enabled"`
+	Slot        int  `json:"slot"`
+	IntervalSec int  `json:"interval_sec"`
+}
+
+// AutomationConfig defines pattern movement, field targeting, AI gather, and DSL behavior.
 type AutomationConfig struct {
-	Field              string   `json:"field"`
-	BeeCount           int      `json:"bee_count"`
-	Pattern            string   `json:"pattern"`
-	PatternWidth       int      `json:"pattern_width"`
-	MoveSpeed          float64  `json:"move_speed"`
-	HasteCompensation  bool     `json:"haste_compensation"`
-	CustomPatternDSL   string   `json:"custom_pattern_dsl"`
-	MouseHoldGather    bool     `json:"mouse_hold_gather"`
-	SeekDetectedTokens bool     `json:"seek_detected_tokens"`
-	TargetPriority     []string `json:"target_priority"`
+	Field                string                     `json:"field"`
+	BeeCount             int                        `json:"bee_count"`
+	Pattern              string                     `json:"pattern"`
+	PatternWidth         int                        `json:"pattern_width"`
+	MoveSpeed            float64                    `json:"move_speed"`
+	HasteCompensation    bool                       `json:"haste_compensation"`
+	CustomPatternDSL     string                     `json:"custom_pattern_dsl"`
+	MouseHoldGather      bool                       `json:"mouse_hold_gather"`
+	SeekDetectedTokens   bool                       `json:"seek_detected_tokens"`
+	TargetPriority       []string                   `json:"target_priority"`
+	HiveColor            string                     `json:"hive_color"`
+	AutoSprinkler        bool                       `json:"auto_sprinkler"`
+	SprinklerSlot        int                        `json:"sprinkler_slot"`
+	DriftCompensation    bool                       `json:"drift_compensation"`
+	FieldAnchor          string                     `json:"field_anchor"`
+	MaxDriftStuds        int                        `json:"max_drift_studs"`
+	EcoMode              bool                       `json:"eco_mode"`
+	LootMode             bool                       `json:"loot_mode"`
+	DupedTokenPriority   bool                       `json:"duped_token_priority"`
+	PreciseTargetHold    bool                       `json:"precise_target_hold"`
+	BubbleMarkChain      bool                       `json:"bubble_mark_chain"`
+	HazardDodge          bool                       `json:"hazard_dodge"`
+	AutoConvertBag       bool                       `json:"auto_convert_bag"`
+	BackpackConvertPct   int                        `json:"backpack_convert_pct"`
+	TokenCategoryToggles map[string]bool            `json:"token_category_toggles"`
+	HotbarToys           map[string]HotbarToyConfig `json:"hotbar_toys"`
 }
 
 // PresetEntry describes a saved hive preset configuration.
@@ -235,13 +259,36 @@ func defaultDispenserItems() []string {
 	}
 }
 
+func defaultTokenCategoryToggles() map[string]bool {
+	return map[string]bool{
+		"token_link":        true,
+		"bubbles":           true,
+		"precise_targets":   true,
+		"flames":            true,
+		"marks":             true,
+		"abilities":         true,
+		"blooms_snowflakes": true,
+		"rare_loot":         true,
+	}
+}
+
+func defaultHotbarToys() map[string]HotbarToyConfig {
+	return map[string]HotbarToyConfig{
+		"snowflake":       {Enabled: false, Slot: 2, IntervalSec: 900},
+		"micro_converter": {Enabled: false, Slot: 3, IntervalSec: 600},
+		"coconut":         {Enabled: false, Slot: 4, IntervalSec: 300},
+		"gumdrops":        {Enabled: false, Slot: 5, IntervalSec: 180},
+		"whirligig":       {Enabled: false, Slot: 6, IntervalSec: 300},
+	}
+}
+
 func defaultPresets() map[string]PresetEntry {
 	return map[string]PresetEntry{
 		"blue_pine_meta": {
 			Name:         "Blue Pine Meta",
 			HiveColor:    "blue",
 			Field:        "Pine Tree",
-			Pattern:      "e_lol",
+			Pattern:      "ai_gather",
 			PatternWidth: 5,
 			MoveSpeed:    28.0,
 			BeeCount:     45,
@@ -251,7 +298,7 @@ func defaultPresets() map[string]PresetEntry {
 			Name:         "Red Scorch Precise",
 			HiveColor:    "red",
 			Field:        "Pepper",
-			Pattern:      "corner_x_snake",
+			Pattern:      "ai_gather",
 			PatternWidth: 6,
 			MoveSpeed:    28.0,
 			BeeCount:     45,
@@ -261,7 +308,7 @@ func defaultPresets() map[string]PresetEntry {
 			Name:         "White Gummy Vector",
 			HiveColor:    "white",
 			Field:        "Coconut",
-			Pattern:      "super_cat",
+			Pattern:      "ai_gather",
 			PatternWidth: 5,
 			MoveSpeed:    28.0,
 			BeeCount:     50,
@@ -271,7 +318,7 @@ func defaultPresets() map[string]PresetEntry {
 			Name:         "Mixed Progression",
 			HiveColor:    "mixed",
 			Field:        "Sunflower",
-			Pattern:      "fork",
+			Pattern:      "ai_gather",
 			PatternWidth: 5,
 			MoveSpeed:    26.0,
 			BeeCount:     30,
@@ -319,13 +366,14 @@ func Default() Config {
 			ConfidenceThreshold:   0.40,
 			IoUThreshold:          0.45,
 			TargetFPS:             30,
-			ModelPath:             "../models/yolov8n_bss.onnx",
+			ModelPath:             "models/yolov8n_bss.onnx",
 			HybridCVFallback:      true,
-			OverlayEnabled:        false,
+			OverlayEnabled:        true,
 			OverlayOpacity:        0.88,
 			CaptureSource:         "roblox",
 			CaptureMode:           "auto",
 			HUDCalibrationOverlay: false,
+			LivePreviewEnabled:    true,
 		},
 		ScreenRegions: map[string]ScreenRegion{
 			"active_capture": {
@@ -364,7 +412,7 @@ func Default() Config {
 		Automation: AutomationConfig{
 			Field:              "Pine Tree",
 			BeeCount:           45,
-			Pattern:            "e_lol",
+			Pattern:            "ai_gather",
 			PatternWidth:       5,
 			MoveSpeed:          28.0,
 			HasteCompensation:  true,
@@ -379,6 +427,22 @@ func Default() Config {
 				"pollen_bubble",
 				"hazard",
 			},
+			HiveColor:            "blue",
+			AutoSprinkler:        true,
+			SprinklerSlot:        1,
+			DriftCompensation:    true,
+			FieldAnchor:          "center",
+			MaxDriftStuds:        18,
+			EcoMode:              false,
+			LootMode:             false,
+			DupedTokenPriority:   true,
+			PreciseTargetHold:    true,
+			BubbleMarkChain:      true,
+			HazardDodge:          true,
+			AutoConvertBag:       true,
+			BackpackConvertPct:   95,
+			TokenCategoryToggles: defaultTokenCategoryToggles(),
+			HotbarToys:           defaultHotbarToys(),
 		},
 		Presets: PresetsConfig{
 			Active: "blue_pine_meta",
@@ -443,6 +507,18 @@ func (c Config) Clone() Config {
 	}
 	if c.Automation.TargetPriority != nil {
 		out.Automation.TargetPriority = append([]string(nil), c.Automation.TargetPriority...)
+	}
+	if c.Automation.TokenCategoryToggles != nil {
+		out.Automation.TokenCategoryToggles = make(map[string]bool, len(c.Automation.TokenCategoryToggles))
+		for k, v := range c.Automation.TokenCategoryToggles {
+			out.Automation.TokenCategoryToggles[k] = v
+		}
+	}
+	if c.Automation.HotbarToys != nil {
+		out.Automation.HotbarToys = make(map[string]HotbarToyConfig, len(c.Automation.HotbarToys))
+		for k, v := range c.Automation.HotbarToys {
+			out.Automation.HotbarToys[k] = v
+		}
 	}
 	if c.ScreenRegions != nil {
 		out.ScreenRegions = make(map[string]ScreenRegion, len(c.ScreenRegions))
@@ -546,7 +622,37 @@ func (c *Config) Normalize() {
 		c.Automation.Field = "Pine Tree"
 	}
 	if strings.TrimSpace(c.Automation.Pattern) == "" {
-		c.Automation.Pattern = "e_lol"
+		c.Automation.Pattern = "ai_gather"
+	} else {
+		c.Automation.Pattern = strings.ToLower(strings.TrimSpace(c.Automation.Pattern))
+	}
+	if strings.TrimSpace(c.Automation.HiveColor) == "" {
+		c.Automation.HiveColor = "blue"
+	} else {
+		c.Automation.HiveColor = strings.ToLower(strings.TrimSpace(c.Automation.HiveColor))
+	}
+	if strings.TrimSpace(c.Automation.FieldAnchor) == "" {
+		c.Automation.FieldAnchor = "center"
+	} else {
+		c.Automation.FieldAnchor = strings.ToLower(strings.TrimSpace(c.Automation.FieldAnchor))
+	}
+	if c.Automation.TokenCategoryToggles == nil {
+		c.Automation.TokenCategoryToggles = defaultTokenCategoryToggles()
+	} else {
+		for k, defVal := range defaultTokenCategoryToggles() {
+			if _, ok := c.Automation.TokenCategoryToggles[k]; !ok {
+				c.Automation.TokenCategoryToggles[k] = defVal
+			}
+		}
+	}
+	if c.Automation.HotbarToys == nil {
+		c.Automation.HotbarToys = defaultHotbarToys()
+	} else {
+		for k, defToy := range defaultHotbarToys() {
+			if _, ok := c.Automation.HotbarToys[k]; !ok {
+				c.Automation.HotbarToys[k] = defToy
+			}
+		}
 	}
 	if c.ScreenRegions == nil {
 		c.ScreenRegions = Default().ScreenRegions
@@ -651,9 +757,9 @@ func (c Config) Validate() error {
 		return fmt.Errorf("vision.capture_source must be one of roblox, synthetic, auto; got %q", c.Vision.CaptureSource)
 	}
 	switch strings.ToLower(strings.TrimSpace(c.Vision.CaptureMode)) {
-	case "auto", "mss", "wgc_dxgi":
+	case "auto", "mss", "window_direct", "wgc_dxgi":
 	default:
-		return fmt.Errorf("vision.capture_mode must be one of auto, mss, wgc_dxgi; got %q", c.Vision.CaptureMode)
+		return fmt.Errorf("vision.capture_mode must be one of auto, mss, window_direct, wgc_dxgi; got %q", c.Vision.CaptureMode)
 	}
 	if len(c.ScreenRegions) == 0 {
 		return errors.New("screen_regions must contain at least one region")
@@ -675,6 +781,41 @@ func (c Config) Validate() error {
 	}
 	if c.Automation.MoveSpeed <= 0 || c.Automation.MoveSpeed > 200 {
 		return fmt.Errorf("automation.move_speed must be in (0, 200], got %v", c.Automation.MoveSpeed)
+	}
+	switch strings.ToLower(strings.TrimSpace(c.Automation.HiveColor)) {
+	case "blue", "red", "white", "mixed":
+	default:
+		return fmt.Errorf("automation.hive_color must be one of blue, red, white, mixed; got %q", c.Automation.HiveColor)
+	}
+	if c.Automation.SprinklerSlot < 1 || c.Automation.SprinklerSlot > 7 {
+		return fmt.Errorf("automation.sprinkler_slot must be in [1, 7], got %d", c.Automation.SprinklerSlot)
+	}
+	switch strings.ToLower(strings.TrimSpace(c.Automation.FieldAnchor)) {
+	case "center", "top_left", "top_right", "bottom_left", "bottom_right":
+	default:
+		return fmt.Errorf("automation.field_anchor must be one of center, top_left, top_right, bottom_left, bottom_right; got %q", c.Automation.FieldAnchor)
+	}
+	if c.Automation.MaxDriftStuds < 4 || c.Automation.MaxDriftStuds > 60 {
+		return fmt.Errorf("automation.max_drift_studs must be in [4, 60], got %d", c.Automation.MaxDriftStuds)
+	}
+	if c.Automation.BackpackConvertPct < 50 || c.Automation.BackpackConvertPct > 100 {
+		return fmt.Errorf("automation.backpack_convert_pct must be in [50, 100], got %d", c.Automation.BackpackConvertPct)
+	}
+	for k := range c.Automation.TokenCategoryToggles {
+		if strings.TrimSpace(k) == "" {
+			return errors.New("automation.token_category_toggles key must not be empty")
+		}
+	}
+	for name, toy := range c.Automation.HotbarToys {
+		if strings.TrimSpace(name) == "" {
+			return errors.New("automation.hotbar_toys key must not be empty")
+		}
+		if toy.Slot < 1 || toy.Slot > 7 {
+			return fmt.Errorf("automation.hotbar_toys.%s.slot must be in [1, 7], got %d", name, toy.Slot)
+		}
+		if toy.IntervalSec < 1 || toy.IntervalSec > 86400 {
+			return fmt.Errorf("automation.hotbar_toys.%s.interval_sec must be in [1, 86400], got %d", name, toy.IntervalSec)
+		}
 	}
 	for id, preset := range c.Presets.Saved {
 		if strings.TrimSpace(id) == "" {

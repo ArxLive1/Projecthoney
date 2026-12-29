@@ -47,18 +47,24 @@ HIVE_PRESETS: dict[str, dict[str, Any]] = {
         "name": "Blue Hive — Pine Tree Meta",
         "hive_color": "blue",
         "field": "Pine Tree",
-        "pattern": "corner_x_snake",
+        "pattern": "ai_gather",
         "pattern_width": 5,
         "move_speed": 31.0,
         "bee_count": 50,
         "star_passive": "pop_star",
         "priority_labels": [
             "token_link",
+            "pop_star_bubble",
+            "golden_bubble",
             "pollen_bubble",
-            "ability_token",
+            "tide_wave",
+            "blue_boost",
+            "inflate_balloons",
+            "summon_frog",
             "bloom",
             "beesmas_snowflake",
             "rare_drop",
+            "ability_token",
         ],
     },
     "red_scorch_precise": {
@@ -66,18 +72,23 @@ HIVE_PRESETS: dict[str, dict[str, Any]] = {
         "name": "Red Hive — Scorch-Saw & Precise Meta",
         "hive_color": "red",
         "field": "Pepper",
-        "pattern": "stationary",
+        "pattern": "ai_gather",
         "pattern_width": 4,
         "move_speed": 33.0,
         "bee_count": 50,
         "star_passive": "scorching_star",
         "priority_labels": [
-            "rare_drop",
+            "precise_target",
+            "target_practice",
             "token_link",
+            "flame_fuel",
+            "scorch_flame_ring",
+            "inferno",
+            "red_boost",
+            "rare_drop",
             "ability_token",
             "bloom",
             "beesmas_snowflake",
-            "pollen_bubble",
         ],
     },
     "white_gummy_vector": {
@@ -85,18 +96,23 @@ HIVE_PRESETS: dict[str, dict[str, Any]] = {
         "name": "White Hive — Gummyballer & Vector Meta",
         "hive_color": "white",
         "field": "Spider",
-        "pattern": "super_cat",
+        "pattern": "ai_gather",
         "pattern_width": 5,
         "move_speed": 32.0,
         "bee_count": 50,
         "star_passive": "gummy_star",
         "priority_labels": [
+            "triangulate",
+            "mark_surge",
             "token_link",
+            "pollen_mark",
+            "honey_mark",
+            "gummy_morph",
+            "white_boost",
             "rare_drop",
             "ability_token",
             "bloom",
             "beesmas_snowflake",
-            "pollen_bubble",
         ],
     },
     "mixed_progression": {
@@ -104,7 +120,7 @@ HIVE_PRESETS: dict[str, dict[str, Any]] = {
         "name": "Mixed Hive — All-Round Progression",
         "hive_color": "mixed",
         "field": "Mountain Top",
-        "pattern": "e_lol",
+        "pattern": "ai_gather",
         "pattern_width": 5,
         "move_speed": 28.0,
         "bee_count": 35,
@@ -112,10 +128,16 @@ HIVE_PRESETS: dict[str, dict[str, Any]] = {
         "priority_labels": [
             "token_link",
             "ability_token",
+            "haste",
+            "focus",
+            "melody",
             "rare_drop",
             "beesmas_snowflake",
             "pollen_bubble",
+            "golden_bubble",
             "bloom",
+            "precise_target",
+            "triangulate",
         ],
     },
 }
@@ -150,10 +172,33 @@ DEFAULT_DISTANCE_CURVE: tuple[tuple[float, float], ...] = (
 
 _BASE_LABEL_WEIGHTS: dict[str, float] = {
     "token_link": 135.0,
+    "duped_ability": 132.0,
     "bloom": 128.0,
     "rare_drop": 120.0,
+    "precise_target": 118.0,
+    "target_practice": 114.0,
+    "triangulate": 116.0,
+    "mark_surge": 112.0,
+    "pop_star_bubble": 108.0,
+    "golden_bubble": 110.0,
+    "tide_wave": 104.0,
+    "flame_fuel": 105.0,
+    "inferno": 102.0,
+    "scorch_flame_ring": 106.0,
+    "gummy_morph": 112.0,
     "beesmas_snowflake": 96.0,
     "ability_token": 90.0,
+    "haste": 94.0,
+    "focus": 92.0,
+    "melody": 95.0,
+    "baby_love": 93.0,
+    "pollen_mark": 92.0,
+    "honey_mark": 90.0,
+    "blue_boost": 88.0,
+    "red_boost": 88.0,
+    "white_boost": 88.0,
+    "inflate_balloons": 98.0,
+    "summon_frog": 100.0,
     "pollen_bubble": 82.0,
     "hazard": -150.0,
     "vicious_spike": -150.0,
@@ -1923,22 +1968,589 @@ def solve_memory_match(
 
 
 # ---------------------------------------------------------------------------
+# Revolution-Style AI Gather Controller, Bag Fill Meter & Vision Health
+# ---------------------------------------------------------------------------
+
+DEFAULT_TOKEN_CATEGORY_TOGGLES: dict[str, bool] = {
+    "token_link": True,
+    "bubbles": True,
+    "precise_targets": True,
+    "flames": True,
+    "marks": True,
+    "abilities": True,
+    "blooms_snowflakes": True,
+    "rare_loot": True,
+}
+
+DEFAULT_HOTBAR_TOYS: dict[str, dict[str, Any]] = {
+    "snowflake": {"enabled": False, "slot": 2, "interval_sec": 30},
+    "micro_converter": {"enabled": False, "slot": 3, "interval_sec": 60},
+    "coconut": {"enabled": False, "slot": 4, "interval_sec": 45},
+    "gumdrops": {"enabled": False, "slot": 5, "interval_sec": 25},
+    "whirligig": {"enabled": False, "slot": 6, "interval_sec": 90},
+}
+
+FIELD_ANCHOR_OFFSETS: dict[str, tuple[float, float]] = {
+    "center": (0.0, 0.0),
+    "top_left": (-6.0, -6.0),
+    "top_right": (6.0, -6.0),
+    "bottom_left": (-6.0, 6.0),
+    "bottom_right": (6.0, 6.0),
+}
+
+_LABEL_TO_CATEGORY: dict[str, str] = {
+    "token_link": "token_link",
+    "pop_star_bubble": "bubbles",
+    "golden_bubble": "bubbles",
+    "pollen_bubble": "bubbles",
+    "blue_boost": "bubbles",
+    "inflate_balloons": "bubbles",
+    "summon_frog": "bubbles",
+    "tide_wave": "bubbles",
+    "precise_target": "precise_targets",
+    "target_practice": "precise_targets",
+    "flame_fuel": "flames",
+    "inferno": "flames",
+    "scorch_flame_ring": "flames",
+    "red_boost": "flames",
+    "triangulate": "marks",
+    "pollen_mark": "marks",
+    "honey_mark": "marks",
+    "mark_surge": "marks",
+    "gummy_morph": "marks",
+    "white_boost": "marks",
+    "ability_token": "abilities",
+    "haste": "abilities",
+    "focus": "abilities",
+    "melody": "abilities",
+    "baby_love": "abilities",
+    "duped_ability": "abilities",
+    "bomb_plus": "abilities",
+    "fuzz_bomb": "abilities",
+    "coconut_drop": "abilities",
+    "inspire": "abilities",
+    "bloom": "blooms_snowflakes",
+    "beesmas_snowflake": "blooms_snowflakes",
+    "rare_drop": "rare_loot",
+    "royal_jelly": "rare_loot",
+    "treat": "rare_loot",
+    "stinger": "rare_loot",
+}
+
+_HIVE_BOOST_MULTIPLIERS: dict[str, dict[str, float]] = {
+    "blue": {
+        "pop_star_bubble": 1.65,
+        "golden_bubble": 1.60,
+        "pollen_bubble": 1.55,
+        "tide_wave": 1.50,
+        "blue_boost": 1.45,
+        "inflate_balloons": 1.45,
+        "summon_frog": 1.50,
+        "token_link": 1.35,
+    },
+    "red": {
+        "precise_target": 1.85,
+        "target_practice": 1.75,
+        "flame_fuel": 1.55,
+        "scorch_flame_ring": 1.60,
+        "inferno": 1.50,
+        "red_boost": 1.40,
+        "token_link": 1.35,
+    },
+    "white": {
+        "triangulate": 1.80,
+        "mark_surge": 1.65,
+        "pollen_mark": 1.55,
+        "honey_mark": 1.50,
+        "gummy_morph": 1.60,
+        "white_boost": 1.45,
+        "token_link": 1.35,
+    },
+    "mixed": {
+        "token_link": 1.35,
+        "ability_token": 1.25,
+        "haste": 1.25,
+        "focus": 1.25,
+        "melody": 1.25,
+        "bloom": 1.20,
+        "beesmas_snowflake": 1.20,
+        "rare_drop": 1.25,
+        "golden_bubble": 1.20,
+        "precise_target": 1.20,
+        "triangulate": 1.20,
+    },
+}
+
+_LOOT_LABELS: frozenset[str] = frozenset(
+    {"rare_drop", "beesmas_snowflake", "bloom", "royal_jelly", "treat", "stinger"}
+)
+_PRECISE_LABELS: frozenset[str] = frozenset({"precise_target", "target_practice"})
+_CHAIN_LABELS: frozenset[str] = frozenset(
+    {"pop_star_bubble", "golden_bubble", "pollen_bubble", "triangulate", "pollen_mark", "honey_mark", "mark_surge"}
+)
+
+
+def estimate_bag_fill_pct(frame: np.ndarray | None) -> float:
+    """Estimate pollen bag fill % (0..100) from the top HUD strip inside PINNED_HUD_BAG_GUARD."""
+    if frame is None or not isinstance(frame, np.ndarray) or frame.ndim != 3 or frame.shape[2] != 3:
+        return 0.0
+    h, w = frame.shape[:2]
+    if h < 40 or w < 80:
+        return 0.0
+    x1 = max(0, int(round(w * PINNED_HUD_BAG_GUARD["x_min"])))
+    x2 = min(w, int(round(w * PINNED_HUD_BAG_GUARD["x_max"])))
+    y1 = max(0, int(round(h * 0.01)))
+    y2 = min(h, int(round(h * 0.06)))
+    if x2 <= x1 + 4 or y2 <= y1 + 2:
+        return 0.0
+
+    strip = frame[y1:y2, x1:x2]
+    hsv = cv2.cvtColor(strip, cv2.COLOR_BGR2HSV)
+    warm_a = cv2.inRange(hsv, np.array((0, 90, 120), np.uint8), np.array((38, 255, 255), np.uint8))
+    warm_b = cv2.inRange(hsv, np.array((165, 90, 120), np.uint8), np.array((180, 255, 255), np.uint8))
+    mask = cv2.bitwise_or(warm_a, warm_b)
+    col_frac = np.mean(mask > 0, axis=0)
+    filled_cols = np.count_nonzero(col_frac >= 0.30)
+    pct = (float(filled_cols) / float(max(1, mask.shape[1]))) * 100.0
+    return round(max(0.0, min(100.0, pct)), 1)
+
+
+def build_vision_health(
+    *,
+    onnx_loaded: bool = False,
+    loaded_models: Sequence[str] = (),
+    capture_backend: str = "unavailable",
+    frame_brightness: float = 0.0,
+    is_black_frame: bool = False,
+    resolution_ok: bool = False,
+    resolution_label: str = "0x0",
+    overlay_active: bool = False,
+    overlay_backend: str = "headless",
+    detections_count: int = 0,
+    ai_gather_active: bool = False,
+    active_hive_mode: str = "blue",
+    capture_hint: str = "",
+) -> dict[str, Any]:
+    """Construct the canonical vision_health dict streamed to Go Auto-Doctor & UI."""
+    return {
+        "onnx_loaded": bool(onnx_loaded),
+        "loaded_models": list(loaded_models),
+        "capture_backend": str(capture_backend),
+        "frame_brightness": round(max(0.0, min(255.0, float(frame_brightness))), 2),
+        "is_black_frame": bool(is_black_frame),
+        "resolution_ok": bool(resolution_ok),
+        "resolution_label": str(resolution_label),
+        "overlay_active": bool(overlay_active),
+        "overlay_backend": str(overlay_backend),
+        "detections_count": max(0, int(detections_count)),
+        "ai_gather_active": bool(ai_gather_active),
+        "active_hive_mode": str(active_hive_mode or "blue").lower(),
+        "capture_hint": str(capture_hint or ""),
+    }
+
+
+def _vector_to_move_keys(dx: float, dy: float, deadzone: float = 0.055) -> list[str]:
+    keys: list[str] = []
+    if dy < -deadzone:
+        keys.append("w")
+    elif dy > deadzone:
+        keys.append("s")
+    if dx < -deadzone:
+        keys.append("a")
+    elif dx > deadzone:
+        keys.append("d")
+    return keys
+
+
+class AIGatherController:
+    """Revolution-style token-seeking AI gather planner with hive specializations."""
+
+    def __init__(self) -> None:
+        self.mode: str = "ai_gather"
+        self.hive_color: str = "blue"
+        self.eco_mode: bool = False
+        self.loot_mode: bool = False
+        self.duped_token_priority: bool = True
+        self.precise_target_hold: bool = True
+        self.bubble_mark_chain: bool = True
+        self.hazard_dodge: bool = True
+        self.auto_sprinkler: bool = True
+        self.sprinkler_slot: int = 1
+        self.drift_compensation: bool = True
+        self.field_anchor: str = "center"
+        self.max_drift_studs: int = 18
+        self.auto_convert_bag: bool = True
+        self.backpack_convert_pct: int = 95
+        self.token_category_toggles: dict[str, bool] = dict(DEFAULT_TOKEN_CATEGORY_TOGGLES)
+        self.hotbar_toys: dict[str, dict[str, Any]] = copy.deepcopy(DEFAULT_HOTBAR_TOYS)
+
+        self._locked_label: str = ""
+        self._locked_center: tuple[float, float] | None = None
+        self._locked_score: float = 0.0
+        self.sprinkler_placed: bool = False
+        self.drift_x: float = 0.0
+        self.drift_y: float = 0.0
+        self._prev_state: str = "idle"
+        self._last_step_ts: float = 0.0
+        self._toy_last_used: dict[str, float] = {}
+        self.last_guidance: dict[str, Any] = self._empty_guidance(0.0, 1.0)
+
+    def _empty_guidance(self, bag_fill_pct: float, speed_scale: float) -> dict[str, Any]:
+        return {
+            "mode": self.mode,
+            "hive_color": self.hive_color,
+            "locked_label": "",
+            "locked_target": None,
+            "action_step": "idle",
+            "move_keys": [],
+            "tap_keys": [],
+            "speed_scale": round(speed_scale, 4),
+            "bag_fill_pct": round(bag_fill_pct, 1),
+            "drift_x": round(self.drift_x, 2),
+            "drift_y": round(self.drift_y, 2),
+        }
+
+    def update_from_config(self, cfg: Mapping[str, Any]) -> None:
+        automation = cfg.get("automation") if isinstance(cfg.get("automation"), Mapping) else {}
+        presets = cfg.get("presets") if isinstance(cfg.get("presets"), Mapping) else {}
+        active_p = str(presets.get("active", "blue_pine_meta") or "blue_pine_meta")
+        preset_meta = HIVE_PRESETS.get(active_p, {})
+
+        self.mode = str(automation.get("pattern", self.mode) or "ai_gather").strip().lower()
+        if isinstance(automation, Mapping) and "hive_color" in automation:
+            hive = str(automation.get("hive_color") or "blue").strip().lower()
+            self.hive_color = hive if hive in ("blue", "red", "white", "mixed") else "blue"
+        elif isinstance(presets, Mapping) and "active" in presets:
+            hive = str(preset_meta.get("hive_color", self.hive_color) or "blue").strip().lower()
+            self.hive_color = hive if hive in ("blue", "red", "white", "mixed") else "blue"
+
+        self.eco_mode = bool(automation.get("eco_mode", self.eco_mode))
+        self.loot_mode = bool(automation.get("loot_mode", self.loot_mode))
+        self.duped_token_priority = bool(automation.get("duped_token_priority", self.duped_token_priority))
+        self.precise_target_hold = bool(automation.get("precise_target_hold", self.precise_target_hold))
+        self.bubble_mark_chain = bool(automation.get("bubble_mark_chain", self.bubble_mark_chain))
+        self.hazard_dodge = bool(automation.get("hazard_dodge", self.hazard_dodge))
+        self.auto_sprinkler = bool(automation.get("auto_sprinkler", self.auto_sprinkler))
+        self.sprinkler_slot = max(1, min(7, int(automation.get("sprinkler_slot", self.sprinkler_slot))))
+        self.drift_compensation = bool(automation.get("drift_compensation", self.drift_compensation))
+
+        anchor = str(automation.get("field_anchor", self.field_anchor) or "center").strip().lower()
+        self.field_anchor = anchor if anchor in FIELD_ANCHOR_OFFSETS else "center"
+        self.max_drift_studs = max(4, min(60, int(automation.get("max_drift_studs", self.max_drift_studs))))
+        self.auto_convert_bag = bool(automation.get("auto_convert_bag", self.auto_convert_bag))
+        self.backpack_convert_pct = max(
+            50, min(100, int(automation.get("backpack_convert_pct", self.backpack_convert_pct)))
+        )
+
+        raw_cats = automation.get("token_category_toggles")
+        if isinstance(raw_cats, Mapping):
+            for key in DEFAULT_TOKEN_CATEGORY_TOGGLES:
+                if key in raw_cats:
+                    self.token_category_toggles[key] = bool(raw_cats[key])
+
+        raw_toys = automation.get("hotbar_toys")
+        if isinstance(raw_toys, Mapping):
+            for toy_name, defaults in DEFAULT_HOTBAR_TOYS.items():
+                entry = raw_toys.get(toy_name)
+                if isinstance(entry, Mapping):
+                    self.hotbar_toys[toy_name] = {
+                        "enabled": bool(entry.get("enabled", defaults["enabled"])),
+                        "slot": max(1, min(7, int(entry.get("slot", defaults["slot"])))),
+                        "interval_sec": max(5, min(3600, int(entry.get("interval_sec", defaults["interval_sec"])))),
+                    }
+
+    def notify_state(self, state: str) -> None:
+        norm = str(state or "idle").strip().lower()
+        if norm != "running" and self._prev_state == "running":
+            self.sprinkler_placed = False
+            self._locked_label = ""
+            self._locked_center = None
+            self._locked_score = 0.0
+        if norm in ("idle", "emergency_stopped"):
+            self.sprinkler_placed = False
+        self._prev_state = norm
+
+    def reset_drift(self) -> None:
+        self.drift_x = 0.0
+        self.drift_y = 0.0
+
+    def _is_category_enabled(self, label: str) -> bool:
+        lbl = label.strip().lower()
+        if lbl in _HAZARD_LABELS:
+            return True
+        cat = _LABEL_TO_CATEGORY.get(lbl)
+        if cat is None:
+            return True
+        return bool(self.token_category_toggles.get(cat, True))
+
+    def _score_for_hive(
+        self,
+        detections: Sequence[Any],
+        priority_labels: Sequence[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        if not detections:
+            return []
+        hive_preset = {
+            "blue": HIVE_PRESETS["blue_pine_meta"]["priority_labels"],
+            "red": HIVE_PRESETS["red_scorch_precise"]["priority_labels"],
+            "white": HIVE_PRESETS["white_gummy_vector"]["priority_labels"],
+            "mixed": HIVE_PRESETS["mixed_progression"]["priority_labels"],
+        }.get(self.hive_color, HIVE_PRESETS["blue_pine_meta"]["priority_labels"])
+
+        merged_prio = list(priority_labels) if priority_labels else list(hive_preset)
+        base_scored = score_detections(detections, priority_labels=merged_prio)
+        hive_mults = _HIVE_BOOST_MULTIPLIERS.get(self.hive_color, {})
+        chain_centers = [
+            (
+                float(item.get("nx", 0.5)) + float(item.get("nw", 0.0)) * 0.5,
+                float(item.get("ny", 0.5)) + float(item.get("nh", 0.0)) * 0.5,
+            )
+            for item in base_scored
+            if str(item.get("label", "")).strip().lower() in _CHAIN_LABELS
+        ]
+
+        out: list[dict[str, Any]] = []
+        for item in base_scored:
+            lbl = str(item.get("label", "")).strip().lower()
+            if lbl not in _HAZARD_LABELS and not self._is_category_enabled(lbl):
+                continue
+            sc = float(item.get("score", 0.0))
+            if lbl not in _HAZARD_LABELS:
+                sc *= hive_mults.get(lbl, 1.0)
+                if self.loot_mode and lbl in _LOOT_LABELS:
+                    sc *= 2.2
+                if self.duped_token_priority and lbl == "duped_ability":
+                    sc *= 1.8
+                if self.bubble_mark_chain and lbl in _CHAIN_LABELS:
+                    cx = float(item.get("nx", 0.5)) + float(item.get("nw", 0.0)) * 0.5
+                    cy = float(item.get("ny", 0.5)) + float(item.get("nh", 0.0)) * 0.5
+                    neighbors = sum(
+                        1 for bx, by in chain_centers if 1e-6 < math.hypot(bx - cx, by - cy) <= 0.20
+                    )
+                    sc += min(40.0, neighbors * 18.0)
+            item = dict(item)
+            item["score"] = round(sc, 2)
+            out.append(item)
+
+        out.sort(key=lambda d: float(d.get("score", 0.0)), reverse=True)
+        return out
+
+    def step(
+        self,
+        detections: Sequence[Any],
+        *,
+        state: str = "idle",
+        bag_fill_pct: float = 0.0,
+        base_movespeed: float = 28.0,
+        effective_movespeed: float = 28.0,
+        now: float | None = None,
+        priority_labels: Sequence[str] | None = None,
+    ) -> dict[str, Any]:
+        ts = time.monotonic() if now is None else float(now)
+        dt = 0.0 if self._last_step_ts <= 0.0 else max(0.0, min(0.5, ts - self._last_step_ts))
+        self._last_step_ts = ts
+
+        norm_state = str(state or "idle").strip().lower()
+        entering_running = norm_state == "running" and self._prev_state != "running"
+        self.notify_state(norm_state)
+
+        spd_scale = max(0.35, min(2.0, float(base_movespeed) / max(10.0, float(effective_movespeed))))
+        if self.eco_mode:
+            spd_scale = round(min(2.0, spd_scale * 1.15), 4)
+
+        tap_keys: list[dict[str, Any]] = []
+        move_keys: list[str] = []
+        action_step = "idle"
+        locked_label = ""
+        locked_target: dict[str, Any] | None = None
+
+        # 1. Auto-sprinkler placement once upon entering running state
+        sprinkler_just_emitted = False
+        if (norm_state == "running" or entering_running) and self.auto_sprinkler and not self.sprinkler_placed:
+            tap_keys.extend([
+                {"key": "Space", "ms": 70},
+                {"key": str(self.sprinkler_slot), "ms": 60},
+            ])
+            self.sprinkler_placed = True
+            sprinkler_just_emitted = True
+            action_step = "ai_place_sprinkler"
+
+        # 2. Hotbar toy taps while running
+        if norm_state == "running":
+            for toy_name, tcfg in self.hotbar_toys.items():
+                if not tcfg.get("enabled", False):
+                    continue
+                interval = max(5.0, float(tcfg.get("interval_sec", 30)))
+                last_used = self._toy_last_used.get(toy_name, -1e9)
+                if (ts - last_used) >= interval:
+                    tap_keys.append({"key": str(tcfg.get("slot", 2)), "ms": 60})
+                    self._toy_last_used[toy_name] = ts
+
+        # 3. Bag full conversion guard
+        bag_pct = max(0.0, min(100.0, float(bag_fill_pct)))
+        if self.auto_convert_bag and bag_pct >= float(self.backpack_convert_pct):
+            action_step = "ai_convert_bag"
+            self._locked_label = ""
+            self._locked_center = None
+            mc = self.hotbar_toys.get("micro_converter", {})
+            if mc.get("enabled", False):
+                tap_keys.append({"key": str(mc.get("slot", 3)), "ms": 60})
+            guidance = {
+                "mode": self.mode,
+                "hive_color": self.hive_color,
+                "locked_label": "",
+                "locked_target": None,
+                "action_step": action_step,
+                "move_keys": [],
+                "tap_keys": tap_keys,
+                "speed_scale": round(spd_scale, 4),
+                "bag_fill_pct": round(bag_pct, 1),
+                "drift_x": round(self.drift_x, 2),
+                "drift_y": round(self.drift_y, 2),
+            }
+            self.last_guidance = guidance
+            return guidance
+
+        # 4. Score tokens with hive multipliers, category toggles & loot/duped bonuses
+        scored = self._score_for_hive(detections, priority_labels=priority_labels)
+        hazards = [d for d in scored if str(d.get("label", "")).strip().lower() in _HAZARD_LABELS]
+        candidates = [d for d in scored if not d.get("avoid", False) and float(d.get("score", 0.0)) > 0.0]
+
+        # 5. Select target with hysteresis (keeps lock if near & competitive)
+        chosen: dict[str, Any] | None = None
+        if candidates:
+            best = candidates[0]
+            best_score = float(best.get("score", 0.0))
+            if self._locked_center is not None and self._locked_label:
+                lx, ly = self._locked_center
+                for cand in candidates:
+                    if str(cand.get("label", "")).strip().lower() != self._locked_label:
+                        continue
+                    ccx = float(cand.get("nx", 0.5)) + float(cand.get("nw", 0.0)) * 0.5
+                    ccy = float(cand.get("ny", 0.5)) + float(cand.get("nh", 0.0)) * 0.5
+                    if math.hypot(ccx - lx, ccy - ly) <= 0.14 and float(cand.get("score", 0.0)) >= best_score * 0.78:
+                        chosen = cand
+                        break
+            if chosen is None:
+                chosen = best
+
+        if chosen is not None:
+            cx = float(chosen.get("nx", 0.5)) + float(chosen.get("nw", 0.0)) * 0.5
+            cy = float(chosen.get("ny", 0.5)) + float(chosen.get("nh", 0.0)) * 0.5
+            locked_label = str(chosen.get("label", "")).strip().lower()
+            self._locked_label = locked_label
+            self._locked_center = (cx, cy)
+            self._locked_score = float(chosen.get("score", 0.0))
+            locked_target = {
+                "label": locked_label,
+                "confidence": round(float(chosen.get("confidence", 0.0)), 4),
+                "score": round(float(chosen.get("score", 0.0)), 2),
+                "cx": round(cx, 5),
+                "cy": round(cy, 5),
+                "nx": float(chosen.get("nx", 0.0)),
+                "ny": float(chosen.get("ny", 0.0)),
+                "nw": float(chosen.get("nw", 0.0)),
+                "nh": float(chosen.get("nh", 0.0)),
+            }
+        else:
+            self._locked_label = ""
+            self._locked_center = None
+            self._locked_score = 0.0
+
+        # 6. Drift return overrides non-urgent seeking when beyond max_drift_studs
+        ax, ay = FIELD_ANCHOR_OFFSETS.get(self.field_anchor, (0.0, 0.0))
+        drift_dist = math.hypot(self.drift_x - ax, self.drift_y - ay)
+        if self.drift_compensation and drift_dist > float(self.max_drift_studs):
+            move_keys = _vector_to_move_keys(ax - self.drift_x, ay - self.drift_y, deadzone=0.5)
+            action_step = "ai_drift_return"
+        else:
+            # 7. Hazard spike dodge when too close to player center
+            dodge_hit: tuple[float, float, str] | None = None
+            if self.hazard_dodge:
+                for hz in hazards:
+                    hx = float(hz.get("nx", 0.5)) + float(hz.get("nw", 0.0)) * 0.5
+                    hy = float(hz.get("ny", 0.5)) + float(hz.get("nh", 0.0)) * 0.5
+                    dist = math.hypot(hx - 0.5, hy - 0.5)
+                    if dist <= 0.20:
+                        dodge_hit = (0.5 - hx, 0.5 - hy, str(hz.get("label", "hazard")).strip().lower())
+                        break
+
+            if dodge_hit is not None:
+                rx, ry, hlabel = dodge_hit
+                if abs(rx) < 0.02 and abs(ry) < 0.02:
+                    rx = 0.2
+                move_keys = _vector_to_move_keys(rx, ry, deadzone=0.03)
+                if not move_keys:
+                    move_keys = ["d"]
+                action_step = f"ai_dodge:{hlabel}"
+            elif chosen is not None and locked_target is not None:
+                dx = float(locked_target["cx"]) - 0.5
+                dy = float(locked_target["cy"]) - 0.5
+                # Red Precise Target Hold stands still inside deadzone to let precision shots land
+                if (
+                    self.precise_target_hold
+                    and locked_label in _PRECISE_LABELS
+                    and math.hypot(dx, dy) <= 0.12
+                ):
+                    move_keys = []
+                    action_step = "ai_hold:precise_target"
+                else:
+                    move_keys = _vector_to_move_keys(dx, dy, deadzone=0.055)
+                    if not sprinkler_just_emitted:
+                        action_step = f"ai_seek:{locked_label}"
+            elif not sprinkler_just_emitted:
+                action_step = "ai_sweep" if norm_state == "running" else "ai_ready"
+
+        # 8. Update dead-reckoned drift only while actively running
+        if norm_state == "running" and dt > 0.0 and move_keys:
+            stud_step = float(effective_movespeed) * dt
+            if "d" in move_keys:
+                self.drift_x += stud_step
+            if "a" in move_keys:
+                self.drift_x -= stud_step
+            if "s" in move_keys:
+                self.drift_y += stud_step
+            if "w" in move_keys:
+                self.drift_y -= stud_step
+            self.drift_x = max(-120.0, min(120.0, self.drift_x))
+            self.drift_y = max(-120.0, min(120.0, self.drift_y))
+
+        guidance = {
+            "mode": self.mode,
+            "hive_color": self.hive_color,
+            "locked_label": locked_label,
+            "locked_target": locked_target,
+            "action_step": action_step,
+            "move_keys": move_keys,
+            "tap_keys": tap_keys,
+            "speed_scale": round(spd_scale, 4),
+            "bag_fill_pct": round(bag_pct, 1),
+            "drift_x": round(self.drift_x, 2),
+            "drift_y": round(self.drift_y, 2),
+        }
+        self.last_guidance = guidance
+        return guidance
+
+
+# ---------------------------------------------------------------------------
 # Stateful Gameplay Engine Orchestrator
 # ---------------------------------------------------------------------------
 
 
 class GameplayEngine:
-    """Holds live BSS config, trackers, throttled CV analyses, and action dispatch."""
+    """Holds live BSS config, trackers, AI Gather controller, CV analyses, and action dispatch."""
 
     def __init__(
         self,
         config: Mapping[str, Any] | None = None,
         *,
         model_inspector: Callable[[], list[dict[str, Any]]] | None = None,
+        preview_builder: Callable[[], str] | None = None,
         models: Sequence[dict[str, Any]] | None = None,
         cv_interval_sec: float = 0.25,
     ) -> None:
         self._model_inspector = model_inspector
+        self._preview_builder = preview_builder
         self.models: list[dict[str, Any]] = list(models or ())
         self.cv_interval_sec = max(0.05, float(cv_interval_sec))
         self._last_cv_ts = 0.0
@@ -1948,20 +2560,26 @@ class GameplayEngine:
         self.task_priority: list[str] = list(VALID_TASKS)
         self.primary_field = "Pine Tree"
         self.bee_count = 45
-        self.pattern_name = "corner_x_snake"
+        self.pattern_name = "ai_gather"
         self.pattern_width = 5.0
         self.haste_compensation = True
         self.base_movespeed = 28.0
         self.effective_movespeed = 28.0
         self.disconnect_grace_sec = 90
         self.custom_pattern_dsl = ""
+        self._preview_requested = False
+        self.last_preview_frame = ""
+        self.last_bag_fill_pct = 0.0
 
         self.planters = PlanterTracker()
         self.quests = QuestTracker()
         self.beesmas = BeesmasTracker()
+        self.ai_gather = AIGatherController()
 
         self.last_buffs: dict[str, Any] = detect_buff_bar(None, self.base_movespeed)
         self.last_ui_guards: dict[str, Any] = inspect_ui_guards(None, 0.0, self.disconnect_grace_sec)
+        self.last_ai_guidance: dict[str, Any] = copy.deepcopy(self.ai_gather.last_guidance)
+        self.last_vision_health: dict[str, Any] = build_vision_health()
         self.route_preview: dict[str, Any] = plan_field_route("Hive", self.primary_field, self.bee_count)
         self.pattern_preview: dict[str, Any] = compile_gather_pattern(
             self.pattern_name, self.base_movespeed, self.effective_movespeed, self.pattern_width, self.haste_compensation
@@ -1973,6 +2591,22 @@ class GameplayEngine:
         }
         if config:
             self.update_from_config(config)
+
+    def set_state(self, state: str) -> None:
+        self.ai_gather.notify_state(state)
+
+    def set_vision_health(self, health: Mapping[str, Any]) -> None:
+        if isinstance(health, Mapping):
+            self.last_vision_health = dict(health)
+
+    def set_preview_frame(self, data_uri: str) -> None:
+        if isinstance(data_uri, str):
+            self.last_preview_frame = data_uri
+
+    def consume_preview_request(self) -> bool:
+        req = self._preview_requested
+        self._preview_requested = False
+        return req
 
     def update_from_config(self, cfg: Mapping[str, Any]) -> None:
         if not isinstance(cfg, Mapping):
@@ -1987,7 +2621,7 @@ class GameplayEngine:
         preset_meta = HIVE_PRESETS.get(active_p, {})
 
         self.primary_field = str(automation.get("field", preset_meta.get("field", self.primary_field)) or "Pine Tree")
-        self.pattern_name = str(automation.get("pattern", preset_meta.get("pattern", self.pattern_name)) or "e_lol")
+        self.pattern_name = str(automation.get("pattern", preset_meta.get("pattern", self.pattern_name)) or "ai_gather")
         self.pattern_width = max(1.0, min(12.0, float(automation.get("pattern_width", preset_meta.get("pattern_width", 5.0)))))
         self.base_movespeed = max(10.0, float(automation.get("move_speed", preset_meta.get("move_speed", 28.0))))
         self.bee_count = max(0, min(50, int(automation.get("bee_count", preset_meta.get("bee_count", 45)))))
@@ -1995,6 +2629,7 @@ class GameplayEngine:
         self.custom_pattern_dsl = str(automation.get("custom_pattern_dsl", "") or "")
         self.disconnect_grace_sec = max(60, int(safety.get("disconnect_grace_sec", self.disconnect_grace_sec)))
 
+        self.ai_gather.update_from_config(cfg)
         self.task_priority = sanitize_task_priority(gp.get("task_priority"))
         if self.task_priority and self.active_task not in self.task_priority:
             self.active_task = self.task_priority[0]
@@ -2059,31 +2694,63 @@ class GameplayEngine:
         self,
         frame: np.ndarray | None,
         *,
+        detections: Sequence[Any] | None = None,
+        state: str = "idle",
         force: bool = False,
         loading_sec: float = 0.0,
         now: float | None = None,
     ) -> None:
         ts = time.monotonic() if now is None else float(now)
-        if not force and self._last_cv_ts > 0.0 and (ts - self._last_cv_ts) < self.cv_interval_sec:
-            return
-        self._last_cv_ts = ts
-
-        self.last_buffs = detect_buff_bar(frame, self.base_movespeed)
-        new_eff = float(self.last_buffs["effective_movespeed"])
-        if abs(new_eff - self.effective_movespeed) >= 0.01:
-            self.effective_movespeed = new_eff
-            self.pattern_preview = compile_gather_pattern(
-                self.pattern_name,
-                self.base_movespeed,
-                self.effective_movespeed,
-                self.pattern_width,
-                self.haste_compensation,
+        should_cv = force or self._last_cv_ts <= 0.0 or (ts - self._last_cv_ts) >= self.cv_interval_sec
+        if should_cv:
+            self._last_cv_ts = ts
+            self.last_buffs = detect_buff_bar(frame, self.base_movespeed)
+            new_eff = float(self.last_buffs["effective_movespeed"])
+            if abs(new_eff - self.effective_movespeed) >= 0.01:
+                self.effective_movespeed = new_eff
+                self.pattern_preview = compile_gather_pattern(
+                    self.pattern_name,
+                    self.base_movespeed,
+                    self.effective_movespeed,
+                    self.pattern_width,
+                    self.haste_compensation,
+                )
+            self.last_ui_guards = inspect_ui_guards(
+                frame, loading_sec=loading_sec, disconnect_grace_sec=self.disconnect_grace_sec
             )
-        self.last_ui_guards = inspect_ui_guards(frame, loading_sec=loading_sec, disconnect_grace_sec=self.disconnect_grace_sec)
+            self.last_bag_fill_pct = estimate_bag_fill_pct(frame)
+
+        if detections is not None:
+            self.last_ai_guidance = self.ai_gather.step(
+                detections,
+                state=state,
+                bag_fill_pct=self.last_bag_fill_pct,
+                base_movespeed=self.base_movespeed,
+                effective_movespeed=self.effective_movespeed,
+                now=ts,
+            )
 
     def handle_action(self, action: str, payload: Mapping[str, Any] | None = None) -> dict[str, Any]:
         act = str(action or "").strip().lower()
         data = payload if isinstance(payload, Mapping) else {}
+
+        if act == "capture_preview":
+            self._preview_requested = True
+            uri = ""
+            if self._preview_builder is not None:
+                uri = str(self._preview_builder() or "")
+                if uri:
+                    self.last_preview_frame = uri
+                    self._preview_requested = False
+            return {
+                "ok": True,
+                "action": act,
+                "result": {
+                    "preview_frame": uri or self.last_preview_frame,
+                    "requested": bool(not uri),
+                    "size_bytes": len(uri or self.last_preview_frame),
+                },
+            }
 
         if act == "plan_route":
             start = str(data.get("start", "Hive"))
@@ -2185,7 +2852,7 @@ class GameplayEngine:
         return {"ok": False, "action": act, "error": f"Unknown gameplay action '{action}'"}
 
     def snapshot(self, now: float | None = None) -> dict[str, Any]:
-        return {
+        snap: dict[str, Any] = {
             "active_preset": self.active_preset,
             "active_task": self.active_task,
             "task_priority": list(self.task_priority),
@@ -2199,4 +2866,9 @@ class GameplayEngine:
             "route_preview": copy.deepcopy(self.route_preview),
             "pattern_preview": copy.deepcopy(self.pattern_preview),
             "tools": copy.deepcopy(self.tools_state),
+            "ai_guidance": copy.deepcopy(self.last_ai_guidance),
+            "vision_health": copy.deepcopy(self.last_vision_health),
         }
+        if self.last_preview_frame:
+            snap["preview_frame"] = self.last_preview_frame
+        return snap

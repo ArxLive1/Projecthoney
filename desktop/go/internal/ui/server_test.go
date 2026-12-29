@@ -34,7 +34,7 @@ func TestServerPresetsGameplayAndUpdatesHTTP(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`[
 			{"tag_name":"v0.9.0","name":"[NOT READY] Drafted","draft":false,"prerelease":false},
-			{"tag_name":"v0.6.2-beta.1","name":"Beta 0.6.2","draft":false,"prerelease":true,"assets":[{"name":"Projecthoney-Desktop-Windows-x64.zip","browser_download_url":"https://example.test/beta.zip"},{"name":"SHA256SUMS.txt","browser_download_url":"https://example.test/beta.sums"}]},
+			{"tag_name":"v0.7.2-beta.1","name":"Beta 0.7.2","draft":false,"prerelease":true,"assets":[{"name":"Projecthoney-Desktop-Windows-x64.zip","browser_download_url":"https://example.test/beta.zip"},{"name":"SHA256SUMS.txt","browser_download_url":"https://example.test/beta.sums"}]},
 			{"tag_name":"v0.5.0","name":"Stable 0.5.0","draft":false,"prerelease":false,"assets":[{"name":"Projecthoney-Desktop-Windows-x64.zip","browser_download_url":"https://example.test/stable.zip"}]}
 		]`))
 	}))
@@ -117,10 +117,10 @@ func TestServerPresetsGameplayAndUpdatesHTTP(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &updPost); err != nil {
 		t.Fatalf("decode POST updates: %v", err)
 	}
-	if updPost["latest_version"] != "0.6.2-beta.1" || updPost["update_available"] != true {
+	if updPost["latest_version"] != "0.7.2-beta.1" || updPost["update_available"] != true {
 		t.Fatalf("unexpected beta update response: %+v", updPost)
 	}
-	if hub.Status().UpdateStatus["latest_version"] != "0.6.2-beta.1" {
+	if hub.Status().UpdateStatus["latest_version"] != "0.7.2-beta.1" {
 		t.Fatalf("expected cached update status, got %+v", hub.Status().UpdateStatus)
 	}
 
@@ -128,5 +128,108 @@ func TestServerPresetsGameplayAndUpdatesHTTP(t *testing.T) {
 	rec = doJSONReq(t, h, http.MethodPost, "/api/updates/check", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST /api/updates/check empty body failed (%d): %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestServerDiagnosticsAndAuthLockGuard(t *testing.T) {
+	srv, hub := newTestBridgeServer(t)
+	h := srv.Handler()
+
+	// 1. Diagnostics run returns 12 checks.
+	rec := doJSONReq(t, h, http.MethodGet, "/api/diagnostics/run", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/diagnostics/run failed (%d): %s", rec.Code, rec.Body.String())
+	}
+	var diagResp map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &diagResp); err != nil {
+		t.Fatalf("decode diagnostics: %v", err)
+	}
+	if int(diagResp["total_checks"].(float64)) != 12 {
+		t.Fatalf("expected 12 diagnostic checks, got %+v", diagResp)
+	}
+
+	// 2. Setup local account with lock_on_startup=true and lock immediately.
+	rec = doJSONReq(t, h, http.MethodPost, "/api/auth/setup", `{"username":"PlayerOne","new_password":"StrongPassword!","lock_on_startup":true}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/auth/setup failed (%d): %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSONReq(t, h, http.MethodPost, "/api/auth/lock", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/auth/lock failed (%d): %s", rec.Code, rec.Body.String())
+	}
+
+	// 3. While locked, mutating routes must return HTTP 423 Locked.
+	lockedEndpoints := []struct {
+		method string
+		path   string
+		body   string
+	}{
+		{http.MethodPost, "/api/control", `{"action":"start"}`},
+		{http.MethodPost, "/api/config", `{"vision":{"target_fps":40}}`},
+		{http.MethodPost, "/api/config/reset", ""},
+		{http.MethodPost, "/api/presets", `{"op":"activate","id":"red_scorch_precise"}`},
+		{http.MethodPost, "/api/gameplay/action", `{"action":"capture_preview"}`},
+		{http.MethodPost, "/api/diagnostics/autofix", `{"fix_id":"fix_all"}`},
+		{http.MethodPost, "/api/auth/toggle-startup-lock", `{"lock_on_startup":false}`},
+	}
+	for _, ep := range lockedEndpoints {
+		rec = doJSONReq(t, h, ep.method, ep.path, ep.body)
+		if rec.Code != http.StatusLocked {
+			t.Fatalf("expected HTTP 423 on locked %s %s, got %d: %s", ep.method, ep.path, rec.Code, rec.Body.String())
+		}
+	}
+
+	// 4. While locked, safety/read routes MUST remain accessible.
+	for _, path := range []string{"/api/status", "/api/diagnostics/run", "/api/auth/status"} {
+		rec = doJSONReq(t, h, http.MethodGet, path, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected HTTP 200 on locked GET %s, got %d", path, rec.Code)
+		}
+	}
+	rec = doJSONReq(t, h, http.MethodPost, "/api/emergency-stop", `{"reason":"F3 safety bypass"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("emergency-stop MUST bypass auth lock, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if !hub.Status().EmergencyStopped {
+		t.Fatalf("expected hub emergency_stopped=true")
+	}
+	rec = doJSONReq(t, h, http.MethodPost, "/api/control", `{"action":"shutdown"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("shutdown action must bypass auth lock, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 5. Wrong password rejected with 401; valid login unlocks and permits autofix fix_all.
+	rec = doJSONReq(t, h, http.MethodPost, "/api/auth/login", `{"username":"PlayerOne","password":"bad"}`)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 on wrong password, got %d", rec.Code)
+	}
+	rec = doJSONReq(t, h, http.MethodPost, "/api/auth/login", `{"username":"playerone","password":"StrongPassword!"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on valid login, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doJSONReq(t, h, http.MethodPost, "/api/diagnostics/autofix", `{"fix_id":"fix_all"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/diagnostics/autofix failed (%d): %s", rec.Code, rec.Body.String())
+	}
+	if hub.Status().EmergencyStopped {
+		t.Fatalf("expected autofix fix_all to clear emergency_stopped latch")
+	}
+
+	// 6. Toggle startup lock and reset local account requiring exact RESET.
+	rec = doJSONReq(t, h, http.MethodPost, "/api/auth/toggle-startup-lock", `{"lock_on_startup":false}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("toggle-startup-lock failed (%d): %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSONReq(t, h, http.MethodPost, "/api/auth/reset-local", `{"confirm_phrase":"nope"}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on bad reset phrase, got %d", rec.Code)
+	}
+	rec = doJSONReq(t, h, http.MethodPost, "/api/auth/reset-local", `{"confirm_phrase":"RESET"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("reset-local failed (%d): %s", rec.Code, rec.Body.String())
+	}
+	if hub.AuthStatus().Configured {
+		t.Fatalf("expected auth configured=false after reset-local")
 	}
 }

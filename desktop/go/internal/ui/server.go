@@ -79,11 +79,32 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/gameplay/action", s.handleGameplayAction)
 	s.mux.HandleFunc("GET /api/updates/check", s.handleCheckUpdates)
 	s.mux.HandleFunc("POST /api/updates/check", s.handleCheckUpdates)
+	s.mux.HandleFunc("GET /api/diagnostics/run", s.handleDiagnosticsRun)
+	s.mux.HandleFunc("POST /api/diagnostics/run", s.handleDiagnosticsRun)
+	s.mux.HandleFunc("POST /api/diagnostics/autofix", s.handleDiagnosticsAutoFix)
+	s.mux.HandleFunc("GET /api/auth/status", s.handleAuthStatus)
+	s.mux.HandleFunc("POST /api/auth/setup", s.handleAuthSetup)
+	s.mux.HandleFunc("POST /api/auth/login", s.handleAuthLogin)
+	s.mux.HandleFunc("POST /api/auth/lock", s.handleAuthLock)
+	s.mux.HandleFunc("POST /api/auth/toggle-startup-lock", s.handleAuthToggleStartupLock)
+	s.mux.HandleFunc("POST /api/auth/reset-local", s.handleAuthResetLocal)
 
 	s.mux.HandleFunc("GET /ws/vision", s.handleVisionWS)
 	s.mux.HandleFunc("GET /ws/ui", s.handleUIWS)
 
 	s.mux.HandleFunc("GET /", s.handleStatic)
+}
+
+func (s *Server) requireUnlocked(w http.ResponseWriter) bool {
+	if s.hub.IsAuthLocked() {
+		writeJSON(w, http.StatusLocked, map[string]any{
+			"ok":     false,
+			"locked": true,
+			"error":  "App is locked. Enter your local password to unlock.",
+		})
+		return false
+	}
+	return true
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {
@@ -107,6 +128,9 @@ func (s *Server) handleGetConfig(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) handlePostConfig(w http.ResponseWriter, r *http.Request) {
+	if !s.requireUnlocked(w) {
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -130,6 +154,9 @@ func (s *Server) handlePostConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleResetConfig(w http.ResponseWriter, _ *http.Request) {
+	if !s.requireUnlocked(w) {
+		return
+	}
 	saved, err := s.hub.ResetConfig()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -155,7 +182,12 @@ func (s *Server) handleControl(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	switch strings.ToLower(strings.TrimSpace(req.Action)) {
+	action := strings.ToLower(strings.TrimSpace(req.Action))
+	if action != "shutdown" && !s.requireUnlocked(w) {
+		return
+	}
+
+	switch action {
 	case "start", "resume":
 		st := s.hub.StartOrResume()
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "state": st.State, "status": st})
@@ -235,6 +267,9 @@ type presetRequest struct {
 }
 
 func (s *Server) handlePostPresets(w http.ResponseWriter, r *http.Request) {
+	if !s.requireUnlocked(w) {
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)
 	var req presetRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -275,6 +310,9 @@ type gameplayActionRequest struct {
 }
 
 func (s *Server) handleGameplayAction(w http.ResponseWriter, r *http.Request) {
+	if !s.requireUnlocked(w) {
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)
 	var req gameplayActionRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -291,6 +329,202 @@ func (s *Server) handleGameplayAction(w http.ResponseWriter, r *http.Request) {
 		"ok":     true,
 		"action": action,
 		"status": st,
+	})
+}
+
+func (s *Server) handleDiagnosticsRun(w http.ResponseWriter, _ *http.Request) {
+	report := s.hub.Diagnostics()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":                    true,
+		"diagnostics":           report,
+		"overall_status":        report.OverallStatus,
+		"score_passed":          report.ScorePassed,
+		"total_checks":          report.TotalChecks,
+		"summary_plain_english": report.SummaryPlainEnglish,
+		"fixable_count":         report.FixableCount,
+		"checks":                report.Checks,
+	})
+}
+
+func (s *Server) handleDiagnosticsAutoFix(w http.ResponseWriter, r *http.Request) {
+	if !s.requireUnlocked(w) {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	var req struct {
+		FixID string `json:"fix_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid autofix JSON")
+		return
+	}
+	fixID := strings.TrimSpace(req.FixID)
+	if fixID == "" {
+		writeError(w, http.StatusBadRequest, "fix_id is required")
+		return
+	}
+	saved, msg, clearedEstop, report, err := s.hub.ApplyDiagnosticFix(fixID)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":            true,
+		"fix_id":        strings.ToLower(fixID),
+		"message":       msg,
+		"cleared_estop": clearedEstop,
+		"config":        saved,
+		"diagnostics":   report,
+		"status":        s.hub.Status(),
+	})
+}
+
+func (s *Server) handleAuthStatus(w http.ResponseWriter, _ *http.Request) {
+	st := s.hub.AuthStatus()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":              true,
+		"auth_status":     st,
+		"configured":      st.Configured,
+		"unlocked":        st.Unlocked,
+		"username":        st.Username,
+		"lock_on_startup": st.LockOnStartup,
+		"updated_at":      st.UpdatedAt,
+		"storage_path":    st.StoragePath,
+	})
+}
+
+func (s *Server) handleAuthSetup(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 8192)
+	var req struct {
+		Username        string `json:"username"`
+		CurrentPassword string `json:"current_password"`
+		NewPassword     string `json:"new_password"`
+		Password        string `json:"password"`
+		LockOnStartup   bool   `json:"lock_on_startup"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid auth setup JSON")
+		return
+	}
+	newPw := req.NewPassword
+	if newPw == "" {
+		newPw = req.Password
+	}
+	authSt, err := s.hub.AuthManager().Setup(req.Username, req.CurrentPassword, newPw, req.LockOnStartup)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.hub.AddLog("info", "On-device local account updated")
+	s.hub.NotifyStatusChanged()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":          true,
+		"auth_status": authSt,
+		"status":      s.hub.Status(),
+	})
+}
+
+func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 8192)
+	var req struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid login JSON")
+		return
+	}
+	authSt, err := s.hub.AuthManager().Login(req.Username, req.Password)
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, err.Error())
+		return
+	}
+	s.hub.AddLog("info", "Local account unlocked")
+	s.hub.NotifyStatusChanged()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":          true,
+		"auth_status": authSt,
+		"status":      s.hub.Status(),
+	})
+}
+
+func (s *Server) handleAuthLock(w http.ResponseWriter, _ *http.Request) {
+	authSt := s.hub.AuthManager().Lock()
+	if authSt.Configured {
+		s.hub.AddLog("info", "App locked manually")
+	}
+	s.hub.NotifyStatusChanged()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":          true,
+		"auth_status": authSt,
+		"status":      s.hub.Status(),
+	})
+}
+
+func (s *Server) handleAuthToggleStartupLock(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	var req struct {
+		LockOnStartup *bool `json:"lock_on_startup"`
+		Enabled       *bool `json:"enabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid startup lock JSON")
+		return
+	}
+	val := req.LockOnStartup
+	if val == nil {
+		val = req.Enabled
+	}
+	if val == nil {
+		writeError(w, http.StatusBadRequest, "lock_on_startup is required")
+		return
+	}
+	if s.hub.IsAuthLocked() {
+		writeJSON(w, http.StatusLocked, map[string]any{
+			"ok":     false,
+			"locked": true,
+			"error":  "Unlock with your local password before changing startup lock.",
+		})
+		return
+	}
+	authSt, err := s.hub.AuthManager().SetLockOnStartup(*val)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.hub.NotifyStatusChanged()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":          true,
+		"auth_status": authSt,
+		"status":      s.hub.Status(),
+	})
+}
+
+func (s *Server) handleAuthResetLocal(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	var req struct {
+		ConfirmPhrase string `json:"confirm_phrase"`
+		Confirm       string `json:"confirm"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid reset JSON")
+		return
+	}
+	phrase := req.ConfirmPhrase
+	if phrase == "" {
+		phrase = req.Confirm
+	}
+	authSt, err := s.hub.AuthManager().ResetLocal(phrase)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.hub.AddLog("warn", "On-device local account lock reset")
+	s.hub.NotifyStatusChanged()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":          true,
+		"auth_status": authSt,
+		"status":      s.hub.Status(),
 	})
 }
 

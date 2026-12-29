@@ -146,13 +146,15 @@ func TestCloneIsolation(t *testing.T) {
 		t.Fatalf("Clone mutated ScreenRegions")
 	}
 
-	// Mutate new v0.6.0-alpha slices/maps and ensure orig is isolated.
+	// Mutate new v0.7.0-alpha slices/maps and ensure orig is isolated.
 	cp.Presets.Saved["custom"] = PresetEntry{Name: "Custom", Field: "Rose", Pattern: "fork", PatternWidth: 4, MoveSpeed: 28, BeeCount: 40}
 	cp.Gameplay.TaskPriority[0] = "gather"
 	cp.Gameplay.Planters.NectarPriority[0] = "refreshing"
 	cp.Gameplay.Quests.SkipGivers = append(cp.Gameplay.Quests.SkipGivers, "Brown Bear")
 	cp.Gameplay.Beesmas.Stations[0] = "changed"
 	cp.Gameplay.Dispensers.Items[0] = "changed"
+	cp.Automation.TokenCategoryToggles["bubbles"] = false
+	cp.Automation.HotbarToys["snowflake"] = HotbarToyConfig{Enabled: true, Slot: 7, IntervalSec: 60}
 
 	if _, exists := orig.Presets.Saved["custom"]; exists {
 		t.Fatalf("Clone mutated Presets.Saved")
@@ -172,6 +174,12 @@ func TestCloneIsolation(t *testing.T) {
 	if orig.Gameplay.Dispensers.Items[0] != "wealth_clock" {
 		t.Fatalf("Clone mutated Dispensers.Items")
 	}
+	if !orig.Automation.TokenCategoryToggles["bubbles"] {
+		t.Fatalf("Clone mutated TokenCategoryToggles")
+	}
+	if orig.Automation.HotbarToys["snowflake"].Enabled || orig.Automation.HotbarToys["snowflake"].Slot != 2 {
+		t.Fatalf("Clone mutated HotbarToys")
+	}
 
 	// Ensure JSON schema keys serialize cleanly.
 	b, err := json.Marshal(orig)
@@ -184,20 +192,43 @@ func TestCloneIsolation(t *testing.T) {
 }
 
 func TestVersionAndBuiltinPresets(t *testing.T) {
-	if DefaultVersion != "0.6.0-alpha" {
-		t.Fatalf("expected DefaultVersion 0.6.0-alpha, got %q", DefaultVersion)
+	if DefaultVersion != "0.7.0-alpha" {
+		t.Fatalf("expected DefaultVersion 0.7.0-alpha, got %q", DefaultVersion)
 	}
 	ids := BuiltinPresetIDs()
 	if len(ids) != 4 {
 		t.Fatalf("expected 4 built-in preset IDs, got %d (%v)", len(ids), ids)
 	}
 	cfg := Default()
+	if cfg.Vision.ModelPath != "models/yolov8n_bss.onnx" || !cfg.Vision.OverlayEnabled || !cfg.Vision.LivePreviewEnabled {
+		t.Fatalf("unexpected v0.7.0-alpha vision defaults: %+v", cfg.Vision)
+	}
+	if cfg.Automation.Pattern != "ai_gather" || cfg.Automation.HiveColor != "blue" || !cfg.Automation.AutoSprinkler || !cfg.Automation.DriftCompensation {
+		t.Fatalf("unexpected v0.7.0-alpha automation defaults: %+v", cfg.Automation)
+	}
+	if len(cfg.Automation.TokenCategoryToggles) != 8 || len(cfg.Automation.HotbarToys) != 5 {
+		t.Fatalf("unexpected toggle/toy counts: toggles=%d toys=%d", len(cfg.Automation.TokenCategoryToggles), len(cfg.Automation.HotbarToys))
+	}
+	for k, v := range cfg.Automation.TokenCategoryToggles {
+		if !v {
+			t.Fatalf("expected token category %q enabled by default", k)
+		}
+	}
+	for k, toy := range cfg.Automation.HotbarToys {
+		if toy.Enabled {
+			t.Fatalf("expected hotbar toy %q disabled (opt-in) by default", k)
+		}
+	}
 	if cfg.Presets.Active != "blue_pine_meta" {
 		t.Fatalf("expected active preset blue_pine_meta, got %q", cfg.Presets.Active)
 	}
 	for _, id := range ids {
-		if _, ok := cfg.Presets.Saved[id]; !ok {
+		p, ok := cfg.Presets.Saved[id]
+		if !ok {
 			t.Fatalf("missing seeded built-in preset %q", id)
+		}
+		if p.Pattern != "ai_gather" {
+			t.Fatalf("expected preset %q to default to ai_gather, got %q", id, p.Pattern)
 		}
 	}
 	// BuiltinPresetIDs returns a fresh copy.
@@ -218,14 +249,17 @@ func TestLegacyV05JSONCompat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseJSON rejected legacy v0.5.0 config: %v", err)
 	}
-	if cfg.Vision.CaptureMode != "auto" || cfg.Vision.HUDCalibrationOverlay {
+	if cfg.Vision.CaptureMode != "auto" || cfg.Vision.HUDCalibrationOverlay || !cfg.Vision.OverlayEnabled || !cfg.Vision.LivePreviewEnabled {
 		t.Fatalf("unexpected vision defaults: %+v", cfg.Vision)
 	}
 	if !cfg.Safety.CurrentSessionOnly || !cfg.Safety.ShiftLockGuard || !cfg.Safety.CloseMenusBeforeTravel || cfg.Safety.DisconnectGraceSec != 90 {
 		t.Fatalf("unexpected safety defaults: %+v", cfg.Safety)
 	}
-	if cfg.Automation.Field != "Pine Tree" || cfg.Automation.BeeCount != 45 || !cfg.Automation.HasteCompensation {
+	if cfg.Automation.Field != "Pine Tree" || cfg.Automation.BeeCount != 45 || !cfg.Automation.HasteCompensation || cfg.Automation.Pattern != "e_lol" {
 		t.Fatalf("unexpected automation defaults: %+v", cfg.Automation)
+	}
+	if cfg.Automation.HiveColor != "blue" || cfg.Automation.SprinklerSlot != 1 || cfg.Automation.MaxDriftStuds != 18 || cfg.Automation.BackpackConvertPct != 95 {
+		t.Fatalf("unexpected v0.7 automation defaults on legacy load: %+v", cfg.Automation)
 	}
 	if len(cfg.Presets.Saved) != 4 || cfg.Presets.Active != "blue_pine_meta" {
 		t.Fatalf("expected 4 seeded presets on legacy load, got active=%q len=%d", cfg.Presets.Active, len(cfg.Presets.Saved))
@@ -235,6 +269,27 @@ func TestLegacyV05JSONCompat(t *testing.T) {
 	}
 	if cfg.Updates.Channel != "alpha" || cfg.Updates.CheckOnStartup {
 		t.Fatalf("unexpected updates defaults: %+v", cfg.Updates)
+	}
+}
+
+func TestLegacyV06JSONCompat(t *testing.T) {
+	legacy := []byte(`{
+		"app": {"name":"Projecthoney Desktop","version":"0.6.0-alpha","credits":"ARX","host":"127.0.0.1","port":8787,"open_gui_on_start":true},
+		"vision": {"confidence_threshold":0.40,"iou_threshold":0.45,"target_fps":30,"capture_source":"roblox","capture_mode":"window_direct","overlay_enabled":false},
+		"automation": {"field":"Pepper","bee_count":45,"pattern":"corner_x_snake","pattern_width":6,"move_speed":28.0,"token_category_toggles":{"bubbles":false}}
+	}`)
+	cfg, err := ParseJSON(legacy)
+	if err != nil {
+		t.Fatalf("ParseJSON rejected v0.6.0 config with window_direct: %v", err)
+	}
+	if cfg.Vision.CaptureMode != "window_direct" || cfg.Vision.OverlayEnabled {
+		t.Fatalf("explicit v0.6 vision settings lost: %+v", cfg.Vision)
+	}
+	if cfg.Automation.TokenCategoryToggles["bubbles"] != false || !cfg.Automation.TokenCategoryToggles["token_link"] {
+		t.Fatalf("expected merged token_category_toggles defaults, got %+v", cfg.Automation.TokenCategoryToggles)
+	}
+	if len(cfg.Automation.HotbarToys) != 5 {
+		t.Fatalf("expected default hotbar toys filled on legacy v0.6 load, got %+v", cfg.Automation.HotbarToys)
 	}
 }
 
@@ -275,6 +330,16 @@ func TestValidationNewFieldsBounds(t *testing.T) {
 		{"grace_high", func(c *Config) { c.Safety.DisconnectGraceSec = 601 }},
 		{"bee_count_neg", func(c *Config) { c.Automation.BeeCount = -1 }},
 		{"bee_count_high", func(c *Config) { c.Automation.BeeCount = 51 }},
+		{"bad_hive_color", func(c *Config) { c.Automation.HiveColor = "purple" }},
+		{"sprinkler_slot_low", func(c *Config) { c.Automation.SprinklerSlot = 0 }},
+		{"sprinkler_slot_high", func(c *Config) { c.Automation.SprinklerSlot = 8 }},
+		{"bad_field_anchor", func(c *Config) { c.Automation.FieldAnchor = "middle" }},
+		{"drift_low", func(c *Config) { c.Automation.MaxDriftStuds = 3 }},
+		{"drift_high", func(c *Config) { c.Automation.MaxDriftStuds = 61 }},
+		{"bag_pct_low", func(c *Config) { c.Automation.BackpackConvertPct = 49 }},
+		{"bag_pct_high", func(c *Config) { c.Automation.BackpackConvertPct = 101 }},
+		{"toy_slot_low", func(c *Config) { c.Automation.HotbarToys["snowflake"] = HotbarToyConfig{Slot: 0, IntervalSec: 60} }},
+		{"toy_interval_zero", func(c *Config) { c.Automation.HotbarToys["snowflake"] = HotbarToyConfig{Slot: 2, IntervalSec: 0} }},
 		{"planter_slots_low", func(c *Config) { c.Gameplay.Planters.MaxSlots = 0 }},
 		{"planter_slots_high", func(c *Config) { c.Gameplay.Planters.MaxSlots = 4 }},
 		{"planter_loot_bad", func(c *Config) { c.Gameplay.Planters.LootMode = "instant" }},

@@ -10,6 +10,8 @@ launcher/payload.zip
 .DS_Store
 *.log
 models/*.onnx
+!desktop/models/*.onnx
+!desktop/models/*.json
 
 # Local secrets & credentials (never commit these!)
 .env

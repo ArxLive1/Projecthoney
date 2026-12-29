@@ -7,6 +7,7 @@ Zero Roblox process injection or memory access.
 
 from __future__ import annotations
 
+import base64
 import ctypes
 import math
 import os
@@ -28,6 +29,10 @@ __credits__ = "ARX"
 _DEFAULT_DPI = 96
 _DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
 _PROCESS_PER_MONITOR_DPI_AWARE = 2
+_PW_CLIENTONLY_RENDERFULLCONTENT = 0x00000003  # PW_CLIENTONLY | PW_RENDERFULLCONTENT
+_BLACK_FRAME_THRESHOLD = 2.5
+_MIN_OK_WIDTH = 1280
+_MIN_OK_HEIGHT = 700
 _dpi_initialized = False
 
 
@@ -268,12 +273,84 @@ class _Win32Rect(ctypes.Structure):
     ]
 
 
+def _compute_frame_brightness(frame: np.ndarray | None) -> float:
+    if frame is None or not isinstance(frame, np.ndarray) or frame.size == 0:
+        return 0.0
+    return float(np.mean(frame))
+
+
+def compute_capture_diagnostics(
+    rect: WindowRect,
+    *,
+    frame_brightness: float,
+    is_black_frame: bool,
+    active_capture_backend: str,
+) -> dict[str, Any]:
+    """Build live capture health diagnostics matching the IPC vision_health contract."""
+    cw = max(0, int(rect.client_w))
+    ch = max(0, int(rect.client_h))
+    res_ok = bool(cw >= _MIN_OK_WIDTH and ch >= _MIN_OK_HEIGHT) if rect.found else False
+    res_label = f"{cw}x{ch}" if (rect.found and cw > 0 and ch > 0) else "0x0"
+
+    if not rect.found:
+        hint = "Open Roblox and keep its window visible on screen."
+    elif rect.is_minimized:
+        hint = "Roblox is minimized — restore the window so frames can be captured."
+    elif is_black_frame:
+        hint = (
+            "Captured frame is nearly black. Switch Capture Mode to Window Direct "
+            "(PrintWindow) or disable fullscreen exclusive mode in Roblox."
+        )
+    elif not res_ok:
+        hint = (
+            f"Client area {res_label} is smaller than recommended 1280x700. "
+            "Maximize Roblox or use 100% display scaling."
+        )
+    elif active_capture_backend == "unavailable":
+        hint = "Screen capture backend is unavailable on this host."
+    else:
+        hint = "Capture looks healthy."
+
+    return {
+        "frame_brightness": round(max(0.0, min(255.0, float(frame_brightness))), 2),
+        "is_black_frame": bool(is_black_frame),
+        "resolution_ok": res_ok,
+        "resolution_label": res_label,
+        "active_capture_backend": str(active_capture_backend),
+        "capture_hint": hint,
+    }
+
+
+class _Win32BitmapInfoHeader(ctypes.Structure):
+    _fields_ = [
+        ("biSize", ctypes.c_uint32),
+        ("biWidth", ctypes.c_int32),
+        ("biHeight", ctypes.c_int32),
+        ("biPlanes", ctypes.c_uint16),
+        ("biBitCount", ctypes.c_uint16),
+        ("biCompression", ctypes.c_uint32),
+        ("biSizeImage", ctypes.c_uint32),
+        ("biXPelsPerMeter", ctypes.c_int32),
+        ("biYPelsPerMeter", ctypes.c_int32),
+        ("biClrUsed", ctypes.c_uint32),
+        ("biClrImportant", ctypes.c_uint32),
+    ]
+
+
+class _Win32BitmapInfo(ctypes.Structure):
+    _fields_ = [
+        ("bmiHeader", _Win32BitmapInfoHeader),
+        ("bmiColors", ctypes.c_uint32 * 3),
+    ]
+
+
 class RobloxWindowCapture:
     """External screen capture restricted to the Roblox client area.
 
     On Windows, locates the Roblox HWND via ctypes Win32 APIs and captures its
-    DPI-aware physical client area via ``mss``. On Linux/headless environments,
-    degrades cleanly without crashing.
+    DPI-aware physical client area via ``mss`` and/or Win32 ``PrintWindow``
+    (``PW_CLIENTONLY | PW_RENDERFULLCONTENT``) fallback for black frames.
+    On Linux/headless environments, degrades cleanly without crashing.
     """
 
     def __init__(
@@ -290,10 +367,13 @@ class RobloxWindowCapture:
         )
         self.current_session_only = bool(current_session_only)
         mode = str(capture_mode or "auto").strip().lower()
-        self.capture_mode = mode if mode in ("auto", "mss", "wgc_dxgi") else "auto"
+        self.capture_mode = mode if mode in ("auto", "mss", "window_direct", "wgc_dxgi") else "auto"
         self._sct: Any = None
         self._last_rect = WindowRect()
+        self._last_brightness: float = 0.0
+        self._last_is_black: bool = False
         self._is_windows = sys.platform == "win32"
+        self._active_backend: str = "mss" if mss is not None else ("print_window" if self._is_windows else "unavailable")
         self._display_available = self._is_windows or bool(
             os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
         )
@@ -302,10 +382,16 @@ class RobloxWindowCapture:
 
     @property
     def active_capture_backend(self) -> str:
-        """Report the active capture backend; wgc_dxgi gracefully falls back to mss."""
-        if mss is not None:
-            return "mss"
-        return "unavailable"
+        """Report the active capture backend (mss, print_window, or unavailable)."""
+        return self._active_backend
+
+    def capture_diagnostics(self) -> dict[str, Any]:
+        return compute_capture_diagnostics(
+            self._last_rect,
+            frame_brightness=self._last_brightness,
+            is_black_frame=self._last_is_black,
+            active_capture_backend=self.active_capture_backend,
+        )
 
     def _ensure_mss(self) -> Any:
         if mss is None:
@@ -474,27 +560,143 @@ class RobloxWindowCapture:
         self._last_rect = WindowRect(found=False)
         return self._last_rect
 
-    def capture(self) -> tuple[np.ndarray | None, WindowRect]:
-        """Capture the clamped Roblox client rect as a BGR uint8 numpy array."""
-        rect = self.locate()
-        if not rect.found or rect.is_minimized or rect.client_w <= 0 or rect.client_h <= 0:
-            return None, rect
+    def _capture_print_window_win32(self, rect: WindowRect) -> np.ndarray | None:  # pragma: no cover - Win32 only
+        if not self._is_windows or not rect.hwnd or rect.client_w <= 0 or rect.client_h <= 0:
+            return None
+        user32 = ctypes.windll.user32
+        gdi32 = ctypes.windll.gdi32
+        VP = ctypes.c_void_p
+        CI = ctypes.c_int
+        CU = ctypes.c_uint
 
+        user32.GetDC.argtypes = [VP]
+        user32.GetDC.restype = VP
+        user32.ReleaseDC.argtypes = [VP, VP]
+        user32.ReleaseDC.restype = CI
+        user32.PrintWindow.argtypes = [VP, VP, CU]
+        user32.PrintWindow.restype = CI
+
+        gdi32.CreateCompatibleDC.argtypes = [VP]
+        gdi32.CreateCompatibleDC.restype = VP
+        gdi32.CreateCompatibleBitmap.argtypes = [VP, CI, CI]
+        gdi32.CreateCompatibleBitmap.restype = VP
+        gdi32.SelectObject.argtypes = [VP, VP]
+        gdi32.SelectObject.restype = VP
+        gdi32.DeleteObject.argtypes = [VP]
+        gdi32.DeleteObject.restype = CI
+        gdi32.DeleteDC.argtypes = [VP]
+        gdi32.DeleteDC.restype = CI
+        gdi32.GetDIBits.argtypes = [VP, VP, CU, CU, VP, VP, CU]
+        gdi32.GetDIBits.restype = CI
+
+        cw = int(rect.client_w)
+        ch = int(rect.client_h)
+        hwnd_vp = VP(rect.hwnd)
+        hdc_src = user32.GetDC(hwnd_vp)
+        if not hdc_src:
+            return None
+        mem_dc = None
+        bmp = None
+        old_bmp = None
+        try:
+            mem_dc = gdi32.CreateCompatibleDC(hdc_src)
+            bmp = gdi32.CreateCompatibleBitmap(hdc_src, cw, ch)
+            if not mem_dc or not bmp:
+                return None
+            old_bmp = gdi32.SelectObject(mem_dc, bmp)
+            ok = user32.PrintWindow(hwnd_vp, mem_dc, _PW_CLIENTONLY_RENDERFULLCONTENT)
+            if not ok:
+                return None
+
+            bmi = _Win32BitmapInfo()
+            bmi.bmiHeader.biSize = ctypes.sizeof(_Win32BitmapInfoHeader)
+            bmi.bmiHeader.biWidth = cw
+            bmi.bmiHeader.biHeight = -ch  # top-down DIB
+            bmi.bmiHeader.biPlanes = 1
+            bmi.bmiHeader.biBitCount = 32
+            bmi.bmiHeader.biCompression = 0  # BI_RGB
+
+            buf = (ctypes.c_ubyte * (cw * ch * 4))()
+            rows = gdi32.GetDIBits(mem_dc, bmp, 0, ch, buf, ctypes.byref(bmi), 0)
+            if rows != ch:
+                return None
+            bgra = np.frombuffer(buf, dtype=np.uint8).reshape((ch, cw, 4))
+            return cv2.cvtColor(bgra, cv2.COLOR_BGRA2BGR)
+        except Exception:
+            return None
+        finally:
+            if old_bmp and mem_dc:
+                gdi32.SelectObject(mem_dc, old_bmp)
+            if bmp:
+                gdi32.DeleteObject(bmp)
+            if mem_dc:
+                gdi32.DeleteDC(mem_dc)
+            user32.ReleaseDC(hwnd_vp, hdc_src)
+
+    def _capture_mss(self, rect: WindowRect) -> np.ndarray | None:
         sct = self._ensure_mss()
         if sct is None:
-            return None, rect
-
+            return None
         try:
             virtual_mon = sct.monitors[0]
             clamped = clamp_capture_region(rect, virtual_mon)
             if clamped is None:
-                return None, rect
+                return None
             shot = sct.grab(clamped)
             bgra = np.asarray(shot, dtype=np.uint8)
-            bgr = cv2.cvtColor(bgra, cv2.COLOR_BGRA2BGR)
-            return bgr, rect
+            return cv2.cvtColor(bgra, cv2.COLOR_BGRA2BGR)
         except Exception:
+            return None
+
+    def capture(self) -> tuple[np.ndarray | None, WindowRect]:
+        """Capture the clamped Roblox client rect as BGR uint8, with PrintWindow fallback."""
+        rect = self.locate()
+        self._last_rect = rect
+        if not rect.found or rect.is_minimized or rect.client_w <= 0 or rect.client_h <= 0:
+            self._last_brightness = 0.0
+            self._last_is_black = False
             return None, rect
+
+        bgr: np.ndarray | None = None
+        used_backend = "unavailable"
+
+        prefer_direct = self._is_windows and self.capture_mode in ("window_direct", "wgc_dxgi")
+        if prefer_direct:
+            pw_frame = self._capture_print_window_win32(rect)
+            if pw_frame is not None:
+                bgr = pw_frame
+                used_backend = "print_window"
+            if bgr is None or _compute_frame_brightness(bgr) < _BLACK_FRAME_THRESHOLD:
+                mss_frame = self._capture_mss(rect)
+                if mss_frame is not None and (
+                    bgr is None or _compute_frame_brightness(mss_frame) > _compute_frame_brightness(bgr)
+                ):
+                    bgr = mss_frame
+                    used_backend = "mss"
+        else:
+            mss_frame = self._capture_mss(rect)
+            if mss_frame is not None:
+                bgr = mss_frame
+                used_backend = "mss"
+            if self._is_windows and self.capture_mode == "auto":
+                if bgr is None or _compute_frame_brightness(bgr) < _BLACK_FRAME_THRESHOLD:
+                    pw_frame = self._capture_print_window_win32(rect)
+                    if pw_frame is not None and (
+                        bgr is None or _compute_frame_brightness(pw_frame) >= _compute_frame_brightness(bgr)
+                    ):
+                        bgr = pw_frame
+                        used_backend = "print_window"
+
+        if bgr is not None:
+            brightness = _compute_frame_brightness(bgr)
+            self._last_brightness = brightness
+            self._last_is_black = brightness < _BLACK_FRAME_THRESHOLD
+            self._active_backend = used_backend
+        else:
+            self._last_brightness = 0.0
+            self._last_is_black = False
+
+        return bgr, rect
 
     def close(self) -> None:
         if self._sct is not None:
@@ -508,9 +710,10 @@ class RobloxWindowCapture:
 class SyntheticRobloxCapture:
     """Deterministic animated 640x360 BGR frame generator for headless demos & E2E tests.
 
-    Renders a dark field grid, top pollen/health HUD strip, bottom action hotbar,
-    moving ability tokens, a rare drop, a beesmas snowflake, a pollen bubble,
-    and a hazard spike so both HybridCVDetector and IPC pipelines see real detections.
+    Renders a dark field grid, top pollen/health HUD strip, buff badges, bottom
+    action hotbar, sprinkler pad, and multi-hive animated tokens (token link,
+    ability, rare drop, beesmas snowflake, pollen bubble, golden bubble, precise
+    target ring, triangulate mark, bloom, and hazard spike).
     """
 
     def __init__(self, width: int = 640, height: int = 360) -> None:
@@ -518,6 +721,21 @@ class SyntheticRobloxCapture:
         self.height = max(120, int(height))
         self._frame_idx = 0
         self._start_ts = time.monotonic()
+        self._last_brightness = 36.0
+        self._last_is_black = False
+        self._last_rect = self.locate()
+
+    @property
+    def active_capture_backend(self) -> str:
+        return "synthetic"
+
+    def capture_diagnostics(self) -> dict[str, Any]:
+        return compute_capture_diagnostics(
+            self._last_rect,
+            frame_brightness=self._last_brightness,
+            is_black_frame=self._last_is_black,
+            active_capture_backend="synthetic",
+        )
 
     def locate(self) -> WindowRect:
         return WindowRect(
@@ -628,44 +846,76 @@ class SyntheticRobloxCapture:
                 frame, (sx + 2, by1 + 4), (sx + slot_w - 4, by1 + bh - 4), (58, 66, 78), 1
             )
 
+        # Subtle sprinkler base marker near lower-center of field (neutral gray-teal, avoids shift-lock box)
+        sp_x = int(fx1 + fw * 0.50)
+        sp_y = int(fy1 + fh * 0.84)
+        cv2.ellipse(frame, (sp_x, sp_y), (14, 7), 0, 0, 360, (120, 135, 130), 2, cv2.LINE_AA)
+        cv2.circle(frame, (sp_x, sp_y - 4), 4, (165, 175, 170), -1, cv2.LINE_AA)
+
         # 1. Golden Token Link / Ability Token (vivid yellow in BGR: 0, 235, 255)
-        tx1 = int(fx1 + fw * (0.25 + 0.09 * math.sin(t)))
-        ty1 = int(fy1 + fh * (0.38 + 0.08 * math.cos(t * 0.9)))
+        tx1 = int(fx1 + fw * (0.22 + 0.06 * math.sin(t)))
+        ty1 = int(fy1 + fh * (0.34 + 0.06 * math.cos(t * 0.9)))
         cv2.circle(frame, (tx1, ty1), 16, (0, 235, 255), -1, cv2.LINE_AA)
         cv2.circle(frame, (tx1, ty1), 16, (0, 170, 210), 2, cv2.LINE_AA)
 
         # 2. Second Ability Token (vivid emerald-lime circle in BGR: 40, 235, 80)
-        tx2 = int(fx1 + fw * (0.45 + 0.08 * math.cos(t * 0.8)))
-        ty2 = int(fy1 + fh * (0.64 + 0.07 * math.sin(t * 1.1)))
+        tx2 = int(fx1 + fw * (0.43 + 0.06 * math.cos(t * 0.8)))
+        ty2 = int(fy1 + fh * (0.68 + 0.05 * math.sin(t * 1.1)))
         cv2.circle(frame, (tx2, ty2), 14, (40, 235, 80), -1, cv2.LINE_AA)
         cv2.circle(frame, (tx2, ty2), 14, (20, 150, 45), 2, cv2.LINE_AA)
 
-        # 3. Rare Drop (vivid magenta/purple in BGR: 235, 45, 230)
-        rx = int(fx1 + fw * (0.72 + 0.06 * math.sin(t * 0.7 + 1.0)))
-        ry = int(fy1 + fh * (0.35 + 0.09 * math.sin(t * 1.2)))
+        # 3. Rare Drop (vivid magenta/purple diamond in BGR: 235, 45, 230)
+        rx = int(fx1 + fw * (0.74 + 0.05 * math.sin(t * 0.7 + 1.0)))
+        ry = int(fy1 + fh * (0.30 + 0.06 * math.sin(t * 1.2)))
         diamond = np.array(
             [[rx, ry - 15], [rx + 15, ry], [rx, ry + 15], [rx - 15, ry]], dtype=np.int32
         )
         cv2.fillConvexPoly(frame, diamond, (235, 45, 230), cv2.LINE_AA)
 
         # 4. Beesmas Snowflake (bright icy cyan-white in BGR: 255, 245, 175)
-        sx = int(fx1 + fw * (0.58 + 0.07 * math.sin(t * 0.55 + 2.0)))
-        sy = int(fy1 + fh * (0.28 + 0.06 * math.cos(t * 0.85)))
+        sx = int(fx1 + fw * (0.57 + 0.05 * math.sin(t * 0.55 + 2.0)))
+        sy = int(fy1 + fh * (0.24 + 0.05 * math.cos(t * 0.85)))
         self._draw_snowflake(frame, sx, sy, 16, (255, 245, 175))
 
         # 5. Pollen Bubble (vivid cobalt blue in BGR: 255, 120, 20)
-        pbx = int(fx1 + fw * (0.30 + 0.07 * math.cos(t * 0.65 + 0.5)))
-        pby = int(fy1 + fh * (0.70 + 0.06 * math.sin(t * 0.75)))
+        pbx = int(fx1 + fw * (0.24 + 0.05 * math.cos(t * 0.65 + 0.5)))
+        pby = int(fy1 + fh * (0.72 + 0.05 * math.sin(t * 0.75)))
         cv2.circle(frame, (pbx, pby), 15, (255, 120, 20), -1, cv2.LINE_AA)
         cv2.circle(frame, (pbx - 5, pby - 5), 4, (255, 210, 140), -1, cv2.LINE_AA)
 
         # 6. Hazard Spike (vivid crimson red triangle in BGR: 30, 30, 245)
-        hzx = int(fx1 + fw * (0.78 + 0.05 * math.cos(t * 1.05)))
-        hzy = int(fy1 + fh * (0.68 + 0.06 * math.sin(t * 0.6)))
+        hzx = int(fx1 + fw * (0.82 + 0.04 * math.cos(t * 1.05)))
+        hzy = int(fy1 + fh * (0.72 + 0.05 * math.sin(t * 0.6)))
         tri = np.array(
             [[hzx, hzy - 18], [hzx - 15, hzy + 14], [hzx + 15, hzy + 14]], dtype=np.int32
         )
         cv2.fillConvexPoly(frame, tri, (30, 30, 245), cv2.LINE_AA)
+
+        # 7. Golden Bubble (amber gold circle in BGR: 20, 170, 250)
+        gbx = int(fx1 + fw * (0.14 + 0.03 * math.sin(t * 0.5)))
+        gby = int(fy1 + fh * (0.56 + 0.04 * math.cos(t * 0.7)))
+        cv2.circle(frame, (gbx, gby), 13, (20, 170, 250), -1, cv2.LINE_AA)
+        cv2.circle(frame, (gbx - 4, gby - 4), 3, (120, 225, 255), -1, cv2.LINE_AA)
+
+        # 8. Precise Target Ring (coral-salmon ring in BGR: 115, 145, 250)
+        ptx = int(fx1 + fw * (0.64 + 0.04 * math.cos(t * 0.5)))
+        pty = int(fy1 + fh * (0.54 + 0.04 * math.sin(t * 0.65)))
+        cv2.circle(frame, (ptx, pty), 16, (115, 145, 250), 3, cv2.LINE_AA)
+        cv2.circle(frame, (ptx, pty), 7, (115, 145, 250), 2, cv2.LINE_AA)
+
+        # 9. Triangulate Mark (soft mint-aqua triangle in BGR: 185, 240, 175)
+        trx = int(fx1 + fw * (0.86 + 0.03 * math.sin(t * 0.6)))
+        try_y = int(fy1 + fh * (0.48 + 0.04 * math.cos(t * 0.55)))
+        mark_tri = np.array(
+            [[trx, try_y - 14], [trx - 13, try_y + 11], [trx + 13, try_y + 11]], dtype=np.int32
+        )
+        cv2.fillConvexPoly(frame, mark_tri, (185, 240, 175), cv2.LINE_AA)
+
+        # 10. Bloom (soft pink blossom in BGR: 205, 155, 245)
+        blx = int(fx1 + fw * (0.37 + 0.04 * math.sin(t * 0.45 + 1.4)))
+        bly = int(fy1 + fh * (0.24 + 0.04 * math.cos(t * 0.75)))
+        cv2.circle(frame, (blx, bly), 12, (205, 155, 245), -1, cv2.LINE_AA)
+        cv2.circle(frame, (blx, bly), 4, (220, 235, 255), -1, cv2.LINE_AA)
 
         # Small corner label
         cv2.putText(
@@ -679,7 +929,130 @@ class SyntheticRobloxCapture:
             cv2.LINE_AA,
         )
 
-        return frame, self.locate()
+        rect = self.locate()
+        self._last_rect = rect
+        brightness = _compute_frame_brightness(frame)
+        self._last_brightness = brightness
+        self._last_is_black = brightness < _BLACK_FRAME_THRESHOLD
+        return frame, rect
 
     def close(self) -> None:
         return None
+
+
+_PREVIEW_COLORS_BGR: dict[str, tuple[int, int, int]] = {
+    "token_link": (21, 204, 250),
+    "ability_token": (128, 222, 74),
+    "haste": (128, 222, 74),
+    "rare_drop": (249, 121, 232),
+    "gummy_morph": (249, 121, 232),
+    "beesmas_snowflake": (249, 232, 103),
+    "blue_boost": (249, 232, 103),
+    "pollen_bubble": (250, 165, 96),
+    "pop_star_bubble": (250, 165, 96),
+    "golden_bubble": (11, 158, 245),
+    "precise_target": (133, 113, 251),
+    "flame_fuel": (60, 146, 251),
+    "tide_wave": (238, 211, 34),
+    "triangulate": (208, 243, 167),
+    "bloom": (182, 114, 244),
+    "hazard": (113, 113, 248),
+    "vicious_spike": (113, 113, 248),
+}
+
+
+def encode_preview_data_uri(
+    frame: np.ndarray | None,
+    detections: Sequence[Any] = (),
+    locked_target: Mapping[str, Any] | Any | None = None,
+    hud_regions: Mapping[str, Mapping[str, Any]] | None = None,
+    max_width: int = 320,
+) -> str:
+    """Encode an annotated compact JPEG snapshot as a base64 data URI (~6-12 KB)."""
+    if frame is None or not isinstance(frame, np.ndarray) or frame.ndim != 3 or frame.shape[2] != 3:
+        return ""
+    h, w = frame.shape[:2]
+    if h <= 0 or w <= 0:
+        return ""
+
+    target_w = max(80, min(640, int(max_width)))
+    if w > target_w:
+        scale = float(target_w) / float(w)
+        new_h = max(1, int(round(h * scale)))
+        canvas = cv2.resize(frame, (target_w, new_h), interpolation=cv2.INTER_AREA)
+    else:
+        scale = 1.0
+        canvas = frame.copy()
+    ch, cw = canvas.shape[:2]
+
+    # Optional HUD calibration outlines
+    if hud_regions:
+        for rname, rcfg in hud_regions.items():
+            if not isinstance(rcfg, Mapping) or rname == "active_capture" or not rcfg.get("enabled", True):
+                continue
+            rx1 = max(0, min(cw - 1, int(round(float(rcfg.get("x", 0.0)) * cw))))
+            ry1 = max(0, min(ch - 1, int(round(float(rcfg.get("y", 0.0)) * ch))))
+            rx2 = max(rx1 + 1, min(cw, int(round((float(rcfg.get("x", 0.0)) + float(rcfg.get("w", 0.0))) * cw))))
+            ry2 = max(ry1 + 1, min(ch, int(round((float(rcfg.get("y", 0.0)) + float(rcfg.get("h", 0.0))) * ch))))
+            cv2.rectangle(canvas, (rx1, ry1), (rx2, ry2), (248, 189, 56), 1)
+
+    # Bounding boxes & labels
+    for det in detections or ():
+        if isinstance(det, Mapping):
+            label = str(det.get("label", "obj"))
+            conf = float(det.get("confidence", 0.0))
+            if "px" in det and "pw" in det:
+                x1 = int(round(float(det.get("px", 0)) * scale))
+                y1 = int(round(float(det.get("py", 0)) * scale))
+                x2 = x1 + max(2, int(round(float(det.get("pw", 0)) * scale)))
+                y2 = y1 + max(2, int(round(float(det.get("ph", 0)) * scale)))
+            else:
+                x1 = int(round(float(det.get("nx", 0.0)) * cw))
+                y1 = int(round(float(det.get("ny", 0.0)) * ch))
+                x2 = x1 + max(2, int(round(float(det.get("nw", 0.0)) * cw)))
+                y2 = y1 + max(2, int(round(float(det.get("nh", 0.0)) * ch)))
+        else:
+            label = str(getattr(det, "label", "obj"))
+            conf = float(getattr(det, "confidence", 0.0))
+            x1 = int(round(float(getattr(det, "px", 0)) * scale))
+            y1 = int(round(float(getattr(det, "py", 0)) * scale))
+            x2 = x1 + max(2, int(round(float(getattr(det, "pw", 0)) * scale)))
+            y2 = y1 + max(2, int(round(float(getattr(det, "ph", 0)) * scale)))
+        color = _PREVIEW_COLORS_BGR.get(label.lower(), (71, 224, 253))
+        cv2.rectangle(canvas, (x1, y1), (x2, y2), color, 1)
+        tag = f"{label[:10]} {int(round(conf * 100))}%"
+        cv2.putText(
+            canvas,
+            tag,
+            (max(1, x1), max(9, y1 - 2)),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.28,
+            color,
+            1,
+            cv2.LINE_AA,
+        )
+
+    # AI Target Lock line from center to locked target
+    if locked_target is not None:
+        lx = ly = None
+        if isinstance(locked_target, Mapping):
+            if "cx" in locked_target and "cy" in locked_target:
+                lcx, lcy = float(locked_target["cx"]), float(locked_target["cy"])
+                lx = int(round(lcx * cw)) if lcx <= 1.0 else int(round(lcx * scale))
+                ly = int(round(lcy * ch)) if lcy <= 1.0 else int(round(lcy * scale))
+            elif "nx" in locked_target:
+                lx = int(round((float(locked_target.get("nx", 0.5)) + float(locked_target.get("nw", 0.0)) * 0.5) * cw))
+                ly = int(round((float(locked_target.get("ny", 0.5)) + float(locked_target.get("nh", 0.0)) * 0.5) * ch))
+        else:
+            lx = int(round((float(getattr(locked_target, "px", 0)) + float(getattr(locked_target, "pw", 0)) * 0.5) * scale))
+            ly = int(round((float(getattr(locked_target, "py", 0)) + float(getattr(locked_target, "ph", 0)) * 0.5) * scale))
+        if lx is not None and ly is not None:
+            cv2.line(canvas, (cw // 2, ch // 2), (lx, ly), (11, 158, 245), 2, cv2.LINE_AA)
+            cv2.circle(canvas, (lx, ly), 3, (11, 158, 245), -1, cv2.LINE_AA)
+
+    ok, buf = cv2.imencode(".jpg", canvas, [int(cv2.IMWRITE_JPEG_QUALITY), 68])
+    if not ok:
+        return ""
+    b64 = base64.b64encode(buf.tobytes()).decode("ascii")
+    return f"data:image/jpeg;base64,{b64}"
+

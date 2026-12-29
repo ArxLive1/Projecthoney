@@ -163,9 +163,6 @@ func (s *Supervisor) runOnce(ctx context.Context, exePath, workDir, workerScript
 	if s.opts.CaptureSource != "" {
 		args = append(args, "--source", s.opts.CaptureSource)
 	}
-	if !s.opts.Overlay {
-		args = append(args, "--no-overlay")
-	}
 
 	cmd := exec.CommandContext(ctx, exePath, args...)
 	if workDir != "" {

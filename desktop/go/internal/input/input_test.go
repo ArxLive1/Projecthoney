@@ -114,3 +114,142 @@ func TestControllerHazardEvadeAndPatternFallback(t *testing.T) {
 		t.Fatalf("expected square:forward fallback after target expiry, got %q", st.ActiveStep)
 	}
 }
+
+func TestControllerAIGatherMoveHoldAndSprinklerTaps(t *testing.T) {
+	cfg := config.Default()
+	cfg.Automation.Pattern = "ai_gather"
+	cfg.Automation.AutoSprinkler = true
+	cfg.Automation.SprinklerSlot = 1
+	cfg.Automation.MouseHoldGather = true
+	backend := NewBackend()
+	ctrl := NewController(backend, cfg)
+	ctrl.SetState("running", false)
+
+	// 1. ai_gather MoveKeys + discrete sprinkler taps.
+	ctrl.EnqueueAIGuidance(AIGuidance{
+		Mode:        "ai_gather",
+		HiveColor:   "blue",
+		LockedLabel: "pollen_bubble",
+		ActionStep:  "ai_seek:pollen_bubble",
+		MoveKeys:    []string{"W", "D"},
+		TapKeys: []KeyTap{
+			{Key: "Space", MS: 70},
+			{Key: "1", MS: 60},
+		},
+		SpeedScale: 1.25,
+		BagFillPct: 42.5,
+	})
+	ctrl.drainCommands()
+
+	now := time.Now()
+	ctrl.stepOnce(now)
+	st := ctrl.Stats()
+	if st.ActiveStep != "ai_seek:pollen_bubble" || st.LastTarget != "pollen_bubble" || st.ActiveHiveMode != "blue" || st.BagFillPct != 42.5 {
+		t.Fatalf("unexpected AI gather stats: %+v", st)
+	}
+	if st.LastActionTap != "Space" {
+		t.Fatalf("expected first discrete tap Space, got %q", st.LastActionTap)
+	}
+	if !containsKey(st.HeldKeys, "W") || !containsKey(st.HeldKeys, "D") || !containsKey(st.HeldKeys, "Space") {
+		t.Fatalf("expected W, D, and Space held during first tick, got %v", st.HeldKeys)
+	}
+
+	// Next tick after 150ms releases Space and executes slot "1" tap -> marks sprinkler placed.
+	ctrl.stepOnce(now.Add(150 * time.Millisecond))
+	st = ctrl.Stats()
+	if containsKey(st.HeldKeys, "Space") {
+		t.Fatalf("expected Space released after tap expiry, got %v", st.HeldKeys)
+	}
+	if !containsKey(st.HeldKeys, "1") || !st.SprinklerPlaced || st.LastActionTap != "1" {
+		t.Fatalf("expected slot 1 sprinkler tap active and marked placed, got %+v", st)
+	}
+
+	// 2. Red Precise Target Hold stands still (zero movement keys) while swinging dipper.
+	ctrl.EnqueueAIGuidance(AIGuidance{
+		Mode:        "ai_gather",
+		HiveColor:   "red",
+		LockedLabel: "precise_target",
+		ActionStep:  "ai_hold:precise_target",
+		MoveKeys:    []string{},
+		SpeedScale:  1.0,
+		BagFillPct:  61.0,
+	})
+	ctrl.drainCommands()
+	ctrl.stepOnce(now.Add(300 * time.Millisecond))
+	st = ctrl.Stats()
+	if st.ActiveStep != "ai_hold:precise_target" || st.ActiveHiveMode != "red" {
+		t.Fatalf("unexpected ai_hold stats: %+v", st)
+	}
+	if len(st.HeldKeys) != 0 || !st.MouseDown {
+		t.Fatalf("expected zero held keys and mouse_down=true during ai_hold, got %+v", st)
+	}
+
+	// 3. Reset sprinklerPlaced on idle/estop transition.
+	ctrl.SetState("idle", false)
+	if ctrl.Stats().SprinklerPlaced {
+		t.Fatalf("expected SprinklerPlaced reset on transition to idle")
+	}
+	ctrl.SetState("running", false)
+	ctrl.EnqueueAIGuidance(AIGuidance{
+		Mode:       "ai_gather",
+		ActionStep: "ai_seek:token_link",
+		TapKeys:    []KeyTap{{Key: "1", MS: 50}},
+	})
+	ctrl.drainCommands()
+	ctrl.stepOnce(time.Now())
+	if !ctrl.Stats().SprinklerPlaced {
+		t.Fatalf("expected SprinklerPlaced=true again after restart")
+	}
+	ctrl.SetState("emergency_stopped", true)
+	if ctrl.Stats().SprinklerPlaced {
+		t.Fatalf("expected SprinklerPlaced reset on emergency_stopped")
+	}
+}
+
+func TestControllerAllEightBSSPatterns(t *testing.T) {
+	patterns := []struct {
+		name     string
+		wantPref string
+		wantIdle bool
+	}{
+		{"e_lol", "e_lol:", false},
+		{"corner_x_snake", "corner_x_snake:", false},
+		{"super_cat", "super_cat:", false},
+		{"fork", "fork:", false},
+		{"kettle", "kettle:", false},
+		{"stationary", "stationary:", true},
+		{"lines", "lines:", false},
+		{"slimline", "slimline:", false},
+	}
+
+	for _, tc := range patterns {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := config.Default()
+			cfg.Automation.Pattern = tc.name
+			cfg.Automation.SeekDetectedTokens = false
+			cfg.Automation.MouseHoldGather = true
+			ctrl := NewController(NewBackend(), cfg)
+			ctrl.SetState("running", false)
+			ctrl.stepOnce(time.Now())
+			st := ctrl.Stats()
+			if len(st.ActiveStep) < len(tc.wantPref) || st.ActiveStep[:len(tc.wantPref)] != tc.wantPref {
+				t.Fatalf("pattern %s produced ActiveStep=%q, want prefix %q", tc.name, st.ActiveStep, tc.wantPref)
+			}
+			if tc.wantIdle && len(st.HeldKeys) != 0 {
+				t.Fatalf("pattern %s expected zero held keys, got %v", tc.name, st.HeldKeys)
+			}
+			if !tc.wantIdle && len(st.HeldKeys) == 0 {
+				t.Fatalf("pattern %s expected movement keys held", tc.name)
+			}
+		})
+	}
+}
+
+func containsKey(keys []string, target string) bool {
+	for _, k := range keys {
+		if k == target {
+			return true
+		}
+	}
+	return false
+}

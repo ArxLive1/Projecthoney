@@ -1,14 +1,33 @@
 # Changelog
 
-**Credits: ARX** · All releases are published on **[GitHub Releases](https://github.com/ArxLive1/Projecthoney/releases)**.
+**Credits: ARX** · All releases are published on **[GitHub Releases](https://github.com/ArxLive1/Projecthoney/releases)** · Upcoming plans in **[`ROADMAP.md`](ROADMAP.md)**.
+
+## `v0.7.0-alpha` — Hive AI Gather, Bundled ONNX, Win32 Overlay, 12-Check Auto-Doctor &amp; Local Auth
+
+*Work in progress — Native desktop apps remain in Alpha development. Stable backups are preserved on branches [`backup/v0.5.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.5.0-alpha-stable) and [`backup/v0.6.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.6.0-alpha-stable). Only `Projecthoney-Desktop-Windows-x64.zip` and `SHA256SUMS.txt` ship in Alpha releases.*
+
+### Added
+- **Revolution-Style Hive AI Token Gathering (`ai_gather`, Default Pattern):** 1-click **Blue**, **Red** (Precise Target sniper hold), **White** (Triangulate &amp; Marks), and **Mixed** Hive AI mode cards in **Gather &amp; Presets**; Auto-Sprinkler (`slot 1–7`), Drift Compensation to Field Anchor (`center`, corners, max drift studs), Eco/Loot modes, Duped Token Priority, Bubble &amp; Mark Chain, Hazard Spike Dodge, Auto-Convert Bag (`50–100%`), 8 Token Category Priority toggles, and 5 opt-in Hotbar Auto-Use Toys (`snowflake`, `micro_converter`, `coconut`, `gumdrops`, `whirligig`).
+- **Bundled `models/yolov8n_bss.onnx` + OpenCV Fusion:** Deterministic pure-Python spatial 20×20 patch-grid ONNX detector bundled in `desktop/models/` and PyInstaller builds so AI token detection works out of the box (`onnx_model_bundled: true` in `--self-test`).
+- **Pure-Win32 Live Token Overlay (`F2`, ON by Default):** Replaced Tcl/Tk overlay on Windows with a pure Win32 ctypes topmost click-through layered window drawing bounding boxes, confidence pills, AI Target Lock vector line, and Hive AI badge.
+- **Black-Screen Fix (`PrintWindow`) &amp; Live Camera Snapshot Preview:** Added `window_direct` (`PrintWindow`) capture mode with automatic black-frame fallback in `auto` mode, Vision Health strip, live annotated preview `<img>` (`status.preview_frame`), and **Capture Test Frame** action in **Vision &amp; AI**.
+- **Green (ON) / Red (OFF) Toggle Switches &amp; Dashboard Quick Controls:** All switches render Emerald Green (`ON`) / Crimson Red (`OFF`) with explicit `ON`/`OFF` pills and plain-English descriptions, plus a Live AI Gather Telemetry Banner and 8 instant-save Quick Master Switches on the **Dashboard**.
+- **12-Check Interactive Auto-Troubleshooter (`diagnostics`):** Replaced static help text with **Run Full System Check**, **Auto-Fix All Issues**, **Copy Diagnostic Report**, 12 live PASS/CHECK/FIX NEEDED cards, 1-click **Auto-Fix Now** actions, collapsible quick-fix guides, and a **Roadmap** preview pointing to [`ROADMAP.md`](ROADMAP.md).
+- **On-Device Local Account Lock (`localauth`):** Optional PBKDF2-HMAC-SHA256 (`210,000` iterations, random 16-byte salt) username &amp; password lock saved locally in `%LOCALAPPDATA%\Projecthoney\local_account.json`, with header account chip, Settings setup/reset form (`RESET` confirmation), native `<dialog id="local-auth-lock-dialog">` unlock modal, HTTP `423 Locked` route guard, and permanent **`F3` Emergency Stop bypass**.
+
+### Fixed
+- **Overlay Toggle Bug in Go Supervisor:** Removed the `--no-overlay` CLI flag passed at vision worker spawn so dynamic `F2` / UI overlay toggles always work cleanly.
+- **Classic Gather Pattern Coverage:** Added all 8 built-in haste-compensated patterns natively inside the Go input controller alongside `ai_gather`.
+
+---
 
 ## `v0.6.0-alpha` — Native Desktop 6-Tab Upgrade (Phases 1–3)
 
 *Work in progress — Native desktop apps remain in Alpha development. Stable `v0.5.0-alpha` backup is preserved on branch [`backup/v0.5.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.5.0-alpha-stable).*
 
 ### Changed &amp; Cleaned Up
-- **Native-Only Release Downloads:** Removed non-native Studio and WebInstaller binaries (`Projecthoney.exe`, `Projecthoney-macos-arm64`, `Projecthoney-Standalone-linux-amd64`, and all WebInstallers) from releases and CI. Releases now ship only `Projecthoney-Desktop-Windows-x64.zip` and `SHA256SUMS.txt` (native macOS and Linux desktop builds coming later).
-- **Removed Vic Hop:** Permanently stripped Vic Hop from task queues, presets, configuration defaults, UI, and documentation per current project rules.
+- **Native-Only Release Downloads:** Removed non-native Studio and WebInstaller binaries from releases and CI. Releases ship only `Projecthoney-Desktop-Windows-x64.zip` and `SHA256SUMS.txt` (native macOS and Linux desktop builds coming later).
+- **Removed Unsupported Legacy Hopping Tasks:** Permanently stripped removed hopping features from task queues, presets, configuration defaults, UI, and documentation per current project rules.
 - **Unified Version `0.6.0-alpha`:** Aligned Go backend, embedded UI, Python vision/gameplay worker, config defaults, launchers, tests, and CI self-test assertions.
 
 ### Added (Phases 1–3)
@@ -19,17 +38,16 @@
 
 ---
 
-## `v0.5.0-alpha` — Native Windows Desktop App & 3-Honeycomb Edition
+## `v0.5.0-alpha` — Native Windows Desktop App &amp; 3-Honeycomb Edition
 
 *First public Alpha release replacing older experimental builds (`v0.1.0`–`v0.5.0`).*
 
 ### Added
-- **Standalone Native Windows Desktop App (`Projecthoney-Desktop-Windows-x64.zip`):** Native Win32/WebView2 desktop window with a dark Windows 10/11 title bar, Go backend (`SendInput` scan codes, `PER_MONITOR_AWARE_V2` DPI window tracking), bundled Python OpenCV + ONNX Runtime vision worker (`projecthoney-vision.exe`), optional click-through transparent overlay, global **`F1`/`F2`/`F3`** hotkeys, and zero-port anonymous `stdin`/`stdout` pipe IPC — no browser tab, no localhost website, and no black console window.
+- **Standalone Native Windows Desktop App (`Projecthoney-Desktop-Windows-x64.zip`):** Native Win32/WebView2 desktop window with a dark Windows 10/11 title bar, Go backend (`SendInput` scan codes, `PER_MONITOR_AWARE_V2` DPI window tracking), bundled Python OpenCV + ONNX Runtime vision worker (`projecthoney-vision.exe`), optional click-through transparent overlay, global **`F1`/`F2`/`F3`** hotkeys, and zero-port anonymous `stdin`/`stdout` pipe IPC.
 - **Simplistic 3-Honeycomb App Logo:** Custom geometric 3-honeycomb emblem embedded in Windows `.exe` icons (`16px`–`256px` `.ico`), native titlebar/taskbar, favicons, UI headers, and READMEs.
 - **First-Time-User GitHub Experience:** Streamlined storefront `README.md`, beginner quick-jump `INSTALL.md`, structured issue templates, PR checklist, and `CONTRIBUTING.md`.
-- **Included Beesmas 2026 & Blooms Studio (`Projecthoney.exe`):** All-in-one Studio bundle covering Blue, Red, White, and Mixed hive presets, Grid View menu compatibility, Pinned Quests HUD guard, Field Blooms & Auto-Bloom Shaker (3m CD), all 9 Beesmas holiday machines, Bee Bear quests, Smart Planters+, no-reset A\* pathfinding, and AI Vic Hop.
+- **Beesmas 2026 &amp; Blooms Support:** Covered Blue, Red, White, and Mixed hive presets, Grid View menu compatibility, Pinned Quests HUD guard, Field Blooms &amp; Auto-Bloom Shaker (3m CD), all 9 Beesmas holiday machines, Bee Bear quests, Smart Planters+, and no-reset A\* pathfinding.
 
 ### Changed
-- **Unified Alpha Versioning:** Aligned Go, Python, Studio, launchers, config, and tests to `v0.5.0-alpha`.
+- **Unified Alpha Versioning:** Aligned Go, Python, launchers, config, and tests to `v0.5.0-alpha`.
 - **Clean Node 24 CI Workflows:** Upgraded GitHub Actions workflows to `@v7`/`@v8`, hardened Windows PowerShell `--self-test` verification, and added automated PE `Subsystem == 2` + `.rsrc` icon/manifest checks.
-- **Release Cleanup:** Removed older pre-Alpha releases (`v0.1.0`–`v0.4.0`) and superseded `v0.5.0` builds so new users always download the single latest release cleanly.

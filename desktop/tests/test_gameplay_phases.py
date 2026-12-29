@@ -66,7 +66,7 @@ def test_presets_and_zero_vic_hop_sanitization() -> None:
     }
     assert set(HIVE_PRESETS.keys()) == set(BUILTIN_PRESET_IDS)
     for pid, preset in HIVE_PRESETS.items():
-        assert preset["pattern"] in GATHER_PATTERNS, pid
+        assert preset["pattern"] in (*GATHER_PATTERNS, "ai_gather"), pid
         assert preset["field"] in CANONICAL_FIELDS, pid
         assert "vic" not in json.dumps(preset).lower()
 
@@ -600,7 +600,7 @@ def test_worker_hello_models_and_gameplay_action_roundtrip(tmp_path: Path) -> No
     )
     try:
         hello = worker._hello_payload()
-        assert hello["version"] == "0.6.0-alpha"
+        assert hello["version"] == "0.7.0-alpha"
         assert isinstance(hello["models"], list)
         assert hello["models"][0]["name"] == "missing.onnx"
         assert hello["models"][0]["exists"] is False
