@@ -44,15 +44,22 @@
   - [x] Self-Integrated 12-Check Auto-Troubleshooter (1-click Auto-Fix)
   - [x] Green (ON) / Red (OFF) switches
   - [x] On-Device Local Username & Password app lock (PBKDF2-HMAC-SHA256, F3 emergency stop bypass verified)
-- [ ] **Verification, Windows CI & Pre-Release**
+- [x] **Verification, Windows CI & Pre-Release**
   - [x] Local Go (`10/10` packages, `44` top-level tests `-race`), Python (`desktop/tests/` `53 passed` incl. real multi-process `test_e2e_full_v07.py`; `tests/` `38 passed`), PyInstaller (`135.72 MiB` standalone), PE header (`Subsystem=2`, `.rsrc`), JS checks (`0` `innerHTML`/`outerHTML`) green (`0.7.0-alpha`)
   - [x] Secret/email scan clean
-  - [ ] `desktop.yml` Windows CI green (`onnx_model_bundled: true`)
-  - [ ] Tagged pre-release `v0.7.0-alpha` published via `release.yml` (ONLY `Projecthoney-Desktop-Windows-x64.zip` + `SHA256SUMS.txt`)
+  - [x] `desktop.yml` Windows CI green ([`#52640010428`](https://github.com/ArxLive1/Projecthoney/actions/runs/52640010428) on `main`, [`#52640420790`](https://github.com/ArxLive1/Projecthoney/actions/runs/52640420790) on `v0.7.0-alpha`; `PE Subsystem = 2`, `.rsrc`, `onnx_model_bundled: true`, `overlay_backend: "win32_gdi"`)
+  - [x] Tagged pre-release [`v0.7.0-alpha`](https://github.com/ArxLive1/Projecthoney/releases/tag/v0.7.0-alpha) published via [`release.yml` #52640420751](https://github.com/ArxLive1/Projecthoney/actions/runs/52640420751) (ONLY `Projecthoney-Desktop-Windows-x64.zip` `100,349,542` bytes + `SHA256SUMS.txt` `103` bytes); old `v0.6.0-alpha` release & tag deleted while both backup branches remain intact
+
+## Current Milestone Summary (`v0.7.0-alpha`)
+
+- **Release Commit:** `a3e9505` (`a3e9505ea28140913b4bf7bdbbbdfbbe61e509dd`)
+- **Pre-Release:** [`v0.7.0-alpha`](https://github.com/ArxLive1/Projecthoney/releases/tag/v0.7.0-alpha) (`isDraft: false`, `isPrerelease: true`; `Projecthoney-Desktop-Windows-x64.zip` `100,349,542` bytes + `SHA256SUMS.txt` `103` bytes)
+- **CI Runs:** [`desktop.yml` #52640010428](https://github.com/ArxLive1/Projecthoney/actions/runs/52640010428) (`success`), [`desktop.yml` #52640420790](https://github.com/ArxLive1/Projecthoney/actions/runs/52640420790) (`success`), [`release.yml` #52640420751](https://github.com/ArxLive1/Projecthoney/actions/runs/52640420751) (`success`)
+- **Local Test Totals:** Go `10/10` packages (`44` top-level PASS `-race`), `desktop/tests/` `53 passed` (incl. `test_e2e_full_v07.py`), `tests/` `38 passed`
 
 ## Previous Milestone Summary (`v0.6.0-alpha`)
 
 - **Release Commit:** `3fd5e7f` (HEAD prior to `v0.7.0-alpha` work: `8c6e0fd`, backed up on `backup/v0.6.0-alpha-stable`)
-- **Pre-Release:** [`v0.6.0-alpha`](https://github.com/ArxLive1/Projecthoney/releases/tag/v0.6.0-alpha) (`Projecthoney-Desktop-Windows-x64.zip` `100,247,732` bytes + `SHA256SUMS.txt`)
+- **Pre-Release:** `v0.6.0-alpha` (superseded & deleted after `v0.7.0-alpha` verification; source preserved on `backup/v0.6.0-alpha-stable`)
 - **CI Runs:** [`desktop.yml` #52580233361](https://github.com/ArxLive1/Projecthoney/actions/runs/52580233361) (`success`), [`release.yml` #52580659118](https://github.com/ArxLive1/Projecthoney/actions/runs/52580659118) (`success`)
 - **Local Test Totals:** Go `8/8` packages (`80` total PASS), `desktop/tests/` `45 passed`, `tests/` `38 passed`
