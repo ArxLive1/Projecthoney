@@ -1,11 +1,11 @@
-// Projecthoney Desktop — Frontend Control Logic (v0.7.0-alpha)
+// Projecthoney Desktop — Frontend Control Logic (v0.8.0-alpha)
 // Created & Credited to ARX
 // SPDX-License-Identifier: MIT
 
 (() => {
   'use strict';
 
-  const APP_VERSION = '0.7.0-alpha';
+  const APP_VERSION = '0.8.0-alpha';
 
   const KEYBIND_DEFS = [
     { key: 'emergency_stop', label: 'Emergency Stop' },
@@ -181,6 +181,10 @@
       host: '127.0.0.1',
       port: 8787,
       open_gui_on_start: true,
+      always_on_top: false,
+      compact_mode: true,
+      window_width: 720,
+      window_height: 500,
     },
     keybinds: {
       emergency_stop: 'F3',
@@ -348,7 +352,18 @@
     },
     updates: {
       channel: 'alpha',
-      check_on_startup: false,
+      check_on_startup: true,
+      auto_wiki_sync: false,
+    },
+    ui: {
+      theme_preset: 'obsidian_amber',
+      animated_background: 'none',
+      bg_dim_opacity: 0.85,
+    },
+    remote_dashboard: {
+      enabled: false,
+      bind_host: '127.0.0.1',
+      port: 8790,
     },
   };
 
@@ -356,6 +371,11 @@
   let latestStatus = null;
   let latestAuthStatus = { configured: false, unlocked: true, username: '', lock_on_startup: true, storage_path: '' };
   let latestDiagnostics = null;
+  let latestUpdateInfo = null;
+  let latestWikiSync = null;
+  let latestRemoteDash = null;
+  let dismissedUpdateVersion = '';
+  try { dismissedUpdateVersion = localStorage.getItem('ph_dismissed_upd') || ''; } catch { /* ignore */ }
   let lastDoctorSig = '';
   let settingsDirty = false;
   let visionDirty = false;
@@ -373,7 +393,16 @@
     { slot: 2, planter: 'Ticket', field: 'Sunflower', nectar: 'satisfying', status: 'idle' },
   ];
 
-  const isNativeApp = Boolean(window.__PH_NATIVE_APP || typeof window.__phBridgeCall === 'function');
+  const THEME_SET = new Set(['obsidian_amber', 'midnight_blue', 'crimson_scorch', 'gummy_nebula', 'emerald_clover']);
+  const ANIM_SET = new Set(['none', 'honeycomb_pulse', 'golden_particles']);
+
+  function isNativeMode() {
+    return Boolean(
+      window.__PH_NATIVE_APP ||
+      typeof window.__phBridgeCall === 'function' ||
+      (window.chrome && window.chrome.webview && typeof window.chrome.webview.postMessage === 'function')
+    );
+  }
   const hasNativeSwitch = 'switch' in HTMLInputElement.prototype;
   const hasNativeFocusGroup = Object.hasOwn(HTMLElement.prototype, 'focusGroup');
   const hasInvokerCommands = Object.hasOwn(HTMLButtonElement.prototype, 'commandForElement');
@@ -465,6 +494,8 @@
     }
     const row = input.closest('.switch-row');
     if (row) row.dataset.on = String(on);
+    const hdrLbl = input.closest('.hdr-ontop-label');
+    if (hdrLbl) hdrLbl.dataset.on = String(on);
     const toy = input.closest('.toy-card');
     if (toy) toy.dataset.on = String(on);
     const ctrl = input.parentElement && input.parentElement.classList.contains('switch-ctrl')
@@ -709,16 +740,32 @@
   }
 
   // ---- IPC / HTTP Helper ----
+  function callWebViewRPC(url, method, bodyStr) {
+    return new Promise((resolve, reject) => {
+      try {
+        var RPC = window._rpc = (window._rpc || { nextSeq: 1 });
+        var seq = RPC.nextSeq++;
+        RPC[seq] = { resolve, reject };
+        window.chrome.webview.postMessage(JSON.stringify({ id: seq, method: '__phBridgeCall', params: [url, method, bodyStr] }));
+      } catch (err) {
+        reject(err);
+      }
+    });
+  }
+
   async function apiFetch(url, options = {}) {
-    if (typeof window.__phBridgeCall === 'function') {
-      const method = options.method || 'GET';
-      const bodyStr =
-        typeof options.body === 'string'
-          ? options.body
-          : options.body
-            ? JSON.stringify(options.body)
-            : '';
-      const raw = await window.__phBridgeCall(url, method, bodyStr);
+    const method = options.method || 'GET';
+    const bodyStr =
+      typeof options.body === 'string'
+        ? options.body
+        : options.body
+          ? JSON.stringify(options.body)
+          : '';
+    const hasWebView = Boolean(window.chrome && window.chrome.webview && typeof window.chrome.webview.postMessage === 'function');
+    if (typeof window.__phBridgeCall === 'function' || hasWebView) {
+      const raw = typeof window.__phBridgeCall === 'function'
+        ? await window.__phBridgeCall(url, method, bodyStr)
+        : await callWebViewRPC(url, method, bodyStr);
       const data = typeof raw === 'string' ? (raw ? JSON.parse(raw) : null) : raw;
       if (data && data.ok === false && data.error) {
         if (data.locked) fetchAuthStatus();
@@ -726,7 +773,7 @@
       }
       return data;
     }
-    if (isNativeApp) {
+    if (isNativeMode()) {
       throw new Error('Native desktop bridge is unavailable.');
     }
 
@@ -791,7 +838,7 @@
       setConnectionState('offline', 'Shut down');
       setText(
         'dash-state-reason',
-        isNativeApp
+        isNativeMode()
           ? 'Projecthoney Desktop is closing. All inputs released.'
           : 'Desktop app is shutting down. You may close this tab.'
       );
@@ -839,6 +886,8 @@
       base.automation.hotbar_toys = toys;
     }
     if (incoming.updates) Object.assign(base.updates, incoming.updates);
+    if (incoming.ui) Object.assign(base.ui, incoming.ui);
+    if (incoming.remote_dashboard) Object.assign(base.remote_dashboard, incoming.remote_dashboard);
     if (incoming.presets && typeof incoming.presets === 'object') {
       if (incoming.presets.active) base.presets.active = incoming.presets.active;
       if (incoming.presets.saved && typeof incoming.presets.saved === 'object') {
@@ -1485,11 +1534,97 @@
     setText('dash-f2-hint', kb.toggle_overlay || 'F2');
   }
 
+  function applyAppearance(uiCfg) {
+    const ui = uiCfg || currentConfig.ui || {};
+    const theme = THEME_SET.has(ui.theme_preset) ? ui.theme_preset : 'obsidian_amber';
+    const anim = ANIM_SET.has(ui.animated_background) ? ui.animated_background : 'none';
+    const dim = clamp(ui.bg_dim_opacity ?? 0.85, 0.50, 0.98);
+    document.documentElement.dataset.theme = theme;
+    const bg = byId('app-bg-layer');
+    if (bg) bg.dataset.anim = anim;
+    document.documentElement.style.setProperty('--bg-dim', dim.toFixed(2));
+  }
+
+  function applyBackgroundImage(dataUri) {
+    const bg = byId('app-bg-layer');
+    if (!bg) return;
+    if (typeof dataUri === 'string' && dataUri.startsWith('data:image/')) {
+      bg.style.backgroundImage = `url("${dataUri.replace(/["\\\r\n]/g, '')}")`;
+      bg.dataset.hasImg = 'true';
+    } else {
+      bg.style.backgroundImage = '';
+      bg.dataset.hasImg = 'false';
+    }
+  }
+
+  async function fetchBackgroundImage() {
+    try {
+      const res = await apiFetch('/api/ui/background', { method: 'GET' });
+      const uri = res && typeof res.data_uri === 'string' ? res.data_uri : '';
+      if (uri) applyBackgroundImage(uri);
+    } catch {
+      // Silently ignore if empty or unavailable on boot
+    }
+  }
+
+  function resizeImageToDataURI(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Could not read image file.'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Unsupported image format.'));
+        img.onload = () => {
+          const maxDim = 1280;
+          let w = img.naturalWidth || img.width || 1;
+          let h = img.naturalHeight || img.height || 1;
+          const scale = Math.min(1, maxDim / Math.max(w, h));
+          w = Math.max(1, Math.round(w * scale));
+          h = Math.max(1, Math.round(h * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) { reject(new Error('Canvas unavailable.')); return; }
+          ctx.drawImage(img, 0, 0, w, h);
+          const qualities = [0.82, 0.72, 0.62, 0.50, 0.40, 0.30, 0.22];
+          let uri = '';
+          for (const q of qualities) {
+            uri = canvas.toDataURL('image/jpeg', q);
+            if (uri.length <= 122880) break;
+          }
+          if (uri.length > 122880) {
+            reject(new Error('Image is still larger than 120 KB after compression.'));
+            return;
+          }
+          resolve(uri);
+        };
+        img.src = String(reader.result || '');
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function handleBackgroundUpload(file) {
+    if (!file) return;
+    setText('ui-bg-feedback', 'Compressing…');
+    try {
+      const dataUri = await resizeImageToDataURI(file);
+      await apiFetch('/api/ui/background', { method: 'POST', body: JSON.stringify({ data_uri: dataUri }) });
+      applyBackgroundImage(dataUri);
+      setText('ui-bg-feedback', `Saved (${Math.round(dataUri.length / 1024)} KB)`);
+    } catch (err) {
+      setText('ui-bg-feedback', `Error: ${err.message}`);
+    }
+  }
+
   function populateConfigForms(cfg) {
     const ver = cfg.app.version || APP_VERSION;
     setText('app-version', ver);
     setText('footer-version', ver);
     setText('upd-current-ver', ver);
+    document.documentElement.dataset.compact = String(cfg.app.compact_mode !== false);
+    applyAppearance(cfg.ui);
     syncHotkeyBadges();
 
     // 8 Quick Master Switches on Dashboard
@@ -1642,6 +1777,9 @@
         const k = btn.dataset.keybind;
         if (!capturingKey || capturingKey.key !== k) btn.textContent = cfg.keybinds[k] || '';
       });
+      setSwitchChecked(byId('hdr-always-on-top'), Boolean(cfg.app.always_on_top));
+      setSwitchChecked(byId('cfg-always-on-top'), Boolean(cfg.app.always_on_top));
+      setSwitchChecked(byId('cfg-compact-mode'), cfg.app.compact_mode !== false);
       setSwitchChecked(byId('cfg-pause-focus'), cfg.safety.pause_on_focus_loss);
       setSwitchChecked(byId('cfg-auto-resume'), cfg.safety.auto_resume_on_focus);
       setSwitchChecked(byId('cfg-release-pause'), cfg.safety.release_inputs_on_pause);
@@ -1650,6 +1788,10 @@
       setSwitchChecked(byId('cfg-close-menus'), cfg.safety.close_menus_before_travel);
       setSwitchChecked(byId('cfg-open-gui'), cfg.app.open_gui_on_start);
 
+      const wwEl = byId('cfg-win-width');
+      if (wwEl) wwEl.value = String(clamp(cfg.app.window_width ?? 720, 520, 2560));
+      const whEl = byId('cfg-win-height');
+      if (whEl) whEl.value = String(clamp(cfg.app.window_height ?? 500, 380, 1600));
       const dgEl = byId('cfg-disconnect-grace');
       if (dgEl) dgEl.value = String(clamp(cfg.safety.disconnect_grace_sec ?? 90, 15, 600));
       const titlesEl = byId('cfg-win-titles');
@@ -1663,7 +1805,28 @@
 
       const chEl = byId('cfg-update-channel');
       if (chEl) chEl.value = cfg.updates.channel || 'alpha';
-      setSwitchChecked(byId('cfg-update-startup'), cfg.updates.check_on_startup);
+      setSwitchChecked(byId('cfg-update-startup'), cfg.updates.check_on_startup !== false);
+      setSwitchChecked(byId('cfg-auto-wiki-sync'), Boolean(cfg.updates.auto_wiki_sync));
+
+      const ui = cfg.ui || {};
+      const thEl = byId('cfg-ui-theme');
+      if (thEl) thEl.value = THEME_SET.has(ui.theme_preset) ? ui.theme_preset : 'obsidian_amber';
+      const anEl = byId('cfg-ui-anim-bg');
+      if (anEl) anEl.value = ANIM_SET.has(ui.animated_background) ? ui.animated_background : 'none';
+      const dimEl = byId('cfg-ui-bg-dim');
+      if (dimEl) {
+        const dv = clamp(ui.bg_dim_opacity ?? 0.85, 0.50, 0.98);
+        dimEl.value = dv.toFixed(2);
+        setText('cfg-ui-bg-dim-val', dv.toFixed(2));
+        setRangeProgress(dimEl);
+      }
+
+      const rd = cfg.remote_dashboard || {};
+      setSwitchChecked(byId('remote-dash-enabled'), Boolean(rd.enabled));
+      const rdbEl = byId('remote-dash-bind');
+      if (rdbEl) rdbEl.value = rd.bind_host === '0.0.0.0' ? '0.0.0.0' : '127.0.0.1';
+      const rdpEl = byId('remote-dash-port');
+      if (rdpEl) rdpEl.value = String(clamp(rd.port ?? 8790, 1024, 65535));
 
       buildRegionsTable();
     }
@@ -1806,6 +1969,10 @@
 
     // Settings
     cfg.app.open_gui_on_start = Boolean(byId('cfg-open-gui')?.checked);
+    cfg.app.always_on_top = Boolean(byId('cfg-always-on-top')?.checked);
+    cfg.app.compact_mode = byId('cfg-compact-mode') ? Boolean(byId('cfg-compact-mode').checked) : true;
+    cfg.app.window_width = Math.round(clamp(byId('cfg-win-width')?.value ?? 720, 520, 2560));
+    cfg.app.window_height = Math.round(clamp(byId('cfg-win-height')?.value ?? 500, 380, 1600));
     cfg.app.port = Math.round(clamp(byId('cfg-app-port')?.value ?? 8787, 1024, 65535));
     cfg.safety.pause_on_focus_loss = Boolean(byId('cfg-pause-focus')?.checked);
     cfg.safety.auto_resume_on_focus = Boolean(byId('cfg-auto-resume')?.checked);
@@ -1818,6 +1985,17 @@
     cfg.safety.roblox_process_names = parseList(byId('cfg-proc-names')?.value);
     cfg.updates.channel = byId('cfg-update-channel')?.value || 'alpha';
     cfg.updates.check_on_startup = Boolean(byId('cfg-update-startup')?.checked);
+    cfg.updates.auto_wiki_sync = Boolean(byId('cfg-auto-wiki-sync')?.checked);
+    cfg.ui = {
+      theme_preset: THEME_SET.has(byId('cfg-ui-theme')?.value) ? byId('cfg-ui-theme').value : 'obsidian_amber',
+      animated_background: ANIM_SET.has(byId('cfg-ui-anim-bg')?.value) ? byId('cfg-ui-anim-bg').value : 'none',
+      bg_dim_opacity: Number(clamp(byId('cfg-ui-bg-dim')?.value ?? 0.85, 0.50, 0.98).toFixed(2)),
+    };
+    cfg.remote_dashboard = {
+      enabled: Boolean(byId('remote-dash-enabled')?.checked),
+      bind_host: byId('remote-dash-bind')?.value === '0.0.0.0' ? '0.0.0.0' : '127.0.0.1',
+      port: Math.round(clamp(byId('remote-dash-port')?.value ?? 8790, 1024, 65535)),
+    };
     cfg.screen_regions = readRegionsFromDOM();
     return cfg;
   }
@@ -1845,9 +2023,10 @@
     }
   }
 
-  // ---- Update Checker ----
+  // ---- Smart Update Bar, Staging & Rollback ----
   function renderUpdateResult(info) {
     if (!info || typeof info !== 'object') return;
+    latestUpdateInfo = info;
     const pill = byId('update-status-pill');
     if (pill) {
       if (info.ok === false) {
@@ -1863,9 +2042,33 @@
     }
     setText('upd-current-ver', info.current_version || APP_VERSION);
     setText('upd-latest-ver', info.latest_version || '—');
+    setText('upd-urgency', info.urgency || (info.update_available ? 'optional' : 'none'));
+    setText('upd-staged-ver', info.staged_version || '—');
     setText('upd-asset-name', info.asset_name || '—');
     setText('upd-checked-at', info.checked_at ? formatTs(info.checked_at) : '—');
+    setText('upd-recommendation', info.recommendation || '—');
+    setText('upd-summary', info.summary || '—');
     setText('update-result-msg', info.message || 'Check complete.');
+
+    const rbBtn = byId('btn-rollback-update');
+    if (rbBtn && typeof info.can_rollback === 'boolean') rbBtn.disabled = !info.can_rollback;
+
+    const bar = byId('smart-update-bar');
+    if (bar) {
+      const latestVer = info.latest_version || '';
+      const show = Boolean(info.update_available && latestVer && latestVer !== dismissedUpdateVersion);
+      bar.hidden = !show;
+      if (show) {
+        const urg = String(info.urgency || 'optional');
+        const urgEl = byId('sub-urgency');
+        if (urgEl) {
+          urgEl.textContent = urg;
+          urgEl.dataset.ok = urg === 'critical_fix' ? 'error' : (urg === 'game_patch' ? 'warn' : 'true');
+        }
+        setText('sub-version', latestVer.startsWith('v') ? latestVer : `v${latestVer}`);
+        setText('sub-rec', info.recommendation || info.summary || 'Update available.');
+      }
+    }
   }
 
   async function checkUpdatesNow() {
@@ -1880,6 +2083,156 @@
       renderUpdateResult(res);
     } catch (err) {
       renderUpdateResult({ ok: false, message: `Update check failed: ${err.message}` });
+    }
+  }
+
+  async function stageUpdateNow() {
+    const channel = byId('cfg-update-channel')?.value || 'alpha';
+    setText('update-result-msg', 'Downloading & verifying SHA-256 checksum locally…');
+    try {
+      const res = await apiFetch('/api/updates/stage', {
+        method: 'POST',
+        body: JSON.stringify({ channel }),
+      });
+      const staged = res?.staged_version || res?.version || latestUpdateInfo?.latest_version || '';
+      if (staged) setText('upd-staged-ver', staged);
+      setText('update-result-msg', res?.message || `Staged update ${staged} locally (config.json preserved).`);
+      if (res?.update_status) renderUpdateResult(res.update_status);
+      else if (staged && latestUpdateInfo) renderUpdateResult({ ...latestUpdateInfo, staged_version: staged, can_rollback: true, message: res?.message || `Staged ${staged} locally.` });
+      showBanner('settings-feedback', res?.message || `Staged ${staged || 'update'} locally.`, 'ok');
+    } catch (err) {
+      setText('update-result-msg', `Stage failed: ${err.message}`);
+      showBanner('settings-feedback', `Stage failed: ${err.message}`, 'error');
+    }
+  }
+
+  async function rollbackUpdateNow() {
+    setText('update-result-msg', 'Rolling back last update…');
+    try {
+      const res = await apiFetch('/api/updates/rollback', { method: 'POST', body: '{}' });
+      setText('update-result-msg', res?.message || 'Rollback complete (config.json preserved).');
+      showBanner('settings-feedback', res?.message || 'Rollback complete.', 'ok');
+    } catch (err) {
+      setText('update-result-msg', `Rollback failed: ${err.message}`);
+      showBanner('settings-feedback', `Rollback failed: ${err.message}`, 'error');
+    }
+  }
+
+  // ---- Bee Swarm Wiki & Cross-Macro Sync ----
+  function renderWikiSync(raw) {
+    const report = raw && raw.wiki_sync ? raw.wiki_sync : raw;
+    if (!report || typeof report !== 'object') return;
+    latestWikiSync = report;
+    const compat = String(report.compatibility_status || 'aligned');
+    const pill = byId('wiki-compat-pill');
+    if (pill) {
+      pill.textContent = compat;
+      pill.dataset.ok = compat === 'aligned' ? 'true' : 'warn';
+    }
+    setText('wiki-bss-patch', report.latest_bss_patch || '—');
+    setText('wiki-beesmas-active', report.beesmas_active ? 'Yes' : 'No');
+    setText('wiki-synced-at', report.synced_at ? formatTs(report.synced_at) : '—');
+    setText('wiki-source', report.live_source ? 'Live' : 'Cached / Baseline');
+    const notes = Array.isArray(report.notes) && report.notes.length > 0
+      ? report.notes.join(' · ')
+      : (report.summary || 'Synced.');
+    setText('wiki-notes', notes);
+
+    const refsEl = byId('wiki-macro-refs');
+    if (refsEl) {
+      const refs = Array.isArray(report.cross_macro_refs) ? report.cross_macro_refs : [];
+      const sig = JSON.stringify(refs.map((r) => [r.name, r.latest_tag, r.published_at]));
+      if (refsEl.dataset.sig !== sig) {
+        refsEl.dataset.sig = sig;
+        clearChildren(refsEl);
+        if (refs.length === 0) {
+          refsEl.appendChild(makeEl('span', 'muted', 'No cross-macro references returned.'));
+        } else {
+          refs.forEach((r) => {
+            const row = makeEl('div', 'wiki-ref-row');
+            row.appendChild(makeEl('strong', '', r.name || r.repo || 'Macro'));
+            const meta = [r.latest_tag || '—', r.published_at ? String(r.published_at).slice(0, 10) : ''].filter(Boolean).join(' · ');
+            row.appendChild(makeEl('span', 'mono muted', meta));
+            refsEl.appendChild(row);
+          });
+        }
+      }
+    }
+  }
+
+  async function fetchWikiSyncStatus() {
+    try {
+      const res = await apiFetch('/api/wikisync/status', { method: 'GET' });
+      renderWikiSync(res);
+    } catch {
+      // Ignore if unavailable on boot
+    }
+  }
+
+  async function syncWikiNow() {
+    const btn = byId('btn-sync-wiki');
+    if (btn) btn.disabled = true;
+    setText('wiki-notes', 'Syncing Bee Swarm Wiki & cross-macro tags…');
+    try {
+      const res = await apiFetch('/api/wikisync/sync', { method: 'POST', body: '{}' });
+      renderWikiSync(res);
+    } catch (err) {
+      setText('wiki-notes', `Wiki sync failed: ${err.message}`);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  // ---- Remote Progress Dashboard ----
+  function renderRemoteDash(raw) {
+    const rd = raw && raw.remote_dash ? raw.remote_dash : raw;
+    if (!rd || typeof rd !== 'object') return;
+    latestRemoteDash = rd;
+    const running = Boolean(rd.running);
+    const pill = byId('remote-dash-status-pill');
+    if (pill) {
+      if (rd.error) { pill.textContent = 'Error'; pill.dataset.ok = 'error'; }
+      else if (running) { pill.textContent = 'Running'; pill.dataset.ok = 'true'; }
+      else if (rd.enabled) { pill.textContent = 'Pending'; pill.dataset.ok = 'warn'; }
+      else { pill.textContent = 'Stopped'; pill.dataset.ok = 'false'; }
+    }
+    const urlStr = rd.url || (running ? `http://${rd.bind_host || '127.0.0.1'}:${rd.port || 8790}` : '—');
+    setText('remote-dash-url', urlStr);
+    if (!settingsDirty) {
+      const enEl = byId('remote-dash-enabled');
+      if (enEl && typeof rd.enabled === 'boolean' && document.activeElement !== enEl) setSwitchChecked(enEl, rd.enabled);
+      const bEl = byId('remote-dash-bind');
+      if (bEl && rd.bind_host && document.activeElement !== bEl) bEl.value = rd.bind_host === '0.0.0.0' ? '0.0.0.0' : '127.0.0.1';
+      const pEl = byId('remote-dash-port');
+      if (pEl && rd.port && document.activeElement !== pEl) pEl.value = String(clamp(rd.port, 1024, 65535));
+    }
+  }
+
+  async function fetchRemoteDashStatus() {
+    try {
+      const res = await apiFetch('/api/remote/status', { method: 'GET' });
+      renderRemoteDash(res);
+    } catch {
+      // Ignore if unavailable on boot
+    }
+  }
+
+  async function applyRemoteDash() {
+    hideBanner('remote-dash-feedback');
+    const enabled = Boolean(byId('remote-dash-enabled')?.checked);
+    const bind_host = byId('remote-dash-bind')?.value === '0.0.0.0' ? '0.0.0.0' : '127.0.0.1';
+    const port = Math.round(clamp(byId('remote-dash-port')?.value ?? 8790, 1024, 65535));
+    try {
+      const res = await apiFetch('/api/remote/toggle', {
+        method: 'POST',
+        body: JSON.stringify({ enabled, bind_host, port }),
+      });
+      currentConfig.remote_dashboard = { enabled, bind_host, port };
+      renderRemoteDash(res);
+      showBanner('remote-dash-feedback', enabled ? `Remote dashboard enabled at ${res?.url || res?.remote_dash?.url || `${bind_host}:${port}`}.` : 'Remote dashboard stopped.', 'ok');
+    } catch (err) {
+      showBanner('remote-dash-feedback', `Remote dashboard error: ${err.message}`, 'error');
+      fetchRemoteDashStatus();
     }
   }
 
@@ -2039,8 +2392,11 @@
 
     const stepsEl = byId('route-steps');
     if (!stepsEl) return;
-    clearChildren(stepsEl);
     const steps = Array.isArray(route.steps) ? route.steps : [];
+    const sig = JSON.stringify([reachable, steps]);
+    if (stepsEl.dataset.sig === sig) return;
+    stepsEl.dataset.sig = sig;
+    clearChildren(stepsEl);
     if (steps.length === 0) {
       stepsEl.appendChild(makeEl('span', 'muted', reachable ? 'Direct route (0 intermediate hops).' : 'Travel paused — no reset loop.'));
       return;
@@ -2055,6 +2411,9 @@
     const tbody = byId('models-tbody');
     if (!tbody) return;
     const list = Array.isArray(models) ? models : [];
+    const sig = JSON.stringify(list.map((m) => [m.name, m.active, m.exists, m.size_kb, m.sha256_short, m.backend, m.path]));
+    if (tbody.dataset.sig === sig) return;
+    tbody.dataset.sig = sig;
     clearChildren(tbody);
     if (list.length === 0) {
       const tr = document.createElement('tr');
@@ -2086,12 +2445,17 @@
     if (!container) return;
     const entries = Array.isArray(logs) ? logs : [];
     setText('log-count', `${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}`);
+    const recent = entries.slice(-60);
+    const last = recent[recent.length - 1];
+    const sig = `${entries.length}|${last ? `${last.ts}|${last.level}|${last.msg}` : ''}`;
+    if (container.dataset.sig === sig) return;
+    container.dataset.sig = sig;
     clearChildren(container);
-    if (entries.length === 0) {
+    if (recent.length === 0) {
       container.appendChild(makeEl('div', 'log-empty muted', 'No events logged yet.'));
       return;
     }
-    entries.slice(-60).reverse().forEach((entry) => {
+    recent.reverse().forEach((entry) => {
       const row = makeEl('div', 'log-row');
       row.dataset.level = String(entry.level || 'info').toLowerCase();
       row.appendChild(makeEl('span', 'log-ts', formatTs(entry.ts)));
@@ -2120,6 +2484,9 @@
     if (!tbody) return;
     const list = Array.isArray(detections) ? detections : [];
     setText('det-table-count', `${list.length} ${list.length === 1 ? 'object' : 'objects'}`);
+    const sig = JSON.stringify(list.map((d) => [d.label, d.confidence, d.source, d.region, d.px, d.py, d.pw, d.ph]));
+    if (tbody.dataset.sig === sig) return;
+    tbody.dataset.sig = sig;
     clearChildren(tbody);
     if (list.length === 0) {
       const tr = document.createElement('tr');
@@ -2158,9 +2525,9 @@
     if (hdrBtn) {
       hdrBtn.dataset.configured = String(configured);
       hdrBtn.dataset.locked = String(locked);
-      if (!configured) hdrBtn.textContent = 'Account: Local Lock';
+      if (!configured) hdrBtn.textContent = 'Lock';
       else if (locked) hdrBtn.textContent = 'Locked';
-      else hdrBtn.textContent = `User: ${auth.username || 'Local'}`;
+      else hdrBtn.textContent = auth.username || 'Local';
     }
 
     const pill = byId('local-auth-state-pill');
@@ -2461,15 +2828,25 @@
 
     const heldContainer = byId('held-keys-list');
     if (heldContainer) {
-      clearChildren(heldContainer);
       const held = Array.isArray(input.held_keys) ? input.held_keys : [];
-      if (held.length === 0) heldContainer.appendChild(makeEl('span', 'muted', 'None (all released)'));
-      else held.forEach((k) => heldContainer.appendChild(makeEl('span', 'key-chip', k)));
+      const hsig = held.join(',');
+      if (heldContainer.dataset.sig !== hsig) {
+        heldContainer.dataset.sig = hsig;
+        clearChildren(heldContainer);
+        if (held.length === 0) heldContainer.appendChild(makeEl('span', 'muted', 'None (all released)'));
+        else held.forEach((k) => heldContainer.appendChild(makeEl('span', 'key-chip', k)));
+      }
     }
 
     if (typeof snap.overlay_active === 'boolean') {
       setSwitchChecked(byId('quick-overlay-switch'), snap.overlay_active);
       if (!visionDirty) setSwitchChecked(byId('vis-overlay-switch'), snap.overlay_active);
+    }
+
+    if (typeof snap.always_on_top === 'boolean') {
+      currentConfig.app.always_on_top = snap.always_on_top;
+      if (document.activeElement !== byId('hdr-always-on-top')) setSwitchChecked(byId('hdr-always-on-top'), snap.always_on_top);
+      if (!settingsDirty && document.activeElement !== byId('cfg-always-on-top')) setSwitchChecked(byId('cfg-always-on-top'), snap.always_on_top);
     }
 
     const visPill = byId('vision-conn-pill');
@@ -2492,6 +2869,8 @@
     if (snap.gameplay) renderGameplaySnapshot(snap.gameplay);
     if (Array.isArray(snap.models)) renderModelsTable(snap.models);
     if (snap.update_status) renderUpdateResult(snap.update_status);
+    if (snap.wiki_sync) renderWikiSync(snap.wiki_sync);
+    if (snap.remote_dash) renderRemoteDash(snap.remote_dash);
 
     renderDetectionsTable(detections);
     renderLogs(snap.logs);
@@ -2500,6 +2879,8 @@
 
   // ---- Interactive Vision Preview Canvas ----
   function drawVisionCanvas() {
+    const visionPanel = byId('panel-vision');
+    if (visionPanel && visionPanel.hasAttribute('hidden')) return;
     const canvas = byId('vision-canvas');
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -2612,10 +2993,10 @@
     try {
       const snap = await apiFetch('/api/status', { method: 'GET' });
       renderStatus(snap);
-      if (isNativeApp) setConnectionState('ws', 'Native App');
+      if (isNativeMode()) setConnectionState('ws', 'Native App');
       else if (!ws || ws.readyState !== WebSocket.OPEN) setConnectionState('polling', 'Polling');
     } catch {
-      if (isNativeApp) setConnectionState('offline', 'Bridge Error');
+      if (isNativeMode()) setConnectionState('offline', 'Bridge Error');
       else if (!ws || ws.readyState !== WebSocket.OPEN) setConnectionState('offline', 'Offline');
     }
   }
@@ -3082,6 +3463,78 @@
     });
     byId('btn-reset-config')?.addEventListener('click', resetConfigDefaults);
     byId('btn-check-updates')?.addEventListener('click', checkUpdatesNow);
+    byId('btn-stage-update')?.addEventListener('click', stageUpdateNow);
+    byId('btn-stage-update-bar')?.addEventListener('click', stageUpdateNow);
+    byId('btn-rollback-update')?.addEventListener('click', rollbackUpdateNow);
+    byId('btn-dismiss-update-bar')?.addEventListener('click', () => {
+      const ver = latestUpdateInfo?.latest_version || '';
+      if (ver) {
+        dismissedUpdateVersion = ver;
+        try { localStorage.setItem('ph_dismissed_upd', ver); } catch { /* ignore */ }
+      }
+      const bar = byId('smart-update-bar');
+      if (bar) bar.hidden = true;
+    });
+
+    const toggleAlwaysOnTop = (enabled, otherId) => {
+      currentConfig.app.always_on_top = enabled;
+      setSwitchChecked(byId(otherId), enabled);
+      sendControl({ action: 'set_always_on_top', always_on_top: enabled });
+    };
+    byId('hdr-always-on-top')?.addEventListener('change', (e) => toggleAlwaysOnTop(e.target.checked, 'cfg-always-on-top'));
+    byId('cfg-always-on-top')?.addEventListener('change', (e) => toggleAlwaysOnTop(e.target.checked, 'hdr-always-on-top'));
+    byId('cfg-compact-mode')?.addEventListener('change', (e) => {
+      document.documentElement.dataset.compact = String(e.target.checked);
+      setDirtyFlag('settings', true);
+    });
+    byId('btn-revo-size')?.addEventListener('click', () => {
+      const wEl = byId('cfg-win-width');
+      const hEl = byId('cfg-win-height');
+      if (wEl) wEl.value = '720';
+      if (hEl) hEl.value = '500';
+      setSwitchChecked(byId('cfg-compact-mode'), true);
+      document.documentElement.dataset.compact = 'true';
+      setDirtyFlag('settings', true);
+      showBanner('settings-feedback', 'Preset set to Revo Size (720×500, compact). Click Save to config.json to persist.', 'ok');
+    });
+
+    byId('btn-sync-wiki')?.addEventListener('click', syncWikiNow);
+
+    byId('cfg-ui-theme')?.addEventListener('change', (e) => {
+      const theme = THEME_SET.has(e.target.value) ? e.target.value : 'obsidian_amber';
+      document.documentElement.dataset.theme = theme;
+      setDirtyFlag('settings', true);
+    });
+    byId('cfg-ui-anim-bg')?.addEventListener('change', (e) => {
+      const anim = ANIM_SET.has(e.target.value) ? e.target.value : 'none';
+      const bg = byId('app-bg-layer');
+      if (bg) bg.dataset.anim = anim;
+      setDirtyFlag('settings', true);
+    });
+    byId('cfg-ui-bg-dim')?.addEventListener('input', (e) => {
+      const dv = clamp(e.target.value, 0.50, 0.98);
+      setText('cfg-ui-bg-dim-val', dv.toFixed(2));
+      document.documentElement.style.setProperty('--bg-dim', dv.toFixed(2));
+      setRangeProgress(e.target);
+      setDirtyFlag('settings', true);
+    });
+    byId('cfg-ui-bg-upload')?.addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (file) handleBackgroundUpload(file);
+    });
+    byId('btn-ui-bg-clear')?.addEventListener('click', async () => {
+      try {
+        await apiFetch('/api/ui/background', { method: 'POST', body: JSON.stringify({ data_uri: '' }) });
+        applyBackgroundImage('');
+        const inp = byId('cfg-ui-bg-upload');
+        if (inp) inp.value = '';
+        setText('ui-bg-feedback', 'Background cleared.');
+      } catch (err) {
+        setText('ui-bg-feedback', `Clear failed: ${err.message}`);
+      }
+    });
+
+    byId('btn-remote-dash-apply')?.addEventListener('click', applyRemoteDash);
   }
 
   function disableBrowserisms() {
@@ -3103,14 +3556,14 @@
     initTabs();
     initAccordion();
     initShutdownDialog();
-    initLockDialog();
+    try { initLockDialog(); } catch (err) { console.error(err); }
     initCanvasCursor();
-    buildKeybindGrid();
-    populateConfigForms(currentConfig);
+    try { buildKeybindGrid(); } catch (err) { console.error(err); }
+    try { populateConfigForms(currentConfig); } catch (err) { console.error(err); }
     wireEvents();
     drawVisionCanvas();
 
-    if (isNativeApp) {
+    if (isNativeMode()) {
       setConnectionState('ws', 'Native App');
       const netRow = byId('headless-network-row');
       if (netRow) netRow.hidden = true;
@@ -3119,6 +3572,9 @@
       fetchConfig();
       refreshStatusOnce();
       runDiagnosticsCheck();
+      fetchBackgroundImage();
+      fetchWikiSyncStatus();
+      fetchRemoteDashStatus();
       return;
     }
 
@@ -3126,6 +3582,9 @@
     fetchConfig();
     refreshStatusOnce();
     runDiagnosticsCheck();
+    fetchBackgroundImage();
+    fetchWikiSyncStatus();
+    fetchRemoteDashStatus();
     startPolling();
     connectWebSocket();
   }

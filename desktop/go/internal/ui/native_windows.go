@@ -37,6 +37,11 @@ const (
 	smCyIcon                    = 12
 	smCxSmIcon                  = 49
 	smCySmIcon                  = 50
+	swpNoSize                   = 0x0001
+	swpNoMove                   = 0x0002
+	swpNoActivate               = 0x0010
+	hwndTopmost                 = ^uintptr(0)
+	hwndNoTopmost               = ^uintptr(1)
 	webView2MissingMessage      = "Projecthoney Desktop requires the Microsoft Edge WebView2 Runtime included with Windows 10/11."
 )
 
@@ -48,9 +53,24 @@ var (
 	procGetSystemMetric = user32NativeDLL.NewProc("GetSystemMetrics")
 	procLoadImageW      = user32NativeDLL.NewProc("LoadImageW")
 	procSendMessageW    = user32NativeDLL.NewProc("SendMessageW")
+	procSetWindowPos    = user32NativeDLL.NewProc("SetWindowPos")
 	dwmapiDLL           = syscall.NewLazyDLL("dwmapi.dll")
 	procDwmSetAttr      = dwmapiDLL.NewProc("DwmSetWindowAttribute")
 )
+
+func setWindowTopmost(hwnd uintptr, topmost bool) {
+	if hwnd == 0 {
+		return
+	}
+	if err := procSetWindowPos.Find(); err != nil {
+		return
+	}
+	insertAfter := hwndNoTopmost
+	if topmost {
+		insertAfter = hwndTopmost
+	}
+	_, _, _ = procSetWindowPos.Call(hwnd, insertAfter, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoActivate)
+}
 
 func showNativeErrorBox(title, message string) {
 	if err := procMessageBoxW.Find(); err != nil {
@@ -142,6 +162,15 @@ func RunNativeWindow(ctx context.Context, cfg config.Config, hub *ipc.Hub, srv *
 		return err
 	}
 
+	winW := cfg.App.WindowWidth
+	if winW < 520 {
+		winW = 720
+	}
+	winH := cfg.App.WindowHeight
+	if winH < 380 {
+		winH = 500
+	}
+
 	title := fmt.Sprintf("%s v%s — by %s", cfg.App.Name, cfg.App.Version, cfg.App.Credits)
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
 		Debug:     false,
@@ -149,8 +178,8 @@ func RunNativeWindow(ctx context.Context, cfg config.Config, hub *ipc.Hub, srv *
 		DataPath:  dataPath,
 		WindowOptions: webview2.WindowOptions{
 			Title:  title,
-			Width:  1280,
-			Height: 840,
+			Width:  uint(winW),
+			Height: uint(winH),
 			IconId: appIconResourceID,
 			Center: true,
 		},
@@ -164,9 +193,12 @@ func RunNativeWindow(ctx context.Context, cfg config.Config, hub *ipc.Hub, srv *
 	hwnd := uintptr(w.Window())
 	enableDarkTitleBar(hwnd)
 	applyWindowIcons(hwnd)
-	w.SetSize(960, 640, webview2.HintMin)
-	w.SetSize(1280, 840, webview2.HintNone)
+	w.SetSize(560, 400, webview2.HintMin)
+	w.SetSize(winW, winH, webview2.HintNone)
+	setWindowTopmost(hwnd, cfg.App.AlwaysOnTop)
 
+	// Note: go-webview2's msgcb invokes bound callbacks synchronously on the UI thread;
+	// network routes (updater & wikisync) keep strict <= 5s HTTP timeouts so the UI never hangs.
 	w.Init("window.__PH_NATIVE_APP = true;")
 	if err := w.Bind("__phBridgeCall", srv.BridgeCall); err != nil {
 		return fmt.Errorf("bind __phBridgeCall: %w", err)
@@ -179,6 +211,19 @@ func RunNativeWindow(ctx context.Context, cfg config.Config, hub *ipc.Hub, srv *
 		closed      bool
 		closedState atomic.Bool
 	)
+
+	hub.SetWindowTopmostHandler(func(top bool) {
+		guardMu.Lock()
+		if !closed {
+			w.Dispatch(func() {
+				if !closedState.Load() {
+					setWindowTopmost(hwnd, top)
+				}
+			})
+		}
+		guardMu.Unlock()
+	})
+	defer hub.SetWindowTopmostHandler(nil)
 
 	watchDone := make(chan struct{})
 	go func() {

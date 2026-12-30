@@ -119,3 +119,30 @@ func TestSetupLoginLockUpdateAndReset(t *testing.T) {
 		t.Fatalf("expected account file removed after ResetLocal")
 	}
 }
+
+func TestVerifyCredentialsDoesNotUnlock(t *testing.T) {
+	acctPath := filepath.Join(t.TempDir(), "local_account.json")
+	mgr := NewManager(acctPath)
+	if err := mgr.VerifyCredentials("user", "password"); err == nil {
+		t.Fatalf("expected error when no account configured")
+	}
+	if _, err := mgr.Setup("RemoteUser", "", "RemotePass99!", true); err != nil {
+		t.Fatalf("Setup failed: %v", err)
+	}
+	mgr.Lock()
+	if !mgr.IsLocked() {
+		t.Fatalf("expected locked manager")
+	}
+	if err := mgr.VerifyCredentials("remoteuser", "wrongpass"); err == nil {
+		t.Fatalf("expected error on wrong password")
+	}
+	if err := mgr.VerifyCredentials("other", "RemotePass99!"); err == nil {
+		t.Fatalf("expected error on wrong username")
+	}
+	if err := mgr.VerifyCredentials("  remoteuser ", "RemotePass99!"); err != nil {
+		t.Fatalf("VerifyCredentials failed on valid credentials: %v", err)
+	}
+	if !mgr.IsLocked() || mgr.Status().Unlocked {
+		t.Fatalf("VerifyCredentials must NOT mutate unlocked state")
+	}
+}

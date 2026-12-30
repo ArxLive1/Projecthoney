@@ -2,6 +2,26 @@
 
 **Credits: ARX** · All releases are published on **[GitHub Releases](https://github.com/ArxLive1/Projecthoney/releases)** · Upcoming plans in **[`ROADMAP.md`](ROADMAP.md)**.
 
+## `v0.8.0-alpha` — Click Fix, Compact 720×500 UI, Local Staging/Rollback, Wiki Sync, Themes &amp; Remote Dashboard
+
+*Work in progress — Native desktop apps remain in Alpha development. Stable backups are preserved on branches [`backup/v0.5.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.5.0-alpha-stable), [`backup/v0.6.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.6.0-alpha-stable), and [`backup/v0.7.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.7.0-alpha-stable). Only `Projecthoney-Desktop-Windows-x64.zip` and `SHA256SUMS.txt` ship in Alpha releases.*
+
+### Fixed
+- **Unclickable Buttons &amp; Hidden Layer Interception:** Disabled pointer events on hidden tab panels (`[role="tabpanel"][hidden]`) and `#app-bg-layer`, kept `.app-shell` above backgrounds, and stabilized `clearChildren()` DOM churn using `dataset.sig` guards across telemetry ticks.
+- **WebView2 Async Bind Race:** Added a direct `window.chrome.webview.postMessage` RPC wire fallback (`window._rpc`) in `apiFetch()` and replaced cached `isNativeApp` with dynamic `isNativeMode()`.
+- **Win32 Overlay Focus Gating &amp; Window Cutouts:** Moved `_Win32GDIOverlay` to a dedicated daemon GUI thread with `WM_NCHITTEST -&gt; HTTRANSPARENT` and `WM_MOUSEACTIVATE -&gt; MA_NOACTIVATE`, kept it hidden unless Roblox is focused &amp; running (or HUD calibration is active), and subtracted intersecting `Projecthoney Desktop` top-level windows using `CombineRgn(RGN_DIFF)`.
+- **Preview Payload Deduplication &amp; Throttling:** Stopped re-sending duplicate `preview_frame` blobs inside `gameplay` and on 30 Hz ticks, throttled Go `detections` UI pushes to `200ms`, and skipped redundant `ReleaseAll()` calls while idle/paused.
+
+### Added
+- **Compact Revolution-Sized Window (`720×500`, min `560×400`):** Single-row compact header + tablist, **Revo Size (`720×500`)** quick button, and live **Always on Top** (`HWND_TOPMOST`) Green/Red switch synced between header and **Settings**.
+- **Local Update Staging, SHA-256 Verification &amp; Rollback (`updater`):** Downloads and verifies `SHA256SUMS.txt` + archive (rejecting mismatches, zip-slip, and symlinks), backs up existing files while preserving `config.json`, emits `apply-staged-update.bat` + `staged_manifest.json`, and supports 1-click **Rollback Last Update**.
+- **Smart Update Notifications:** In-app banner (`#smart-update-bar`) showing urgency (`optional`, `game_patch`, `critical_fix`), version, recommendation summary, **Stage Update**, and persistent **Dismiss**.
+- **Bee Swarm Wiki &amp; Cross-Macro Sync (`wikisync`):** Queries the BSS Fandom MediaWiki API and `nosyliam/revolution-macro` / `NatroTeam/NatroMacro` latest release tags (`5s` timeout, cached locally in `wiki_sync_cache.json`, with offline 2026 Beesmas baseline fallback).
+- **Themes, Animated CSS Backgrounds &amp; Custom Image Upload:** 5 `light-dark()` color themes (`obsidian_amber`, `midnight_blue`, `crimson_scorch`, `gummy_nebula`, `emerald_clover`), 2 compositor-only CSS animations (`honeycomb_pulse`, `golden_particles`, opted in under `prefers-reduced-motion: no-preference`), dim slider (`0.50–0.98`), and client-side compressed JPEG background uploader (≤ 120 KB).
+- **Password-Protected Remote Progress Dashboard (`remotedash`):** Optional mobile-ready web dashboard authenticated strictly against on-device local credentials (HMAC-SHA256 `HttpOnly` `SameSite=Strict` cookie, per-IP rate limiting, live summary, `pause`/`resume`/**`F3 Emergency Stop`**, auto-stopped on local auth reset).
+
+---
+
 ## `v0.7.0-alpha` — Hive AI Gather, Bundled ONNX, Win32 Overlay, 12-Check Auto-Doctor &amp; Local Auth
 
 *Work in progress — Native desktop apps remain in Alpha development. Stable backups are preserved on branches [`backup/v0.5.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.5.0-alpha-stable) and [`backup/v0.6.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.6.0-alpha-stable). Only `Projecthoney-Desktop-Windows-x64.zip` and `SHA256SUMS.txt` ship in Alpha releases.*

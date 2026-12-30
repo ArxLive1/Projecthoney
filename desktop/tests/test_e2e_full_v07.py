@@ -1,10 +1,10 @@
-"""Full multi-process E2E smoke test for Projecthoney Desktop v0.7.0-alpha.
+"""Full multi-process E2E smoke test for Projecthoney Desktop (v0.7.0 baseline, running v0.8.0-alpha).
 
 Credits: ARX
 Launches the compiled Go desktop binary (`projecthoney-desktop-linux-amd64`) in
 headless IPC mode and lets its real supervisor spawn `projecthoney-vision` over
 private stdin/stdout `--pipe --source synthetic`, then verifies all 5 core
-v0.7.0-alpha user journeys over live HTTP APIs.
+user journeys over live HTTP APIs.
 """
 
 from __future__ import annotations
@@ -173,7 +173,7 @@ def test_e2e_full_v07_multiprocess(tmp_path: Path) -> None:
 
         # PyInstaller one-file extraction can take a few seconds on first spawn.
         status_a = _wait_until(_vision_and_preview_ready, timeout=30.0)
-        assert status_a["version"] == "0.7.0-alpha"
+        assert status_a["version"] == "0.8.0-alpha"
         assert status_a["credits"] == "ARX"
         assert status_a["vision_connected"] is True
         assert status_a["onnx_loaded"] is True

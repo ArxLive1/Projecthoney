@@ -249,6 +249,32 @@ func (m *Manager) Setup(username, currentPassword, newPassword string, lockOnSta
 	return m.statusLocked(), nil
 }
 
+func (m *Manager) verifyCredentialsLocked(username, password string) bool {
+	if !m.configured || len(password) > maxPasswordLen {
+		return false
+	}
+	gotUser := strings.ToLower(strings.TrimSpace(username))
+	wantUser := strings.ToLower(strings.TrimSpace(m.record.Username))
+	userMatch := subtle.ConstantTimeCompare([]byte(gotUser), []byte(wantUser)) == 1
+	// Always run password verification so timing does not leak whether username matched.
+	passMatch := verifyRecordPassword(m.record, password)
+	return userMatch && passMatch
+}
+
+// VerifyCredentials checks username and password in constant time without mutating unlocked state.
+func (m *Manager) VerifyCredentials(username, password string) error {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	if !m.configured {
+		return errors.New("no local account is configured yet")
+	}
+	if !m.verifyCredentialsLocked(username, password) {
+		return errors.New("invalid username or password")
+	}
+	return nil
+}
+
 // Login verifies username and password in constant time and unlocks the app on match.
 func (m *Manager) Login(username, password string) (Status, error) {
 	m.mu.Lock()
@@ -257,17 +283,7 @@ func (m *Manager) Login(username, password string) (Status, error) {
 	if !m.configured {
 		return m.statusLocked(), errors.New("no local account is configured yet")
 	}
-	if len(password) > maxPasswordLen {
-		return m.statusLocked(), errors.New("invalid username or password")
-	}
-
-	gotUser := strings.ToLower(strings.TrimSpace(username))
-	wantUser := strings.ToLower(strings.TrimSpace(m.record.Username))
-	userMatch := subtle.ConstantTimeCompare([]byte(gotUser), []byte(wantUser)) == 1
-	// Always run password verification so timing does not leak whether username matched.
-	passMatch := verifyRecordPassword(m.record, password)
-
-	if !userMatch || !passMatch {
+	if !m.verifyCredentialsLocked(username, password) {
 		return m.statusLocked(), errors.New("invalid username or password")
 	}
 	m.unlocked = true

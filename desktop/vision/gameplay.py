@@ -2603,6 +2603,10 @@ class GameplayEngine:
         if isinstance(data_uri, str):
             self.last_preview_frame = data_uri
 
+    def get_preview_frame(self) -> str:
+        """Return the most recently captured preview frame data URI."""
+        return self.last_preview_frame
+
     def consume_preview_request(self) -> bool:
         req = self._preview_requested
         self._preview_requested = False
@@ -2869,6 +2873,4 @@ class GameplayEngine:
             "ai_guidance": copy.deepcopy(self.last_ai_guidance),
             "vision_health": copy.deepcopy(self.last_vision_health),
         }
-        if self.last_preview_frame:
-            snap["preview_frame"] = self.last_preview_frame
         return snap

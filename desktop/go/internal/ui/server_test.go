@@ -34,7 +34,7 @@ func TestServerPresetsGameplayAndUpdatesHTTP(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`[
 			{"tag_name":"v0.9.0","name":"[NOT READY] Drafted","draft":false,"prerelease":false},
-			{"tag_name":"v0.7.2-beta.1","name":"Beta 0.7.2","draft":false,"prerelease":true,"assets":[{"name":"Projecthoney-Desktop-Windows-x64.zip","browser_download_url":"https://example.test/beta.zip"},{"name":"SHA256SUMS.txt","browser_download_url":"https://example.test/beta.sums"}]},
+			{"tag_name":"v0.8.2-beta.1","name":"Beta 0.8.2","draft":false,"prerelease":true,"assets":[{"name":"Projecthoney-Desktop-Windows-x64.zip","browser_download_url":"https://example.test/beta.zip"},{"name":"SHA256SUMS.txt","browser_download_url":"https://example.test/beta.sums"}]},
 			{"tag_name":"v0.5.0","name":"Stable 0.5.0","draft":false,"prerelease":false,"assets":[{"name":"Projecthoney-Desktop-Windows-x64.zip","browser_download_url":"https://example.test/stable.zip"}]}
 		]`))
 	}))
@@ -117,10 +117,10 @@ func TestServerPresetsGameplayAndUpdatesHTTP(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &updPost); err != nil {
 		t.Fatalf("decode POST updates: %v", err)
 	}
-	if updPost["latest_version"] != "0.7.2-beta.1" || updPost["update_available"] != true {
+	if updPost["latest_version"] != "0.8.2-beta.1" || updPost["update_available"] != true {
 		t.Fatalf("unexpected beta update response: %+v", updPost)
 	}
-	if hub.Status().UpdateStatus["latest_version"] != "0.7.2-beta.1" {
+	if hub.Status().UpdateStatus["latest_version"] != "0.8.2-beta.1" {
 		t.Fatalf("expected cached update status, got %+v", hub.Status().UpdateStatus)
 	}
 
@@ -148,6 +148,12 @@ func TestServerDiagnosticsAndAuthLockGuard(t *testing.T) {
 		t.Fatalf("expected 12 diagnostic checks, got %+v", diagResp)
 	}
 
+	// 1b. Enabling remote dashboard before configuring local account must return 400.
+	rec = doJSONReq(t, h, http.MethodPost, "/api/remote/toggle", `{"enabled":true,"bind_host":"127.0.0.1","port":8790}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 enabling remote dashboard without local account, got %d: %s", rec.Code, rec.Body.String())
+	}
+
 	// 2. Setup local account with lock_on_startup=true and lock immediately.
 	rec = doJSONReq(t, h, http.MethodPost, "/api/auth/setup", `{"username":"PlayerOne","new_password":"StrongPassword!","lock_on_startup":true}`)
 	if rec.Code != http.StatusOK {
@@ -165,12 +171,17 @@ func TestServerDiagnosticsAndAuthLockGuard(t *testing.T) {
 		body   string
 	}{
 		{http.MethodPost, "/api/control", `{"action":"start"}`},
+		{http.MethodPost, "/api/control", `{"action":"set_always_on_top","always_on_top":true}`},
 		{http.MethodPost, "/api/config", `{"vision":{"target_fps":40}}`},
 		{http.MethodPost, "/api/config/reset", ""},
 		{http.MethodPost, "/api/presets", `{"op":"activate","id":"red_scorch_precise"}`},
 		{http.MethodPost, "/api/gameplay/action", `{"action":"capture_preview"}`},
 		{http.MethodPost, "/api/diagnostics/autofix", `{"fix_id":"fix_all"}`},
 		{http.MethodPost, "/api/auth/toggle-startup-lock", `{"lock_on_startup":false}`},
+		{http.MethodPost, "/api/updates/stage", `{"channel":"alpha"}`},
+		{http.MethodPost, "/api/updates/rollback", ""},
+		{http.MethodPost, "/api/ui/background", `{"data_uri":"data:image/jpeg;base64,/9j/"}`},
+		{http.MethodPost, "/api/remote/toggle", `{"enabled":true}`},
 	}
 	for _, ep := range lockedEndpoints {
 		rec = doJSONReq(t, h, ep.method, ep.path, ep.body)
@@ -180,7 +191,7 @@ func TestServerDiagnosticsAndAuthLockGuard(t *testing.T) {
 	}
 
 	// 4. While locked, safety/read routes MUST remain accessible.
-	for _, path := range []string{"/api/status", "/api/diagnostics/run", "/api/auth/status"} {
+	for _, path := range []string{"/api/status", "/api/diagnostics/run", "/api/auth/status", "/api/wikisync/status", "/api/ui/background", "/api/remote/status"} {
 		rec = doJSONReq(t, h, http.MethodGet, path, "")
 		if rec.Code != http.StatusOK {
 			t.Fatalf("expected HTTP 200 on locked GET %s, got %d", path, rec.Code)

@@ -22,6 +22,8 @@ import (
 	"github.com/ArxLive1/Projecthoney/desktop/go/internal/diagnostics"
 	"github.com/ArxLive1/Projecthoney/desktop/go/internal/input"
 	"github.com/ArxLive1/Projecthoney/desktop/go/internal/localauth"
+	"github.com/ArxLive1/Projecthoney/desktop/go/internal/remotedash"
+	"github.com/ArxLive1/Projecthoney/desktop/go/internal/wikisync"
 	"github.com/ArxLive1/Projecthoney/desktop/go/internal/window"
 	"github.com/ArxLive1/Projecthoney/desktop/go/internal/ws"
 )
@@ -33,12 +35,15 @@ const (
 	StatePausedFocusLoss  = "paused_focus_loss"
 	StateEmergencyStopped = "emergency_stopped"
 
-	maxLogEntries       = 200
-	uiChannelCap        = 1
-	visionChanCap       = 8
-	uiBroadcastInt      = 250 * time.Millisecond
-	maxPreviewFrameLen  = 200 * 1024
-	previewFrameDataURI = "data:image/jpeg;base64,"
+	maxLogEntries        = 200
+	uiChannelCap         = 1
+	visionChanCap        = 8
+	uiBroadcastInt       = 250 * time.Millisecond
+	detUIThrottleInt     = 200 * time.Millisecond
+	maxPreviewFrameLen   = 200 * 1024
+	maxUIBackgroundBytes = 256 * 1024
+	previewFrameDataURI  = "data:image/jpeg;base64,"
+	uiBackgroundFileName = "ui_background.json"
 
 	pipeScannerInitBuf = 64 * 1024
 	pipeScannerMaxBuf  = 2 * 1024 * 1024
@@ -75,6 +80,7 @@ type StatusSnapshot struct {
 	State            string              `json:"state"`
 	StateReason      string              `json:"state_reason"`
 	EmergencyStopped bool                `json:"emergency_stopped"`
+	AlwaysOnTop      bool                `json:"always_on_top"`
 	VisionConnected  bool                `json:"vision_connected"`
 	VisionBackend    string              `json:"vision_backend"`
 	VisionFPS        float64             `json:"vision_fps"`
@@ -89,6 +95,8 @@ type StatusSnapshot struct {
 	PreviewFrame     string              `json:"preview_frame,omitempty"`
 	Models           []map[string]any    `json:"models"`
 	UpdateStatus     map[string]any      `json:"update_status,omitempty"`
+	WikiSync         *wikisync.Report    `json:"wiki_sync,omitempty"`
+	RemoteDash       map[string]any      `json:"remote_dash,omitempty"`
 	AuthStatus       localauth.Status    `json:"auth_status"`
 	Diagnostics      diagnostics.Report  `json:"diagnostics"`
 	Window           window.WindowInfo   `json:"window"`
@@ -122,6 +130,7 @@ type nativeUISub struct {
 // Hub coordinates config, safety state machine, input controller, Roblox window state, and IPC clients.
 type Hub struct {
 	configPath string
+	bgPath     string
 	inputCtrl  *input.Controller
 	shutdownFn func()
 	locateFn   func(titles, procs []string) window.WindowInfo
@@ -129,12 +138,20 @@ type Hub struct {
 	authMu sync.RWMutex
 	auth   *localauth.Manager
 
+	wikiMu   sync.Mutex
+	wikiSync *wikisync.Client
+
+	remoteMu   sync.Mutex
+	remoteDash *remotedash.Server
+
 	mu               sync.RWMutex
 	cfg              config.Config
 	state            string
 	stateReason      string
 	emergencyStopped bool
 	focusOverride    *bool
+	topmostFn        func(bool)
+	lastDetUIPush    time.Time
 
 	visionConnected  bool
 	visionBackend    string
@@ -150,8 +167,10 @@ type Hub struct {
 	gameplay         map[string]any
 	visionHealth     map[string]any
 	previewFrame     string
+	uiBgDataURI      string
 	models           []map[string]any
 	updateStatus     map[string]any
+	wikiReport       *wikisync.Report
 
 	lastWindow window.WindowInfo
 	detections []Detection
@@ -163,10 +182,10 @@ type Hub struct {
 	nativeUISubs  map[*nativeUISub]struct{}
 }
 
-func newDefaultAuthManager(configPath string) *localauth.Manager {
+func resolveDataDir(configPath string) string {
 	trimmed := strings.TrimSpace(configPath)
 	if trimmed == "" {
-		return localauth.NewInMemoryManager()
+		return ""
 	}
 	absCfg, errCfg := filepath.Abs(trimmed)
 	absTmp, errTmp := filepath.Abs(os.TempDir())
@@ -174,10 +193,18 @@ func newDefaultAuthManager(configPath string) *localauth.Manager {
 		sep := string(os.PathSeparator)
 		cleanTmp := strings.TrimRight(absTmp, sep) + sep
 		if strings.HasPrefix(absCfg, cleanTmp) {
-			return localauth.NewManager(filepath.Join(filepath.Dir(absCfg), "local_account.json"))
+			return filepath.Dir(absCfg)
 		}
 	}
-	return localauth.NewManager(localauth.DefaultAccountPath())
+	return filepath.Dir(localauth.DefaultAccountPath())
+}
+
+func newDefaultAuthManager(configPath string) *localauth.Manager {
+	dir := resolveDataDir(configPath)
+	if dir == "" {
+		return localauth.NewInMemoryManager()
+	}
+	return localauth.NewManager(filepath.Join(dir, "local_account.json"))
 }
 
 // NewHub initializes a state hub wired to an input controller and config file path.
@@ -186,17 +213,30 @@ func NewHub(cfg config.Config, configPath string, inputCtrl *input.Controller) *
 	if inputCtrl == nil {
 		inputCtrl = input.NewController(input.NewBackend(), cfg)
 	}
+	dataDir := resolveDataDir(configPath)
+	wikiCachePath := ""
+	bgPath := ""
+	if dataDir != "" {
+		wikiCachePath = filepath.Join(dataDir, wikisync.DefaultCacheFileName)
+		bgPath = filepath.Join(dataDir, uiBackgroundFileName)
+	}
+	wikiClient := wikisync.NewClient(wikiCachePath)
+	cachedWiki := wikiClient.LoadCached()
+
 	h := &Hub{
 		configPath:    configPath,
+		bgPath:        bgPath,
 		inputCtrl:     inputCtrl,
 		locateFn:      window.LocateRobloxWindow,
 		auth:          newDefaultAuthManager(configPath),
+		wikiSync:      wikiClient,
 		cfg:           cfg.Clone(),
 		state:         StateIdle,
 		stateReason:   "Ready",
 		overlayActive: cfg.Vision.OverlayEnabled,
 		loadedModels:  []string{},
 		models:        []map[string]any{},
+		wikiReport:    &cachedWiki,
 		lastWindow:    window.EmptyWindowInfo(),
 		detections:    []Detection{},
 		logs:          make([]LogEntry, 0, 32),
@@ -204,8 +244,34 @@ func NewHub(cfg config.Config, configPath string, inputCtrl *input.Controller) *
 		uiClients:     make(map[*uiClient]struct{}),
 		nativeUISubs:  make(map[*nativeUISub]struct{}),
 	}
+	h.loadUIBackground()
+	h.remoteDash = remotedash.NewServer(remotedash.Options{
+		VerifyCredentials: func(username, password string) error {
+			mgr := h.AuthManager()
+			if mgr == nil {
+				return fmt.Errorf("local account manager unavailable")
+			}
+			return mgr.VerifyCredentials(username, password)
+		},
+		GetSummary: h.buildRemoteSummary,
+		Control:    h.handleRemoteControlAction,
+	})
 	h.AddLog("info", "Projecthoney Desktop initialized (ARX)")
 	return h
+}
+
+// AppRootDir returns the base directory for local update staging and rollback snapshots.
+func (h *Hub) AppRootDir() string {
+	if trimmed := strings.TrimSpace(h.configPath); trimmed != "" {
+		if abs, err := filepath.Abs(trimmed); err == nil {
+			return filepath.Dir(abs)
+		}
+		return filepath.Dir(trimmed)
+	}
+	if exe, err := os.Executable(); err == nil {
+		return filepath.Dir(exe)
+	}
+	return "."
 }
 
 // SetShutdownHandler registers the callback invoked on /api/control {"action":"shutdown"}.
@@ -213,6 +279,32 @@ func (h *Hub) SetShutdownHandler(fn func()) {
 	h.mu.Lock()
 	h.shutdownFn = fn
 	h.mu.Unlock()
+}
+
+// SetWindowTopmostHandler registers the native window callback for Always-on-Top changes.
+func (h *Hub) SetWindowTopmostHandler(fn func(bool)) {
+	h.mu.Lock()
+	h.topmostFn = fn
+	h.mu.Unlock()
+}
+
+// SetAlwaysOnTop persists app.always_on_top, notifies the native window handler, and pushes UI status.
+func (h *Hub) SetAlwaysOnTop(enabled bool) StatusSnapshot {
+	h.mu.Lock()
+	h.cfg.App.AlwaysOnTop = enabled
+	cfg := h.cfg.Clone()
+	fn := h.topmostFn
+	h.mu.Unlock()
+
+	if h.configPath != "" {
+		_ = config.SaveAtomic(h.configPath, cfg)
+	}
+	if fn != nil {
+		fn(enabled)
+	}
+	h.AddLog("info", fmt.Sprintf("Always-on-top set to %v", enabled))
+	h.pushUIStatus()
+	return h.Status()
 }
 
 // SetWindowLocator overrides the window probe function (used by unit tests).
@@ -233,6 +325,354 @@ func (h *Hub) SetAuthManager(m *localauth.Manager) {
 	h.auth = m
 	h.authMu.Unlock()
 	h.pushUIStatus()
+}
+
+// SetWikiSyncClient overrides the BSS wiki sync client (used by unit tests).
+func (h *Hub) SetWikiSyncClient(c *wikisync.Client) {
+	if c == nil {
+		return
+	}
+	h.wikiMu.Lock()
+	h.wikiSync = c
+	rep := c.LoadCached()
+	h.wikiMu.Unlock()
+
+	h.mu.Lock()
+	h.wikiReport = &rep
+	h.mu.Unlock()
+	h.pushUIStatus()
+}
+
+// WikiSyncStatus returns the latest cached or synced BSS Wiki report.
+func (h *Hub) WikiSyncStatus() wikisync.Report {
+	h.mu.RLock()
+	rep := h.wikiReport
+	h.mu.RUnlock()
+	if rep != nil {
+		return cloneWikiReport(*rep)
+	}
+	return wikisync.DefaultBaselineReport()
+}
+
+// SyncWiki runs a live BSS Wiki + cross-macro check (falling back offline cleanly), caches it, and pushes status.
+func (h *Hub) SyncWiki(ctx context.Context) wikisync.Report {
+	h.wikiMu.Lock()
+	client := h.wikiSync
+	if client == nil {
+		client = wikisync.NewClient("")
+		h.wikiSync = client
+	}
+	rep := client.Sync(ctx)
+	h.wikiMu.Unlock()
+
+	cp := cloneWikiReport(rep)
+	h.mu.Lock()
+	h.wikiReport = &cp
+	h.mu.Unlock()
+	h.AddLog("info", "Wiki sync: "+rep.Summary)
+	h.pushUIStatus()
+	return rep
+}
+
+func cloneWikiReport(in wikisync.Report) wikisync.Report {
+	out := in
+	if in.CrossMacroRefs != nil {
+		out.CrossMacroRefs = append([]wikisync.MacroRef(nil), in.CrossMacroRefs...)
+	}
+	if in.Notes != nil {
+		out.Notes = append([]string(nil), in.Notes...)
+	}
+	return out
+}
+
+type uiBgRecord struct {
+	DataURI   string `json:"data_uri"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+func (h *Hub) loadUIBackground() {
+	if h.bgPath == "" {
+		return
+	}
+	data, err := os.ReadFile(h.bgPath)
+	if err != nil {
+		return
+	}
+	var rec uiBgRecord
+	if err := json.Unmarshal(data, &rec); err != nil {
+		return
+	}
+	trimmed := strings.TrimSpace(rec.DataURI)
+	if trimmed != "" && strings.HasPrefix(trimmed, "data:image/") && len(trimmed) <= maxUIBackgroundBytes {
+		h.mu.Lock()
+		h.uiBgDataURI = trimmed
+		h.mu.Unlock()
+	}
+}
+
+// UIBackground returns the saved custom UI background image data URI (or empty string).
+func (h *Hub) UIBackground() string {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.uiBgDataURI
+}
+
+// SetUIBackground validates (data:image/ prefix, <= 256 KB) and persists or clears the UI background image.
+func (h *Hub) SetUIBackground(dataURI string) error {
+	trimmed := strings.TrimSpace(dataURI)
+	if trimmed == "" {
+		if h.bgPath != "" {
+			if err := os.Remove(h.bgPath); err != nil && !os.IsNotExist(err) {
+				return fmt.Errorf("remove ui background: %w", err)
+			}
+		}
+		h.mu.Lock()
+		h.uiBgDataURI = ""
+		h.mu.Unlock()
+		h.AddLog("info", "Custom UI background cleared")
+		return nil
+	}
+	if !strings.HasPrefix(trimmed, "data:image/") {
+		return fmt.Errorf("background image must be a data:image/ URI")
+	}
+	if len(trimmed) > maxUIBackgroundBytes {
+		return fmt.Errorf("background image exceeds %d byte limit (%d bytes)", maxUIBackgroundBytes, len(trimmed))
+	}
+	if h.bgPath != "" {
+		rec := uiBgRecord{
+			DataURI:   trimmed,
+			UpdatedAt: time.Now().UTC().Format(time.RFC3339),
+		}
+		if err := saveAtomicPrivateJSON(h.bgPath, rec); err != nil {
+			return fmt.Errorf("save ui background: %w", err)
+		}
+	}
+	h.mu.Lock()
+	h.uiBgDataURI = trimmed
+	h.mu.Unlock()
+	h.AddLog("info", "Custom UI background updated")
+	return nil
+}
+
+func saveAtomicPrivateJSON(path string, v any) error {
+	payload, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	payload = append(payload, '\n')
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".ph-data-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if _, err := tmp.Write(payload); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	_ = os.Chmod(tmpPath, 0o600)
+	if err := os.Rename(tmpPath, path); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
+}
+
+func (h *Hub) buildRemoteSummary() remotedash.Summary {
+	snap := h.Status()
+	cfg := h.Config()
+	activeTask := snap.Input.ActiveStep
+	plantersStatus := "disabled"
+	if cfg.Gameplay.Planters.Enabled {
+		plantersStatus = "enabled"
+	}
+	beesmasStatus := "disabled"
+	if cfg.Gameplay.Beesmas.Enabled {
+		beesmasStatus = "enabled"
+	}
+	if snap.Gameplay != nil {
+		if t, ok := snap.Gameplay["active_task"].(string); ok && strings.TrimSpace(t) != "" {
+			activeTask = t
+		}
+		if ps, ok := snap.Gameplay["planters_status"].(string); ok && strings.TrimSpace(ps) != "" {
+			plantersStatus = ps
+		}
+		if bs, ok := snap.Gameplay["beesmas_status"].(string); ok && strings.TrimSpace(bs) != "" {
+			beesmasStatus = bs
+		}
+	}
+	startIdx := 0
+	if len(snap.Logs) > 15 {
+		startIdx = len(snap.Logs) - 15
+	}
+	recent := make([]remotedash.LogEntry, 0, len(snap.Logs)-startIdx)
+	for _, entry := range snap.Logs[startIdx:] {
+		recent = append(recent, remotedash.LogEntry{
+			TS:    entry.TS,
+			Level: entry.Level,
+			Msg:   entry.Msg,
+		})
+	}
+	return remotedash.Summary{
+		App:              snap.App,
+		Version:          snap.Version,
+		Credits:          snap.Credits,
+		State:            snap.State,
+		StateReason:      snap.StateReason,
+		EmergencyStopped: snap.EmergencyStopped,
+		HiveMode:         snap.Input.ActiveHiveMode,
+		Field:            cfg.Automation.Field,
+		BagFillPct:       snap.Input.BagFillPct,
+		VisionConnected:  snap.VisionConnected,
+		VisionFPS:        snap.VisionFPS,
+		DetectionCount:   len(snap.Detections),
+		ActiveTask:       activeTask,
+		PlantersStatus:   plantersStatus,
+		BeesmasStatus:    beesmasStatus,
+		DoctorPassed:     snap.Diagnostics.ScorePassed,
+		DoctorTotal:      snap.Diagnostics.TotalChecks,
+		DoctorStatus:     snap.Diagnostics.OverallStatus,
+		RecentLogs:       recent,
+		UpdatedAt:        time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func (h *Hub) handleRemoteControlAction(action string) error {
+	switch strings.ToLower(strings.TrimSpace(action)) {
+	case "pause":
+		h.Pause("Paused from remote dashboard")
+		return nil
+	case "resume":
+		h.StartOrResume()
+		return nil
+	case "emergency_stop":
+		h.EmergencyStop("Emergency stop triggered from remote dashboard (F3)")
+		return nil
+	default:
+		return fmt.Errorf("unsupported remote action: %q", action)
+	}
+}
+
+func (h *Hub) remoteDashStatusLocked(cfg config.Config, authConfigured bool) map[string]any {
+	var st remotedash.Status
+	if h.remoteDash != nil {
+		st = h.remoteDash.Status()
+	}
+	bindHost := cfg.RemoteDashboard.BindHost
+	if bindHost == "" {
+		bindHost = "127.0.0.1"
+	}
+	port := cfg.RemoteDashboard.Port
+	if st.Running && st.Port > 0 {
+		port = st.Port
+	}
+	if port == 0 {
+		port = 8790
+	}
+	return map[string]any{
+		"running":         st.Running,
+		"enabled":         cfg.RemoteDashboard.Enabled,
+		"bind_host":       bindHost,
+		"port":            port,
+		"url":             st.URL,
+		"auth_configured": authConfigured,
+		"error":           st.LastError,
+	}
+}
+
+// RemoteDashStatus returns a safe JSON-serializable map of remote dashboard runtime state.
+func (h *Hub) RemoteDashStatus() map[string]any {
+	cfg := h.Config()
+	authConfigured := h.AuthStatus().Configured
+	h.remoteMu.Lock()
+	defer h.remoteMu.Unlock()
+	return h.remoteDashStatusLocked(cfg, authConfigured)
+}
+
+func (h *Hub) syncRemoteDashWithConfig(cfg config.Config) error {
+	authConfigured := h.AuthStatus().Configured
+	h.remoteMu.Lock()
+	defer h.remoteMu.Unlock()
+	if h.remoteDash == nil {
+		return nil
+	}
+	if cfg.RemoteDashboard.Enabled && authConfigured {
+		if err := h.remoteDash.Start(cfg.RemoteDashboard.BindHost, cfg.RemoteDashboard.Port); err != nil {
+			h.AddLog("warn", "Remote dashboard start failed: "+err.Error())
+			return err
+		}
+		st := h.remoteDash.Status()
+		h.AddLog("info", "Remote dashboard listening on "+st.URL)
+		return nil
+	}
+	if h.remoteDash.Status().Running {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = h.remoteDash.Stop(ctx)
+		cancel()
+		h.AddLog("info", "Remote dashboard stopped")
+	}
+	return nil
+}
+
+// SyncRemoteDash aligns the remote dashboard listener with active config and local auth configuration.
+func (h *Hub) SyncRemoteDash() {
+	_ = h.syncRemoteDashWithConfig(h.Config())
+	h.pushUIStatus()
+}
+
+// ToggleRemoteDash validates credentials requirement, updates config, and starts/stops the remote dashboard.
+func (h *Hub) ToggleRemoteDash(enabled bool, bindHost string, port int) (config.Config, map[string]any, error) {
+	cfg := h.Config()
+	if strings.TrimSpace(bindHost) != "" {
+		cfg.RemoteDashboard.BindHost = strings.TrimSpace(bindHost)
+	}
+	if port > 0 {
+		cfg.RemoteDashboard.Port = port
+	}
+	cfg.RemoteDashboard.Enabled = enabled
+	cfg.Normalize()
+	if err := cfg.Validate(); err != nil {
+		return config.Config{}, nil, err
+	}
+	if enabled && !h.AuthStatus().Configured {
+		return config.Config{}, nil, fmt.Errorf("configure an on-device local username and password in Settings before enabling the remote dashboard")
+	}
+	if err := h.syncRemoteDashWithConfig(cfg); err != nil {
+		return config.Config{}, h.RemoteDashStatus(), err
+	}
+	saved, err := h.UpdateConfig(cfg)
+	if err != nil {
+		return config.Config{}, h.RemoteDashStatus(), err
+	}
+	return saved, h.RemoteDashStatus(), nil
+}
+
+// Close gracefully stops background listeners (such as the optional remote dashboard).
+func (h *Hub) Close() {
+	h.remoteMu.Lock()
+	srv := h.remoteDash
+	h.remoteMu.Unlock()
+	if srv != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = srv.Stop(ctx)
+		cancel()
+	}
 }
 
 // AuthManager returns the active local account lock manager.
@@ -390,11 +830,18 @@ func (h *Hub) UpdateConfig(next config.Config) (config.Config, error) {
 		}
 	}
 	h.mu.Lock()
+	prevTopmost := h.cfg.App.AlwaysOnTop
+	topmostFn := h.topmostFn
 	h.cfg = next.Clone()
 	h.overlayActive = next.Vision.OverlayEnabled
 	state := h.state
 	win := h.lastWindow
 	h.mu.Unlock()
+
+	if prevTopmost != next.App.AlwaysOnTop && topmostFn != nil {
+		topmostFn(next.App.AlwaysOnTop)
+	}
+	_ = h.syncRemoteDashWithConfig(next)
 
 	h.inputCtrl.UpdateConfig(next)
 	h.AddLog("info", "Configuration saved and broadcast")
@@ -970,6 +1417,7 @@ func (h *Hub) Status() StatusSnapshot {
 	authStatus := h.AuthStatus()
 
 	h.mu.RLock()
+	cfgSnapshot := h.cfg.Clone()
 	dets := make([]Detection, len(h.detections))
 	copy(dets, h.detections)
 	logs := make([]LogEntry, len(h.logs))
@@ -981,8 +1429,13 @@ func (h *Hub) Status() StatusSnapshot {
 	previewFrame := h.previewFrame
 	models := cloneSliceMapAny(h.models)
 	updateStatus := cloneMapAny(h.updateStatus)
+	var wikiCopy *wikisync.Report
+	if h.wikiReport != nil {
+		cp := cloneWikiReport(*h.wikiReport)
+		wikiCopy = &cp
+	}
 	diagIn := diagnostics.Input{
-		Config:           h.cfg.Clone(),
+		Config:           cfgSnapshot.Clone(),
 		ConfigPath:       h.configPath,
 		VisionConnected:  h.visionConnected,
 		VisionBackend:    h.visionBackend,
@@ -997,12 +1450,13 @@ func (h *Hub) Status() StatusSnapshot {
 		AuthStatus:       authStatus,
 	}
 	snap := StatusSnapshot{
-		App:              h.cfg.App.Name,
-		Version:          h.cfg.App.Version,
-		Credits:          h.cfg.App.Credits,
+		App:              cfgSnapshot.App.Name,
+		Version:          cfgSnapshot.App.Version,
+		Credits:          cfgSnapshot.App.Credits,
 		State:            h.state,
 		StateReason:      h.stateReason,
 		EmergencyStopped: h.emergencyStopped,
+		AlwaysOnTop:      cfgSnapshot.App.AlwaysOnTop,
 		VisionConnected:  h.visionConnected,
 		VisionBackend:    h.visionBackend,
 		VisionFPS:        h.visionFPS,
@@ -1017,6 +1471,7 @@ func (h *Hub) Status() StatusSnapshot {
 		PreviewFrame:     previewFrame,
 		Models:           models,
 		UpdateStatus:     updateStatus,
+		WikiSync:         wikiCopy,
 		AuthStatus:       authStatus,
 		Window:           h.lastWindow,
 		Input:            inStats,
@@ -1025,6 +1480,9 @@ func (h *Hub) Status() StatusSnapshot {
 		ConfigPath:       h.configPath,
 	}
 	h.mu.RUnlock()
+	h.remoteMu.Lock()
+	snap.RemoteDash = h.remoteDashStatusLocked(cfgSnapshot, authStatus.Configured)
+	h.remoteMu.Unlock()
 	snap.Diagnostics = diagnostics.Evaluate(diagIn)
 	if snap.Detections == nil {
 		snap.Detections = []Detection{}
@@ -1173,11 +1631,19 @@ func (h *Hub) SubscribeNativeUI(ctx context.Context, onStatus func(StatusSnapsho
 	default:
 	}
 
+	var lastPreview string
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case snap := <-sub.ch:
+			if snap.PreviewFrame != "" {
+				if snap.PreviewFrame == lastPreview {
+					snap.PreviewFrame = ""
+				} else {
+					lastPreview = snap.PreviewFrame
+				}
+			}
 			onStatus(snap)
 		}
 	}
@@ -1462,7 +1928,9 @@ func (h *Hub) handleVisionMessage(payload []byte) {
 			h.models = cloneSliceMapAny(env.Models)
 		}
 		if env.Gameplay != nil {
-			h.gameplay = cloneMapAny(env.Gameplay)
+			gp := cloneMapAny(env.Gameplay)
+			delete(gp, "preview_frame")
+			h.gameplay = gp
 		}
 		if env.VisionHealth != nil {
 			h.visionHealth = cloneMapAny(env.VisionHealth)
@@ -1497,8 +1965,16 @@ func (h *Hub) handleVisionMessage(payload []byte) {
 		} else {
 			h.detections = []Detection{}
 		}
+		rawPreview := env.PreviewFrame
+		if rawPreview == "" && env.Gameplay != nil {
+			if nestedPreview, ok := env.Gameplay["preview_frame"].(string); ok {
+				rawPreview = nestedPreview
+			}
+		}
 		if env.Gameplay != nil {
-			h.gameplay = cloneMapAny(env.Gameplay)
+			gp := cloneMapAny(env.Gameplay)
+			delete(gp, "preview_frame")
+			h.gameplay = gp
 		}
 		var vh map[string]any
 		if env.VisionHealth != nil {
@@ -1517,12 +1993,6 @@ func (h *Hub) handleVisionMessage(payload []byte) {
 				h.onnxLoaded = onnxOK
 			}
 		}
-		rawPreview := env.PreviewFrame
-		if rawPreview == "" && env.Gameplay != nil {
-			if nestedPreview, ok := env.Gameplay["preview_frame"].(string); ok {
-				rawPreview = nestedPreview
-			}
-		}
 		if safePreview := sanitizePreviewFrame(rawPreview); safePreview != "" {
 			h.previewFrame = safePreview
 		}
@@ -1530,6 +2000,11 @@ func (h *Hub) handleVisionMessage(payload []byte) {
 			h.models = cloneSliceMapAny(env.Models)
 		}
 		priorities := append([]string(nil), h.cfg.Automation.TargetPriority...)
+		now := time.Now()
+		shouldPushUI := now.Sub(h.lastDetUIPush) >= detUIThrottleInt
+		if shouldPushUI {
+			h.lastDetUIPush = now
+		}
 		h.mu.Unlock()
 
 		if env.AIGuidance != nil {
@@ -1547,7 +2022,9 @@ func (h *Hub) handleVisionMessage(payload []byte) {
 				Region:     best.Region,
 			})
 		}
-		h.pushUIStatus()
+		if shouldPushUI {
+			h.pushUIStatus()
+		}
 	}
 }
 

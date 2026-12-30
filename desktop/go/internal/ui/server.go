@@ -79,6 +79,14 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/gameplay/action", s.handleGameplayAction)
 	s.mux.HandleFunc("GET /api/updates/check", s.handleCheckUpdates)
 	s.mux.HandleFunc("POST /api/updates/check", s.handleCheckUpdates)
+	s.mux.HandleFunc("POST /api/updates/stage", s.handleStageUpdate)
+	s.mux.HandleFunc("POST /api/updates/rollback", s.handleRollbackUpdate)
+	s.mux.HandleFunc("GET /api/wikisync/status", s.handleWikiSyncStatus)
+	s.mux.HandleFunc("POST /api/wikisync/sync", s.handleWikiSyncRun)
+	s.mux.HandleFunc("GET /api/ui/background", s.handleGetUIBackground)
+	s.mux.HandleFunc("POST /api/ui/background", s.handleSetUIBackground)
+	s.mux.HandleFunc("GET /api/remote/status", s.handleRemoteStatus)
+	s.mux.HandleFunc("POST /api/remote/toggle", s.handleRemoteToggle)
 	s.mux.HandleFunc("GET /api/diagnostics/run", s.handleDiagnosticsRun)
 	s.mux.HandleFunc("POST /api/diagnostics/run", s.handleDiagnosticsRun)
 	s.mux.HandleFunc("POST /api/diagnostics/autofix", s.handleDiagnosticsAutoFix)
@@ -171,6 +179,7 @@ func (s *Server) handleResetConfig(w http.ResponseWriter, _ *http.Request) {
 type controlRequest struct {
 	Action         string `json:"action"`
 	OverlayEnabled *bool  `json:"overlay_enabled"`
+	AlwaysOnTop    *bool  `json:"always_on_top"`
 	Focused        *bool  `json:"focused"`
 }
 
@@ -204,6 +213,13 @@ func (s *Server) handleControl(w http.ResponseWriter, r *http.Request) {
 		}
 		st := s.hub.SetOverlay(*req.OverlayEnabled)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "overlay_active": st.OverlayActive, "status": st})
+	case "set_always_on_top":
+		if req.AlwaysOnTop == nil {
+			writeError(w, http.StatusBadRequest, "always_on_top is required for set_always_on_top")
+			return
+		}
+		st := s.hub.SetAlwaysOnTop(*req.AlwaysOnTop)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "always_on_top": st.AlwaysOnTop, "status": st})
 	case "simulate_focus":
 		if req.Focused == nil {
 			writeError(w, http.StatusBadRequest, "focused is required for simulate_focus")
@@ -519,6 +535,7 @@ func (s *Server) handleAuthResetLocal(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.hub.SyncRemoteDash()
 	s.hub.AddLog("warn", "On-device local account lock reset")
 	s.hub.NotifyStatusChanged()
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -528,23 +545,23 @@ func (s *Server) handleAuthResetLocal(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) handleCheckUpdates(w http.ResponseWriter, r *http.Request) {
+func (s *Server) readUpdateChannel(w http.ResponseWriter, r *http.Request) (string, bool) {
 	cfg := s.hub.Config()
 	channel := strings.TrimSpace(r.URL.Query().Get("channel"))
 	if r.Method == http.MethodPost && r.Body != nil {
 		r.Body = http.MaxBytesReader(w, r.Body, 4096)
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "failed to read update check body")
-			return
+			writeError(w, http.StatusBadRequest, "failed to read update request body")
+			return "", false
 		}
 		if len(strings.TrimSpace(string(body))) > 0 {
 			var req struct {
 				Channel string `json:"channel"`
 			}
 			if err := json.Unmarshal(body, &req); err != nil {
-				writeError(w, http.StatusBadRequest, "invalid update check JSON")
-				return
+				writeError(w, http.StatusBadRequest, "invalid update JSON")
+				return "", false
 			}
 			if strings.TrimSpace(req.Channel) != "" {
 				channel = strings.TrimSpace(req.Channel)
@@ -554,6 +571,15 @@ func (s *Server) handleCheckUpdates(w http.ResponseWriter, r *http.Request) {
 	if channel == "" {
 		channel = cfg.Updates.Channel
 	}
+	return channel, true
+}
+
+func (s *Server) handleCheckUpdates(w http.ResponseWriter, r *http.Request) {
+	channel, ok := s.readUpdateChannel(w, r)
+	if !ok {
+		return
+	}
+	cfg := s.hub.Config()
 	curVersion := cfg.App.Version
 	if strings.TrimSpace(curVersion) == "" {
 		curVersion = config.DefaultVersion
@@ -564,6 +590,7 @@ func (s *Server) handleCheckUpdates(w http.ResponseWriter, r *http.Request) {
 		client = updater.NewClient(updater.DefaultBaseURL)
 	}
 	res := client.CheckUpdate(r.Context(), curVersion, channel)
+	updater.PopulateLocalState(&res, s.hub.AppRootDir())
 	if encoded, err := json.Marshal(res); err == nil {
 		var cached map[string]any
 		if json.Unmarshal(encoded, &cached) == nil {
@@ -571,6 +598,140 @@ func (s *Server) handleCheckUpdates(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleStageUpdate(w http.ResponseWriter, r *http.Request) {
+	if !s.requireUnlocked(w) {
+		return
+	}
+	channel, ok := s.readUpdateChannel(w, r)
+	if !ok {
+		return
+	}
+	cfg := s.hub.Config()
+	curVersion := cfg.App.Version
+	if strings.TrimSpace(curVersion) == "" {
+		curVersion = config.DefaultVersion
+	}
+	client := s.updater
+	if client == nil {
+		client = updater.NewClient(updater.DefaultBaseURL)
+	}
+	res, err := client.StageUpdate(r.Context(), curVersion, channel, s.hub.AppRootDir())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.hub.AddLog("info", res.Message)
+	st := s.hub.Status().UpdateStatus
+	if st == nil {
+		st = map[string]any{}
+	}
+	st["staged_version"] = res.Version
+	st["can_rollback"] = true
+	st["message"] = res.Message
+	st["ok"] = true
+	s.hub.SetUpdateStatus(st)
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleRollbackUpdate(w http.ResponseWriter, _ *http.Request) {
+	if !s.requireUnlocked(w) {
+		return
+	}
+	res, err := updater.RollbackUpdate(s.hub.AppRootDir())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.hub.AddLog("warn", res.Message)
+	s.hub.NotifyStatusChanged()
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleWikiSyncStatus(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, s.hub.WikiSyncStatus())
+}
+
+func (s *Server) handleWikiSyncRun(w http.ResponseWriter, r *http.Request) {
+	rep := s.hub.SyncWiki(r.Context())
+	writeJSON(w, http.StatusOK, rep)
+}
+
+func (s *Server) handleGetUIBackground(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":       true,
+		"data_uri": s.hub.UIBackground(),
+	})
+}
+
+func (s *Server) handleSetUIBackground(w http.ResponseWriter, r *http.Request) {
+	if !s.requireUnlocked(w) {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 512<<10)
+	var req struct {
+		DataURI string `json:"data_uri"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid background JSON")
+		return
+	}
+	if err := s.hub.SetUIBackground(req.DataURI); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":       true,
+		"data_uri": s.hub.UIBackground(),
+	})
+}
+
+func (s *Server) handleRemoteStatus(w http.ResponseWriter, _ *http.Request) {
+	st := s.hub.RemoteDashStatus()
+	resp := map[string]any{
+		"ok":          true,
+		"remote_dash": st,
+	}
+	for k, v := range st {
+		resp[k] = v
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleRemoteToggle(w http.ResponseWriter, r *http.Request) {
+	if !s.requireUnlocked(w) {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	var req struct {
+		Enabled  *bool  `json:"enabled"`
+		BindHost string `json:"bind_host"`
+		Port     int    `json:"port"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid remote dashboard JSON")
+		return
+	}
+	if req.Enabled == nil {
+		writeError(w, http.StatusBadRequest, "enabled is required")
+		return
+	}
+	if *req.Enabled && !s.hub.AuthStatus().Configured {
+		writeError(w, http.StatusBadRequest, "configure an on-device local username and password in Settings before enabling the remote dashboard")
+		return
+	}
+	saved, st, err := s.hub.ToggleRemoteDash(*req.Enabled, req.BindHost, req.Port)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":          true,
+		"remote_dash": st,
+		"config":      saved,
+		"status":      s.hub.Status(),
+	})
 }
 
 func (s *Server) handleVisionWS(w http.ResponseWriter, r *http.Request) {

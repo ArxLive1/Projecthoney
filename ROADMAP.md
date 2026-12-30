@@ -1,32 +1,35 @@
 # Projecthoney Roadmap
 
-Planned enhancements for future releases (not part of `v0.7.0-alpha`; targeted for the coming weeks).
-
-> **Alpha Status:** Projecthoney native desktop apps are currently in Alpha (`v0.7.0-alpha`). All roadmap items keep Projecthoney 100% open-source, external-only (zero Roblox injection, zero cookies, zero paid cloud API keys), and store any user credentials strictly locally on-device. **Credits: ARX.**
+Projecthoney native desktop apps are currently in Alpha (`v0.8.0-alpha`). All implemented and planned items keep Projecthoney 100% open-source, external-only (zero Roblox injection, zero cookies, zero paid cloud API keys), and store any user credentials strictly locally on-device. **Credits: ARX.**
 
 ---
 
-## Upcoming Priorities
+## Shipped in `v0.8.0-alpha`
 
 ### 1. Local Update Handling
-- Manage downloading, verifying (`SHA256SUMS.txt`), staging, and applying updates locally inside the desktop app without requiring manual GitHub downloads.
-- Preserve local settings, profiles, and on-device credentials cleanly across upgrades, with safe rollback support.
+- [x] Download, verify (`SHA256SUMS.txt`), stage updates locally inside the app (blocking mismatches, zip-slip, and symlinks), emit `apply-staged-update.bat`, preserve `config.json`, and support 1-click **Rollback Last Update**.
 
 ### 2. Automated Bee Swarm Wiki Sync & Cross-Macro Intelligence
-- Automatically pull Bee Swarm Simulator patch notes and update details from the Bee Swarm Wiki.
-- Cross-reference updates and verified behavior changes across other macros and community repositories to keep field data, timers, and mechanics current.
+- [x] Pull Bee Swarm Simulator patch/Beesmas status from the Fandom MediaWiki API and cross-reference `nosyliam/revolution-macro` & `NatroTeam/NatroMacro` release tags (cached locally with offline 2026 Beesmas baseline fallback).
 
 ### 3. Smart Update Notifications
-- Display in-app alerts whenever a new Projecthoney release is available.
-- Include a clear summary and practical recommendation on whether updating is necessary (for example: critical bug fix, game-patch compatibility, or optional enhancement).
+- [x] In-app notification banner surfacing urgency (`optional`, `game_patch`, `critical_fix`), version, recommendation summary, **Stage Update**, and persistent **Dismiss**.
 
 ### 4. Deep UI & Style Customization
-- Support custom color themes and style presets beyond the default appearance.
-- Add optional animated backgrounds and user-uploaded background images with readable foreground contrast.
+- [x] 5 `light-dark()` color themes (`obsidian_amber`, `midnight_blue`, `crimson_scorch`, `gummy_nebula`, `emerald_clover`), 2 reduced-motion-safe animated CSS backgrounds, dim opacity slider (`0.50–0.98`), and client-side compressed custom background upload (≤ 120 KB).
 
 ### 5. Remote Progress Tracking Web Dashboard
-- Offer a global web dashboard as an alternative to Discord webhooks for monitoring macro progress remotely.
-- Protect access with password authentication where credentials remain stored strictly locally on the user's device.
+- [x] Password-protected mobile web dashboard authenticated against strictly on-device local credentials (HMAC-SHA256 `HttpOnly` cookie, per-IP rate limiting, live telemetry summary, and remote **F3 Emergency Stop**).
+
+---
+
+## Next Priorities (`v0.9.0-alpha` & Later)
+
+- **Automated Signed Native Builds & Native Auto-Apply Helper:** Optional code-signing when available and seamless restart-and-apply flow for staged updates.
+- **Native macOS & Linux Desktop Shells:** Package native desktop windows beyond Windows x64 while preserving anonymous pipe IPC.
+- **Expanded Cross-Macro Patch Diffs:** Deeper automated field/timer diff hints when upstream BSS Wiki or community macro notes indicate mechanic changes.
+- **Remote Dashboard TLS / Tunnel Guidance & Mobile History Charts:** Optional local HTTPS setup guide and rolling honey/token rate charts in the remote dashboard.
+- **Community ONNX Model Pack Manager:** Opt-in checksum-verified model pack imports alongside the bundled `yolov8n_bss.onnx` detector.
 
 ---
 

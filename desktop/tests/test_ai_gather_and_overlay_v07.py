@@ -1,4 +1,4 @@
-"""Tests for v0.7.0-alpha bundled ONNX model, pure-Win32/headless overlay, preview, and AI Gather.
+"""Tests for v0.8.0-alpha bundled ONNX model, pure-Win32/headless overlay, preview, and AI Gather.
 
 Credits: ARX
 """
@@ -236,7 +236,7 @@ def test_overlay_dynamic_toggle_target_vector_and_hud_calibration() -> None:
     ov = TransparentOverlay(enabled=False, opacity=0.85, force_headless=True)
     assert ov.backend_name == "headless"
     assert ov.overlay_backend == "headless"
-    rect = WindowRect(found=True, client_x=0, client_y=0, client_w=640, client_h=360)
+    rect = WindowRect(found=True, client_x=0, client_y=0, client_w=640, client_h=360, is_focused=True)
     det = Detection("token_link", 0.91, 0.25, 0.25, 0.08, 0.10, 160, 90, 51, 36)
     hud_regs = {"field_play_area": {"enabled": True, "x": 0.06, "y": 0.14, "w": 0.88, "h": 0.74}}
 
@@ -249,6 +249,7 @@ def test_overlay_dynamic_toggle_target_vector_and_hud_calibration() -> None:
         hud_regions=hud_regs,
         hud_calibration=True,
         hive_mode="red",
+        state="running",
     )
     assert len(drawn) == 1
     assert ov.hud_calibration is True
@@ -269,7 +270,7 @@ def test_overlay_dynamic_toggle_target_vector_and_hud_calibration() -> None:
 
     # ON again -> draws cleanly
     ov.set_enabled(True)
-    drawn2 = ov.update([det], rect)
+    drawn2 = ov.update([det], rect, state="running")
     assert len(drawn2) == 1
     ov.close()
 
@@ -315,7 +316,7 @@ def test_worker_self_test_bundled_onnx_and_preview_roundtrip(tmp_path: Path) -> 
     assert proc.returncode == 0, f"stderr={proc.stderr!r}\nstdout={proc.stdout!r}"
     st = json.loads(proc.stdout.strip())
     assert st["status"] == "ok"
-    assert st["version"] == __version__ == "0.7.0-alpha"
+    assert st["version"] == __version__ == "0.8.0-alpha"
     assert st["onnx_model_bundled"] is True
     assert "yolov8n_bss.onnx" in st["loaded_models"]
     assert st["overlay_backend"] in ("headless", "win32_gdi")
@@ -382,7 +383,8 @@ def test_worker_self_test_bundled_onnx_and_preview_roundtrip(tmp_path: Path) -> 
         msg = ws.sent[0]
         assert msg["action_result"]["ok"] is True
         assert msg["preview_frame"].startswith("data:image/jpeg;base64,")
-        assert msg["gameplay"]["preview_frame"].startswith("data:image/jpeg;base64,")
+        assert msg["action_result"]["result"]["preview_frame"].startswith("data:image/jpeg;base64,")
+        assert "preview_frame" not in msg["gameplay"]
         assert "vision_health" in msg and msg["vision_health"]["onnx_loaded"] is True
         assert "ai_guidance" in msg and msg["ai_guidance"]["hive_color"] == "red"
     finally:

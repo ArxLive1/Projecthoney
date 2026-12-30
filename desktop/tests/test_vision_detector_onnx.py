@@ -264,17 +264,17 @@ def test_transparent_overlay_headless_mode() -> None:
     assert overlay.enabled is False
 
     det = Detection("token_link", 0.85, 0.25, 0.30, 0.08, 0.12, 160, 108, 51, 43, "field_play_area", "opencv")
-    rect = WindowRect(found=True, client_x=10, client_y=20, client_w=640, client_h=360)
+    rect = WindowRect(found=True, client_x=10, client_y=20, client_w=640, client_h=360, is_focused=True)
 
     # Disabled overlay draws nothing
-    assert overlay.update([det], rect) == []
+    assert overlay.update([det], rect, state="running") == []
     assert overlay.last_drawn == []
 
     # Enable, adjust opacity, draw, then disable
     overlay.set_opacity(0.65)
     assert overlay.opacity == pytest.approx(0.65)
     overlay.set_enabled(True)
-    drawn = overlay.update([det], rect)
+    drawn = overlay.update([det], rect, state="running")
     assert len(drawn) == 1
     assert drawn[0]["label"] == "token_link"
     assert drawn[0]["x1"] == 160 and drawn[0]["y1"] == 108

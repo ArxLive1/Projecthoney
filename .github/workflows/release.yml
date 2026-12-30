@@ -142,7 +142,7 @@ jobs:
             }
             Write-Host "$Label --self-test: $stdout"
             $parsed = $stdout | ConvertFrom-Json
-            if ($parsed.status -ne "ok" -or $parsed.credits -ne "ARX" -or $parsed.version -ne "0.7.0-alpha") {
+            if ($parsed.status -ne "ok" -or $parsed.credits -ne "ARX" -or $parsed.version -ne "0.8.0-alpha") {
               throw "Unexpected --self-test JSON from $ExePath : $stdout"
             }
             if ($Label -eq "vision-py" -and $parsed.onnx_model_bundled -ne $true) {
@@ -200,26 +200,25 @@ jobs:
         shell: bash
         run: |
           cat <<'EOF' > release_notes.md
-          > **Work in progress — Native desktop apps are still in Alpha (`v0.7.0-alpha`).**
+          > **Work in progress — Native desktop apps are still in Alpha (`v0.8.0-alpha`).**
           > This pre-release ships the **native Windows desktop app ONLY** (`Projecthoney-Desktop-Windows-x64.zip`) plus `SHA256SUMS.txt`.
           > 100% open-source & external AI Bee Swarm Simulator macro (**zero Roblox injection, zero cookies, zero paid cloud API keys**). **Credits: ARX.**
 
-          ### What's New in `v0.7.0-alpha`
-          - **Revolution-Style Hive AI Token Gathering** — Blue, Red, White, and Mixed hive gathering support.
-          - **Fixed Pure-Win32 Live Token Overlay** — Enabled **ON by default** with live token boxes (press **`F2`** to toggle).
-          - **Bundled `yolov8n_bss.onnx` Model + OpenCV Fusion** — Pre-packaged under `models/` and fused with OpenCV detection out of the box (no manual model download required).
-          - **Live In-App Camera Snapshot Preview** — Preview what the vision worker sees directly inside the desktop app.
-          - **`PrintWindow` Direct-Capture Fallback** — More reliable capture fallback when standard screen capture cannot read the Roblox window.
-          - **Self-Integrated 12-Check Auto-Troubleshooter** — Built-in 12-check diagnostics with **1-click Auto-Fix** for common setup and capture issues.
-          - **Green (ON) / Red (OFF) Switches** — Clear high-contrast toggle switches across the desktop UI.
-          - **On-Device Local Username & Password App Lock** — Optional local lock screen with credentials stored strictly on-device.
+          ### What's New in `v0.8.0-alpha`
+          - **Fixed Unclickable Buttons & WebView2 RPC Race** — Blocked hidden tab panels & background layers (`pointer-events: none`) from intercepting clicks, added a direct `window.chrome.webview.postMessage` RPC wire fallback, gated Win32 overlay display to focused/running states with window cutout regions, and eliminated DOM churn across telemetry ticks.
+          - **Compact Revolution-Sized Window (`720×500`)** — Compact single-row header + tab strip (min `560×400`), **Revo Size (`720×500`)** quick button, and live **Always on Top** Green/Red toggle in both the header and **Settings**.
+          - **Local Update Staging, SHA-256 Verification & Rollback** — Stage updates locally with `SHA256SUMS.txt` verification, automatic backup snapshot, `apply-staged-update.bat` preserving `config.json`, and 1-click **Rollback Last Update**.
+          - **Smart Update Notifications** — In-app urgency banner (`optional`, `game_patch`, `critical_fix`) with recommendation summary and dismiss persistence.
+          - **Bee Swarm Wiki & Cross-Macro Sync** — Pulls BSS Fandom Wiki patch/Beesmas status and cross-references `nosyliam/revolution-macro` & `NatroTeam/NatroMacro` release tags (with offline 2026 Beesmas baseline fallback).
+          - **5 Themes, Animated CSS Backgrounds & Custom Image Upload** — `light-dark()` theme presets (`obsidian_amber`, `midnight_blue`, `crimson_scorch`, `gummy_nebula`, `emerald_clover`), reduced-motion-safe animated layers, dim slider, and client-side compressed custom background upload (≤ 120 KB).
+          - **Password-Protected Remote Progress Dashboard** — Self-contained mobile web dashboard using your on-device local account credentials (HMAC-SHA256 `HttpOnly` cookie, rate-limited login, live summary & **F3 Emergency Stop**, never enabled without local auth).
 
           ### Quick Start (Windows — 3 Easy Steps, No Coding Needed)
-          1. Download **[`Projecthoney-Desktop-Windows-x64.zip`](https://github.com/ArxLive1/Projecthoney/releases/download/v0.7.0-alpha/Projecthoney-Desktop-Windows-x64.zip)** below.
+          1. Download **[`Projecthoney-Desktop-Windows-x64.zip`](https://github.com/ArxLive1/Projecthoney/releases/download/v0.8.0-alpha/Projecthoney-Desktop-Windows-x64.zip)** below.
           2. Right-click the `.zip` → **Extract All…** into a folder (keep `Projecthoney-Desktop.exe`, `projecthoney-vision.exe`, `config.json`, and `models/` together).
           3. Double-click **`Projecthoney-Desktop.exe`** (look for the 3-honeycomb icon). If Windows SmartScreen warns on unsigned open-source builds, click **More info → Run anyway**.
 
-          **Safety Hotkeys:** **`F1`** Start / Pause · **`F2`** Toggle Transparent AI Overlay (ON by default) · **`F3`** Instant Emergency Stop *(also auto-pauses when Roblox loses focus)*.
+          **Safety Hotkeys:** **`F1`** Start / Pause · **`F2`** Toggle Transparent AI Overlay (focus-gated, click-through) · **`F3`** Instant Emergency Stop *(also auto-pauses when Roblox loses focus)*.
 
           ### Release Assets
           | File | Description |
@@ -228,13 +227,14 @@ jobs:
           | **`SHA256SUMS.txt`** | SHA-256 checksum for verifying download integrity |
 
           ### Rollback & Backup Reference
+          - Stable `v0.7.0-alpha` source snapshot is preserved on branch **`backup/v0.7.0-alpha-stable`** (`f3c3bf7`).
           - Stable `v0.6.0-alpha` source snapshot is preserved on branch **`backup/v0.6.0-alpha-stable`** (`8c6e0fd`).
           - Stable `v0.5.0-alpha` source snapshot is preserved on branch **`backup/v0.5.0-alpha-stable`** (`38c05dc`).
-          - Previous non-native downloads remain retired; only the native Windows desktop archive and `SHA256SUMS.txt` are distributed.
+          - Only the native Windows desktop archive and `SHA256SUMS.txt` are distributed.
 
           ### Documentation & Future Plans
           - Step-by-step help: **[Desktop App Guide (`desktop/README.md`)](https://github.com/ArxLive1/Projecthoney/blob/main/desktop/README.md)**
-          - Upcoming features: **[Projecthoney Roadmap (`ROADMAP.md`)](https://github.com/ArxLive1/Projecthoney/blob/main/ROADMAP.md)**
+          - Roadmap & status: **[Projecthoney Roadmap (`ROADMAP.md`)](https://github.com/ArxLive1/Projecthoney/blob/main/ROADMAP.md)**
           EOF
 
       - name: Publish GitHub Release assets

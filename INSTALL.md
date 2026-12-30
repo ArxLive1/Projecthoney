@@ -1,9 +1,9 @@
-# Projecthoney — Beginner Install &amp; Setup Guide (`v0.7.0-alpha`)
+# Projecthoney — Beginner Install &amp; Setup Guide (`v0.8.0-alpha`)
 
 **Credits: ARX** · **[Back to README](README.md)** · **[Roadmap](ROADMAP.md)**
 
 > [!IMPORTANT]
-> **Work in progress — Native desktop apps are still in Alpha (`v0.7.0-alpha`).** Only `Projecthoney-Desktop-Windows-x64.zip` and `SHA256SUMS.txt` ship in Alpha releases (native macOS &amp; Linux desktop builds coming later). Stable backups are preserved on branches [`backup/v0.5.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.5.0-alpha-stable) and [`backup/v0.6.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.6.0-alpha-stable).
+> **Work in progress — Native desktop apps are still in Alpha (`v0.8.0-alpha`).** Only `Projecthoney-Desktop-Windows-x64.zip` and `SHA256SUMS.txt` ship in Alpha releases (native macOS &amp; Linux desktop builds coming later). Stable backups are preserved on branches [`backup/v0.5.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.5.0-alpha-stable), [`backup/v0.6.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.6.0-alpha-stable), and [`backup/v0.7.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.7.0-alpha-stable).
 
 Welcome! This beginner-friendly guide walks you through downloading, verifying, running, and configuring **Projecthoney Desktop** — a 100% local, open-source AI Bee Swarm Simulator macro built as a native Windows WebView2 desktop app.
 
@@ -108,19 +108,23 @@ Verify that both executables start cleanly and report `"status": "ok"` (and `"on
 
 Expected Go backend JSON:
 ```json
-{"app": "Projecthoney Desktop", "credits": "ARX", "status": "ok", "version": "0.7.0-alpha"}
+{"app": "Projecthoney Desktop", "credits": "ARX", "status": "ok", "version": "0.8.0-alpha"}
 ```
 
 ---
 
-## 6. Updating &amp; Release Channels
+## 6. Updating, Local Staging &amp; Release Channels
 
-Projecthoney Desktop includes a **read-only GitHub Releases update checker** in the **Settings** tab (**Update Channel**):
+Projecthoney Desktop includes a **GitHub Releases update checker, Smart Update banner, and local staging/rollback** in the **Settings** tab (**Update Channel**):
 - **`alpha`** (default) — receives Alpha, Beta, and Stable releases.
 - **`beta`** — receives Beta and Stable releases.
 - **`stable`** — receives final non-prerelease releases only.
 
 Draft and `"NOT READY"` releases are automatically skipped.
+
+- **Stage locally in-app:** Click **Download &amp; Stage Locally** (or **Stage Update** on the Smart Update notification bar) to download `Projecthoney-Desktop-Windows-x64.zip` + `SHA256SUMS.txt`, verify the SHA-256 hash before extracting, back up existing files, and generate `updates\apply-staged-update.bat` (preserving `config.json` and `%LOCALAPPDATA%\Projecthoney\local_account.json`).
+- **Rollback safely:** Click **Rollback Last Update** in **Settings** to restore the previous backup snapshot while keeping `config.json`.
+- **Optional Remote Progress Dashboard &amp; Wiki Sync:** In **Settings**, click **Sync Now** to check Bee Swarm Wiki patch/Beesmas status + cross-macro tags, pick one of 5 themes / animated backgrounds / custom upload (≤ 120 KB), or opt into the password-protected **Remote Progress Dashboard** (requires setting up your on-device local account first).
 
 To update manually:
 1. Close any running Projecthoney Desktop window (press **`F3`** first if active).

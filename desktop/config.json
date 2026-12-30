@@ -1,11 +1,15 @@
 {
   "app": {
     "name": "Projecthoney Desktop",
-    "version": "0.7.0-alpha",
+    "version": "0.8.0-alpha",
     "credits": "ARX",
     "host": "127.0.0.1",
     "port": 8787,
-    "open_gui_on_start": true
+    "open_gui_on_start": true,
+    "always_on_top": false,
+    "compact_mode": true,
+    "window_width": 720,
+    "window_height": 500
   },
   "keybinds": {
     "emergency_stop": "F3",
@@ -272,6 +276,17 @@
   },
   "updates": {
     "channel": "alpha",
-    "check_on_startup": false
+    "check_on_startup": true,
+    "auto_wiki_sync": false
+  },
+  "ui": {
+    "theme_preset": "obsidian_amber",
+    "animated_background": "none",
+    "bg_dim_opacity": 0.85
+  },
+  "remote_dashboard": {
+    "enabled": false,
+    "bind_host": "127.0.0.1",
+    "port": 8790
   }
 }

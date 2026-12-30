@@ -45,7 +45,7 @@ func TestBridgeCallAllRoutes(t *testing.T) {
 	srv, hub := newTestBridgeServer(t)
 	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`[{"tag_name":"v0.7.1-alpha","name":"Release 0.7.1-alpha","draft":false,"prerelease":true,"assets":[{"name":"Projecthoney-Desktop-Windows-x64.zip","browser_download_url":"https://example.test/app.zip"},{"name":"SHA256SUMS.txt","browser_download_url":"https://example.test/sums.txt"}]}]`))
+		_, _ = w.Write([]byte(`[{"tag_name":"v0.8.1-alpha","name":"Release 0.8.1-alpha","draft":false,"prerelease":true,"assets":[{"name":"Projecthoney-Desktop-Windows-x64.zip","browser_download_url":"https://example.test/app.zip"},{"name":"SHA256SUMS.txt","browser_download_url":"https://example.test/sums.txt"}]}]`))
 	}))
 	defer gh.Close()
 	srv.SetUpdaterBaseURL(gh.URL)
@@ -127,6 +127,13 @@ func TestBridgeCallAllRoutes(t *testing.T) {
 	if res.(map[string]any)["overlay_active"] != true {
 		t.Fatalf("expected overlay_active=true, got %+v", res)
 	}
+	res, err = srv.BridgeCall("/api/control", "POST", `{"action":"set_always_on_top","always_on_top":true}`)
+	if err != nil {
+		t.Fatalf("POST /api/control set_always_on_top failed: %v", err)
+	}
+	if res.(map[string]any)["always_on_top"] != true {
+		t.Fatalf("expected always_on_top=true, got %+v", res)
+	}
 
 	// 5. POST /api/emergency-stop
 	res, err = srv.BridgeCall("/api/emergency-stop", "POST", `{"reason":"test F3"}`)
@@ -188,7 +195,7 @@ func TestBridgeCallAllRoutes(t *testing.T) {
 		t.Fatalf("GET /api/updates/check failed: %v", err)
 	}
 	updGet := res.(map[string]any)
-	if updGet["ok"] != true || updGet["update_available"] != true || updGet["latest_version"] != "0.7.1-alpha" {
+	if updGet["ok"] != true || updGet["update_available"] != true || updGet["latest_version"] != "0.8.1-alpha" {
 		t.Fatalf("unexpected GET update response: %+v", updGet)
 	}
 	res, err = srv.BridgeCall("/api/updates/check", "POST", `{"channel":"stable"}`)
@@ -203,7 +210,28 @@ func TestBridgeCallAllRoutes(t *testing.T) {
 		t.Fatalf("expected cached update_status in hub, got %+v", hub.Status().UpdateStatus)
 	}
 
-	// 10. GET/POST /api/diagnostics/run & POST /api/diagnostics/autofix
+	// 10. GET /api/wikisync/status, GET/POST /api/ui/background, GET /api/remote/status
+	res, err = srv.BridgeCall("/api/wikisync/status", "GET", "")
+	if err != nil || res.(map[string]any)["ok"] != true {
+		t.Fatalf("GET /api/wikisync/status failed: res=%+v err=%v", res, err)
+	}
+	res, err = srv.BridgeCall("/api/ui/background", "POST", `{"data_uri":"data:image/jpeg;base64,/9j/4AAQ"}`)
+	if err != nil || res.(map[string]any)["data_uri"] != "data:image/jpeg;base64,/9j/4AAQ" {
+		t.Fatalf("POST /api/ui/background failed: res=%+v err=%v", res, err)
+	}
+	res, err = srv.BridgeCall("/api/ui/background", "GET", "")
+	if err != nil || res.(map[string]any)["data_uri"] != "data:image/jpeg;base64,/9j/4AAQ" {
+		t.Fatalf("GET /api/ui/background failed: res=%+v err=%v", res, err)
+	}
+	res, err = srv.BridgeCall("/api/remote/status", "GET", "")
+	if err != nil || res.(map[string]any)["ok"] != true {
+		t.Fatalf("GET /api/remote/status failed: res=%+v err=%v", res, err)
+	}
+	if _, err := srv.BridgeCall("/api/remote/toggle", "POST", `{"enabled":true,"bind_host":"127.0.0.1","port":8790}`); err == nil {
+		t.Fatalf("expected remote/toggle to fail when local account is not configured")
+	}
+
+	// 11. GET/POST /api/diagnostics/run & POST /api/diagnostics/autofix
 	res, err = srv.BridgeCall("/api/diagnostics/run", "GET", "")
 	if err != nil {
 		t.Fatalf("GET /api/diagnostics/run failed: %v", err)
@@ -219,7 +247,7 @@ func TestBridgeCallAllRoutes(t *testing.T) {
 		t.Fatalf("unexpected autofix response: %+v", res)
 	}
 
-	// 11. /api/auth/* bridge routes
+	// 12. /api/auth/* bridge routes
 	res, err = srv.BridgeCall("/api/auth/status", "GET", "")
 	if err != nil || res.(map[string]any)["configured"] != false {
 		t.Fatalf("GET /api/auth/status failed: res=%+v err=%v", res, err)

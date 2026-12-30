@@ -1,7 +1,7 @@
 @echo off
-title Projecthoney v0.7.0-alpha — by ARX
+title Projecthoney v0.8.0-alpha — by ARX
 echo ============================================================
-echo   Projecthoney v0.7.0-alpha (Credits: ARX)
+echo   Projecthoney v0.8.0-alpha (Credits: ARX)
 echo   100%% Local External Automation — No Injection
 echo ============================================================
 

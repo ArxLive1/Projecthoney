@@ -50,7 +50,7 @@ from desktop.vision.capture import (
 )
 from desktop.vision.detector import VisionDetector, inspect_onnx_models
 from desktop.vision.gameplay import GameplayEngine, build_vision_health
-from desktop.vision.overlay import TransparentOverlay
+from desktop.vision.overlay import TransparentOverlay, should_display_overlay
 
 DEFAULT_WS_URL = "ws://127.0.0.1:8787/ws/vision"
 
@@ -544,6 +544,12 @@ class VisionWorker:
                 self.overlay.set_opacity(float(v["overlay_opacity"]))
             if "overlay_enabled" in v:
                 self.overlay.set_enabled(bool(v["overlay_enabled"]))
+            self.overlay.hide_if_needed(
+                self._last_rect,
+                state=self.state,
+                emergency_stopped=self.emergency_stopped,
+                hud_calibration=self.overlay.hud_calibration,
+            )
         self._rebuild_capture(self._desired_source_name())
 
     def _hello_payload(self) -> dict[str, Any]:
@@ -587,9 +593,9 @@ class VisionWorker:
             "vision_health": health,
             "gameplay": self.gameplay.snapshot(),
         }
-        chosen_preview = preview_frame or self._last_preview_frame
-        if chosen_preview:
-            payload["preview_frame"] = chosen_preview
+        # Only attach preview_frame when freshly generated or explicitly requested.
+        if preview_frame:
+            payload["preview_frame"] = preview_frame
         if action_result is not None:
             payload["action_result"] = action_result
         return payload
@@ -620,6 +626,13 @@ class VisionWorker:
                 if "state" in msg:
                     self.state = str(msg["state"])
                     self.gameplay.set_state(self.state)
+                    hud_cal = bool(self._vision_cfg().get("hud_calibration_overlay", False))
+                    if (
+                        self.emergency_stopped
+                        or self.state in ("emergency_stopped", "paused_focus_loss")
+                        or (str(self.state or "").strip().lower() != "running" and not hud_cal)
+                    ):
+                        self.overlay.clear()
             elif mtype == "gameplay_action":
                 action = str(msg.get("action", "") or "")
                 raw_payload = msg.get("payload")
@@ -647,7 +660,12 @@ class VisionWorker:
                 self.state = str(msg.get("state", self.state))
                 self.emergency_stopped = bool(msg.get("emergency_stopped", self.emergency_stopped))
                 self.gameplay.set_state(self.state)
-                if self.emergency_stopped or self.state in ("emergency_stopped", "paused_focus_loss"):
+                hud_cal = bool(self._vision_cfg().get("hud_calibration_overlay", False))
+                if (
+                    self.emergency_stopped
+                    or self.state in ("emergency_stopped", "paused_focus_loss")
+                    or (str(self.state or "").strip().lower() != "running" and not hud_cal)
+                ):
                     self.overlay.clear()
             elif mtype == "emergency_stop":
                 self.state = "emergency_stopped"
@@ -693,7 +711,13 @@ class VisionWorker:
 
             locked_target = self.gameplay.last_ai_guidance.get("locked_target")
             hud_cal = bool(self._vision_cfg().get("hud_calibration_overlay", False))
-            if self.overlay.enabled and not self.emergency_stopped:
+            if should_display_overlay(
+                enabled=self.overlay.enabled,
+                emergency_stopped=self.emergency_stopped,
+                rect=rect,
+                state=self.state,
+                hud_calibration=hud_cal,
+            ):
                 self.overlay.update(
                     detections,
                     rect,
@@ -701,8 +725,10 @@ class VisionWorker:
                     hud_regions=self._screen_regions(),
                     hud_calibration=hud_cal,
                     hive_mode=self.gameplay.ai_gather.hive_color,
+                    state=self.state,
+                    emergency_stopped=self.emergency_stopped,
                 )
-            elif self.overlay.last_drawn or self.overlay.target_vector is not None:
+            else:
                 self.overlay.clear()
 
             # Throttled (~1 Hz) annotated JPEG preview when enabled or explicitly requested

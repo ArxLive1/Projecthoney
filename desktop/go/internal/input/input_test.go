@@ -253,3 +253,49 @@ func containsKey(keys []string, target string) bool {
 	}
 	return false
 }
+
+type countingBackend struct {
+	Backend
+	releaseCalls int
+}
+
+func (cb *countingBackend) ReleaseAll() error {
+	cb.releaseCalls++
+	return cb.Backend.ReleaseAll()
+}
+
+func TestControllerIdleDoesNotSpamReleaseAll(t *testing.T) {
+	cfg := config.Default()
+	inner := NewBackend()
+	cb := &countingBackend{Backend: inner}
+	ctrl := NewController(cb, cfg)
+
+	now := time.Now()
+	// Idle with nothing held: 10 ticks -> 0 ReleaseAll calls.
+	for i := 0; i < 10; i++ {
+		ctrl.stepOnce(now.Add(time.Duration(i) * 50 * time.Millisecond))
+	}
+	if cb.releaseCalls != 0 {
+		t.Fatalf("expected 0 ReleaseAll calls while idle with no held inputs, got %d", cb.releaseCalls)
+	}
+
+	// Paused & estop with nothing held: still 0 ReleaseAll calls.
+	ctrl.SetState("paused", false)
+	ctrl.stepOnce(now.Add(time.Second))
+	ctrl.SetState("emergency_stopped", true)
+	ctrl.stepOnce(now.Add(2 * time.Second))
+	if cb.releaseCalls != 0 {
+		t.Fatalf("expected 0 ReleaseAll calls while paused/estop with no held inputs, got %d", cb.releaseCalls)
+	}
+
+	// If a key is stuck down while not running, ReleaseAll fires exactly once until cleared.
+	_ = inner.KeyDown("W")
+	ctrl.stepOnce(now.Add(3 * time.Second))
+	ctrl.stepOnce(now.Add(4 * time.Second))
+	if cb.releaseCalls != 1 {
+		t.Fatalf("expected exactly 1 ReleaseAll call to clear stuck key, got %d", cb.releaseCalls)
+	}
+	if len(inner.HeldKeys()) != 0 {
+		t.Fatalf("expected stuck key released, got %v", inner.HeldKeys())
+	}
+}

@@ -60,6 +60,6 @@ func BuildNativeHTML() (string, error) {
 	}
 
 	out := strings.Replace(html, nativeStylesPlaceholder, "<style>\n"+css+"\n</style>", 1)
-	out = strings.Replace(out, nativeScriptPlaceholder, "<script>\n"+js+"\n</script>", 1)
+	out = strings.Replace(out, nativeScriptPlaceholder, "<script>\nwindow.__PH_NATIVE_APP = true;\n"+js+"\n</script>", 1)
 	return out, nil
 }

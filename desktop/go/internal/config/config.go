@@ -14,7 +14,7 @@ import (
 
 const (
 	DefaultAppName = "Projecthoney Desktop"
-	DefaultVersion = "0.7.0-alpha"
+	DefaultVersion = "0.8.0-alpha"
 	DefaultCredits = "ARX"
 )
 
@@ -26,6 +26,10 @@ type AppConfig struct {
 	Host           string `json:"host"`
 	Port           int    `json:"port"`
 	OpenGUIOnStart bool   `json:"open_gui_on_start"`
+	AlwaysOnTop    bool   `json:"always_on_top"`
+	CompactMode    bool   `json:"compact_mode"`
+	WindowWidth    int    `json:"window_width"`
+	WindowHeight   int    `json:"window_height"`
 }
 
 // KeybindsConfig defines global safety and movement key bindings.
@@ -194,23 +198,40 @@ type GameplayConfig struct {
 	Tools        ToolsConfig      `json:"tools"`
 }
 
-// UpdatesConfig defines read-only GitHub Release update check preferences.
+// UpdatesConfig defines GitHub Release update check and BSS Wiki sync preferences.
 type UpdatesConfig struct {
 	Channel        string `json:"channel"`
 	CheckOnStartup bool   `json:"check_on_startup"`
+	AutoWikiSync   bool   `json:"auto_wiki_sync"`
+}
+
+// UIConfig defines theme, animated background, and backdrop dim settings.
+type UIConfig struct {
+	ThemePreset        string  `json:"theme_preset"`
+	AnimatedBackground string  `json:"animated_background"`
+	BgDimOpacity       float64 `json:"bg_dim_opacity"`
+}
+
+// RemoteDashboardConfig defines the optional password-protected remote status web server.
+type RemoteDashboardConfig struct {
+	Enabled  bool   `json:"enabled"`
+	BindHost string `json:"bind_host"`
+	Port     int    `json:"port"`
 }
 
 // Config is the root external JSON schema stored in desktop/config.json.
 type Config struct {
-	App           AppConfig               `json:"app"`
-	Keybinds      KeybindsConfig          `json:"keybinds"`
-	Safety        SafetyConfig            `json:"safety"`
-	Vision        VisionConfig            `json:"vision"`
-	ScreenRegions map[string]ScreenRegion `json:"screen_regions"`
-	Automation    AutomationConfig        `json:"automation"`
-	Presets       PresetsConfig           `json:"presets"`
-	Gameplay      GameplayConfig          `json:"gameplay"`
-	Updates       UpdatesConfig           `json:"updates"`
+	App             AppConfig               `json:"app"`
+	Keybinds        KeybindsConfig          `json:"keybinds"`
+	Safety          SafetyConfig            `json:"safety"`
+	Vision          VisionConfig            `json:"vision"`
+	ScreenRegions   map[string]ScreenRegion `json:"screen_regions"`
+	Automation      AutomationConfig        `json:"automation"`
+	Presets         PresetsConfig           `json:"presets"`
+	Gameplay        GameplayConfig          `json:"gameplay"`
+	Updates         UpdatesConfig           `json:"updates"`
+	UI              UIConfig                `json:"ui"`
+	RemoteDashboard RemoteDashboardConfig   `json:"remote_dashboard"`
 }
 
 var builtinPresetIDs = []string{
@@ -274,10 +295,10 @@ func defaultTokenCategoryToggles() map[string]bool {
 
 func defaultHotbarToys() map[string]HotbarToyConfig {
 	return map[string]HotbarToyConfig{
-		"snowflake":       {Enabled: false, Slot: 2, IntervalSec: 900},
+		"snowflake":       {Enabled: false, Slot: 2, IntervalSec: 180},
 		"micro_converter": {Enabled: false, Slot: 3, IntervalSec: 600},
-		"coconut":         {Enabled: false, Slot: 4, IntervalSec: 300},
-		"gumdrops":        {Enabled: false, Slot: 5, IntervalSec: 180},
+		"coconut":         {Enabled: false, Slot: 4, IntervalSec: 120},
+		"gumdrops":        {Enabled: false, Slot: 5, IntervalSec: 90},
 		"whirligig":       {Enabled: false, Slot: 6, IntervalSec: 300},
 	}
 }
@@ -285,43 +306,43 @@ func defaultHotbarToys() map[string]HotbarToyConfig {
 func defaultPresets() map[string]PresetEntry {
 	return map[string]PresetEntry{
 		"blue_pine_meta": {
-			Name:         "Blue Pine Meta",
+			Name:         "Blue Hive — Pine Tree Meta",
 			HiveColor:    "blue",
 			Field:        "Pine Tree",
 			Pattern:      "ai_gather",
 			PatternWidth: 5,
-			MoveSpeed:    28.0,
-			BeeCount:     45,
+			MoveSpeed:    31.0,
+			BeeCount:     50,
 			UpdatedAt:    "2026-12-29T00:00:00Z",
 		},
 		"red_scorch_precise": {
-			Name:         "Red Scorch Precise",
+			Name:         "Red Hive — Scorch-Saw & Precise",
 			HiveColor:    "red",
 			Field:        "Pepper",
 			Pattern:      "ai_gather",
-			PatternWidth: 6,
-			MoveSpeed:    28.0,
-			BeeCount:     45,
+			PatternWidth: 5,
+			MoveSpeed:    33.0,
+			BeeCount:     50,
 			UpdatedAt:    "2026-12-29T00:00:00Z",
 		},
 		"white_gummy_vector": {
-			Name:         "White Gummy Vector",
+			Name:         "White Hive — Gummyballer & Vector",
 			HiveColor:    "white",
-			Field:        "Coconut",
+			Field:        "Spider",
 			Pattern:      "ai_gather",
 			PatternWidth: 5,
-			MoveSpeed:    28.0,
+			MoveSpeed:    32.0,
 			BeeCount:     50,
 			UpdatedAt:    "2026-12-29T00:00:00Z",
 		},
 		"mixed_progression": {
-			Name:         "Mixed Progression",
+			Name:         "Mixed Hive — All-Round Progression",
 			HiveColor:    "mixed",
-			Field:        "Sunflower",
+			Field:        "Mountain Top",
 			Pattern:      "ai_gather",
 			PatternWidth: 5,
-			MoveSpeed:    26.0,
-			BeeCount:     30,
+			MoveSpeed:    28.0,
+			BeeCount:     35,
 			UpdatedAt:    "2026-12-29T00:00:00Z",
 		},
 	}
@@ -337,6 +358,10 @@ func Default() Config {
 			Host:           "127.0.0.1",
 			Port:           8787,
 			OpenGUIOnStart: true,
+			AlwaysOnTop:    false,
+			CompactMode:    true,
+			WindowWidth:    720,
+			WindowHeight:   500,
 		},
 		Keybinds: KeybindsConfig{
 			EmergencyStop: "F3",
@@ -491,7 +516,18 @@ func Default() Config {
 		},
 		Updates: UpdatesConfig{
 			Channel:        "alpha",
-			CheckOnStartup: false,
+			CheckOnStartup: true,
+			AutoWikiSync:   false,
+		},
+		UI: UIConfig{
+			ThemePreset:        "obsidian_amber",
+			AnimatedBackground: "none",
+			BgDimOpacity:       0.85,
+		},
+		RemoteDashboard: RemoteDashboardConfig{
+			Enabled:  false,
+			BindHost: "127.0.0.1",
+			Port:     8790,
 		},
 	}
 }
@@ -608,6 +644,12 @@ func (c *Config) Normalize() {
 	if strings.TrimSpace(c.App.Host) == "" {
 		c.App.Host = "127.0.0.1"
 	}
+	if c.App.WindowWidth == 0 {
+		c.App.WindowWidth = 720
+	}
+	if c.App.WindowHeight == 0 {
+		c.App.WindowHeight = 500
+	}
 	if strings.TrimSpace(c.Vision.CaptureSource) == "" {
 		c.Vision.CaptureSource = "roblox"
 	} else {
@@ -717,6 +759,27 @@ func (c *Config) Normalize() {
 	} else {
 		c.Updates.Channel = strings.ToLower(strings.TrimSpace(c.Updates.Channel))
 	}
+	if strings.TrimSpace(c.UI.ThemePreset) == "" {
+		c.UI.ThemePreset = "obsidian_amber"
+	} else {
+		c.UI.ThemePreset = strings.ToLower(strings.TrimSpace(c.UI.ThemePreset))
+	}
+	if strings.TrimSpace(c.UI.AnimatedBackground) == "" {
+		c.UI.AnimatedBackground = "none"
+	} else {
+		c.UI.AnimatedBackground = strings.ToLower(strings.TrimSpace(c.UI.AnimatedBackground))
+	}
+	if c.UI.BgDimOpacity == 0 {
+		c.UI.BgDimOpacity = 0.85
+	}
+	if strings.TrimSpace(c.RemoteDashboard.BindHost) == "" {
+		c.RemoteDashboard.BindHost = "127.0.0.1"
+	} else {
+		c.RemoteDashboard.BindHost = strings.TrimSpace(c.RemoteDashboard.BindHost)
+	}
+	if c.RemoteDashboard.Port == 0 {
+		c.RemoteDashboard.Port = 8790
+	}
 }
 
 // Validate checks bounds and required fields before applying or persisting config.
@@ -726,6 +789,12 @@ func (c Config) Validate() error {
 	}
 	if strings.TrimSpace(c.App.Host) == "" {
 		return errors.New("app.host must not be empty")
+	}
+	if c.App.WindowWidth < 520 || c.App.WindowWidth > 2560 {
+		return fmt.Errorf("app.window_width must be between 520 and 2560, got %d", c.App.WindowWidth)
+	}
+	if c.App.WindowHeight < 380 || c.App.WindowHeight > 1600 {
+		return fmt.Errorf("app.window_height must be between 380 and 1600, got %d", c.App.WindowHeight)
 	}
 	if strings.TrimSpace(c.Keybinds.EmergencyStop) == "" {
 		return errors.New("keybinds.emergency_stop must not be empty")
@@ -854,6 +923,27 @@ func (c Config) Validate() error {
 	case "alpha", "beta", "stable":
 	default:
 		return fmt.Errorf("updates.channel must be one of alpha, beta, stable; got %q", c.Updates.Channel)
+	}
+	switch strings.ToLower(strings.TrimSpace(c.UI.ThemePreset)) {
+	case "obsidian_amber", "midnight_blue", "crimson_scorch", "gummy_nebula", "emerald_clover":
+	default:
+		return fmt.Errorf("ui.theme_preset must be one of obsidian_amber, midnight_blue, crimson_scorch, gummy_nebula, emerald_clover; got %q", c.UI.ThemePreset)
+	}
+	switch strings.ToLower(strings.TrimSpace(c.UI.AnimatedBackground)) {
+	case "none", "honeycomb_pulse", "golden_particles":
+	default:
+		return fmt.Errorf("ui.animated_background must be one of none, honeycomb_pulse, golden_particles; got %q", c.UI.AnimatedBackground)
+	}
+	if c.UI.BgDimOpacity < 0.50 || c.UI.BgDimOpacity > 0.98 {
+		return fmt.Errorf("ui.bg_dim_opacity must be in [0.50, 0.98], got %v", c.UI.BgDimOpacity)
+	}
+	switch strings.TrimSpace(c.RemoteDashboard.BindHost) {
+	case "127.0.0.1", "0.0.0.0":
+	default:
+		return fmt.Errorf("remote_dashboard.bind_host must be 127.0.0.1 or 0.0.0.0; got %q", c.RemoteDashboard.BindHost)
+	}
+	if c.RemoteDashboard.Port < 1024 || c.RemoteDashboard.Port > 65535 {
+		return fmt.Errorf("remote_dashboard.port must be between 1024 and 65535, got %d", c.RemoteDashboard.Port)
 	}
 	return nil
 }

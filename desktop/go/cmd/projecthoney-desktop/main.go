@@ -130,6 +130,12 @@ func main() {
 	go inputCtrl.Run(ctx)
 	go hub.RunMonitor(ctx)
 
+	// Start optional password-protected remote dashboard only when enabled + local account configured.
+	hub.SyncRemoteDash()
+	if cfg.Updates.AutoWikiSync {
+		go hub.SyncWiki(ctx)
+	}
+
 	// Register global hotkeys (F3 emergency stop, F1 toggle pause, F2 toggle overlay) on Windows.
 	hk := hotkey.NewListener(cfg.Keybinds, hotkey.Callbacks{
 		OnEmergencyStop: func() {
@@ -181,6 +187,7 @@ func main() {
 			if sup != nil {
 				sup.Stop()
 			}
+			hub.Close()
 			log.Fatalf("failed to build embedded native UI HTML: %v", buildErr)
 		}
 
@@ -193,6 +200,7 @@ func main() {
 
 		hub.BroadcastShutdown()
 		triggerShutdown()
+		hub.Close()
 		_ = inputCtrl.ReleaseAll()
 		if sup != nil {
 			sup.Stop()
@@ -207,12 +215,14 @@ func main() {
 	// Headless loopback IPC server mode (CI, E2E tests, Linux/macOS dev).
 	webFS, err := uiassets.SubFS()
 	if err != nil {
+		hub.Close()
 		log.Fatalf("failed to mount embedded uiassets: %v", err)
 	}
 
 	addr := net.JoinHostPort(cfg.App.Host, strconv.Itoa(cfg.App.Port))
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
+		hub.Close()
 		log.Fatalf("failed to bind %s: %v", addr, err)
 	}
 	baseURL := "http://" + ln.Addr().String()
@@ -258,8 +268,9 @@ func main() {
 	case <-ctx.Done():
 	}
 
-	// Graceful teardown: stop input first, stop vision worker, close HTTP server.
+	// Graceful teardown: stop input first, stop vision worker, close hub/remote dashboard & HTTP server.
 	_ = inputCtrl.ReleaseAll()
+	hub.Close()
 	if sup != nil {
 		sup.Stop()
 	}

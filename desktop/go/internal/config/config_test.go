@@ -192,19 +192,31 @@ func TestCloneIsolation(t *testing.T) {
 }
 
 func TestVersionAndBuiltinPresets(t *testing.T) {
-	if DefaultVersion != "0.7.0-alpha" {
-		t.Fatalf("expected DefaultVersion 0.7.0-alpha, got %q", DefaultVersion)
+	if DefaultVersion != "0.8.0-alpha" {
+		t.Fatalf("expected DefaultVersion 0.8.0-alpha, got %q", DefaultVersion)
 	}
 	ids := BuiltinPresetIDs()
 	if len(ids) != 4 {
 		t.Fatalf("expected 4 built-in preset IDs, got %d (%v)", len(ids), ids)
 	}
 	cfg := Default()
+	if cfg.App.AlwaysOnTop || !cfg.App.CompactMode || cfg.App.WindowWidth != 720 || cfg.App.WindowHeight != 500 {
+		t.Fatalf("unexpected v0.8.0-alpha app defaults: %+v", cfg.App)
+	}
+	if !cfg.Updates.CheckOnStartup || cfg.Updates.AutoWikiSync {
+		t.Fatalf("unexpected v0.8.0-alpha updates defaults: %+v", cfg.Updates)
+	}
+	if cfg.UI.ThemePreset != "obsidian_amber" || cfg.UI.AnimatedBackground != "none" || cfg.UI.BgDimOpacity != 0.85 {
+		t.Fatalf("unexpected v0.8.0-alpha ui defaults: %+v", cfg.UI)
+	}
+	if cfg.RemoteDashboard.Enabled || cfg.RemoteDashboard.BindHost != "127.0.0.1" || cfg.RemoteDashboard.Port != 8790 {
+		t.Fatalf("unexpected v0.8.0-alpha remote_dashboard defaults: %+v", cfg.RemoteDashboard)
+	}
 	if cfg.Vision.ModelPath != "models/yolov8n_bss.onnx" || !cfg.Vision.OverlayEnabled || !cfg.Vision.LivePreviewEnabled {
-		t.Fatalf("unexpected v0.7.0-alpha vision defaults: %+v", cfg.Vision)
+		t.Fatalf("unexpected vision defaults: %+v", cfg.Vision)
 	}
 	if cfg.Automation.Pattern != "ai_gather" || cfg.Automation.HiveColor != "blue" || !cfg.Automation.AutoSprinkler || !cfg.Automation.DriftCompensation {
-		t.Fatalf("unexpected v0.7.0-alpha automation defaults: %+v", cfg.Automation)
+		t.Fatalf("unexpected automation defaults: %+v", cfg.Automation)
 	}
 	if len(cfg.Automation.TokenCategoryToggles) != 8 || len(cfg.Automation.HotbarToys) != 5 {
 		t.Fatalf("unexpected toggle/toy counts: toggles=%d toys=%d", len(cfg.Automation.TokenCategoryToggles), len(cfg.Automation.HotbarToys))
@@ -238,6 +250,32 @@ func TestVersionAndBuiltinPresets(t *testing.T) {
 	}
 }
 
+func TestDefaultMatchesDesktopConfigJSON(t *testing.T) {
+	diskPath := filepath.Join("..", "..", "..", "config.json")
+	diskCfg, err := Load(diskPath)
+	if err != nil {
+		t.Fatalf("Load(%s) failed: %v", diskPath, err)
+	}
+	def := Default()
+	if diskCfg.App != def.App || diskCfg.UI != def.UI || diskCfg.RemoteDashboard != def.RemoteDashboard || diskCfg.Updates != def.Updates {
+		t.Fatalf("desktop/config.json mismatch with Default(): disk=%+v/%+v/%+v/%+v def=%+v/%+v/%+v/%+v",
+			diskCfg.App, diskCfg.UI, diskCfg.RemoteDashboard, diskCfg.Updates,
+			def.App, def.UI, def.RemoteDashboard, def.Updates)
+	}
+	for id, want := range def.Presets.Saved {
+		got, ok := diskCfg.Presets.Saved[id]
+		if !ok || got != want {
+			t.Fatalf("preset %q mismatch: disk=%+v default=%+v", id, got, want)
+		}
+	}
+	for k, want := range def.Automation.HotbarToys {
+		got, ok := diskCfg.Automation.HotbarToys[k]
+		if !ok || got != want {
+			t.Fatalf("hotbar toy %q mismatch: disk=%+v default=%+v", k, got, want)
+		}
+	}
+}
+
 func TestLegacyV05JSONCompat(t *testing.T) {
 	legacy := []byte(`{
 		"app": {"name":"Projecthoney Desktop","version":"0.5.0-alpha","credits":"ARX","host":"127.0.0.1","port":8787,"open_gui_on_start":true},
@@ -259,7 +297,16 @@ func TestLegacyV05JSONCompat(t *testing.T) {
 		t.Fatalf("unexpected automation defaults: %+v", cfg.Automation)
 	}
 	if cfg.Automation.HiveColor != "blue" || cfg.Automation.SprinklerSlot != 1 || cfg.Automation.MaxDriftStuds != 18 || cfg.Automation.BackpackConvertPct != 95 {
-		t.Fatalf("unexpected v0.7 automation defaults on legacy load: %+v", cfg.Automation)
+		t.Fatalf("unexpected automation defaults on legacy load: %+v", cfg.Automation)
+	}
+	if cfg.App.WindowWidth != 720 || cfg.App.WindowHeight != 500 || !cfg.App.CompactMode || cfg.App.AlwaysOnTop {
+		t.Fatalf("unexpected v0.8 app defaults on legacy load: %+v", cfg.App)
+	}
+	if cfg.UI.ThemePreset != "obsidian_amber" || cfg.UI.AnimatedBackground != "none" || cfg.UI.BgDimOpacity != 0.85 {
+		t.Fatalf("unexpected v0.8 ui defaults on legacy load: %+v", cfg.UI)
+	}
+	if cfg.RemoteDashboard.Enabled || cfg.RemoteDashboard.BindHost != "127.0.0.1" || cfg.RemoteDashboard.Port != 8790 {
+		t.Fatalf("unexpected v0.8 remote defaults on legacy load: %+v", cfg.RemoteDashboard)
 	}
 	if len(cfg.Presets.Saved) != 4 || cfg.Presets.Active != "blue_pine_meta" {
 		t.Fatalf("expected 4 seeded presets on legacy load, got active=%q len=%d", cfg.Presets.Active, len(cfg.Presets.Saved))
@@ -267,7 +314,7 @@ func TestLegacyV05JSONCompat(t *testing.T) {
 	if len(cfg.Gameplay.Beesmas.Stations) != 9 || len(cfg.Gameplay.Dispensers.Items) != 7 {
 		t.Fatalf("unexpected gameplay defaults: stations=%d items=%d", len(cfg.Gameplay.Beesmas.Stations), len(cfg.Gameplay.Dispensers.Items))
 	}
-	if cfg.Updates.Channel != "alpha" || cfg.Updates.CheckOnStartup {
+	if cfg.Updates.Channel != "alpha" || !cfg.Updates.CheckOnStartup || cfg.Updates.AutoWikiSync {
 		t.Fatalf("unexpected updates defaults: %+v", cfg.Updates)
 	}
 }
@@ -320,11 +367,33 @@ func TestNormalizeStripsVicHopAndDeduplicates(t *testing.T) {
 	}
 }
 
+func TestNormalizeZeroV08Fields(t *testing.T) {
+	raw := []byte(`{"app":{"window_width":0,"window_height":0},"ui":{"bg_dim_opacity":0},"remote_dashboard":{"bind_host":"","port":0}}`)
+	cfg, err := ParseJSON(raw)
+	if err != nil {
+		t.Fatalf("ParseJSON failed: %v", err)
+	}
+	if cfg.App.WindowWidth != 720 || cfg.App.WindowHeight != 500 || cfg.UI.BgDimOpacity != 0.85 || cfg.RemoteDashboard.BindHost != "127.0.0.1" || cfg.RemoteDashboard.Port != 8790 {
+		t.Fatalf("zero fields did not normalize cleanly: app=%+v ui=%+v remote=%+v", cfg.App, cfg.UI, cfg.RemoteDashboard)
+	}
+}
+
 func TestValidationNewFieldsBounds(t *testing.T) {
 	cases := []struct {
 		name   string
 		mutate func(*Config)
 	}{
+		{"win_w_low", func(c *Config) { c.App.WindowWidth = 519 }},
+		{"win_w_high", func(c *Config) { c.App.WindowWidth = 2561 }},
+		{"win_h_low", func(c *Config) { c.App.WindowHeight = 379 }},
+		{"win_h_high", func(c *Config) { c.App.WindowHeight = 1601 }},
+		{"bad_theme_preset", func(c *Config) { c.UI.ThemePreset = "neon_purple" }},
+		{"bad_anim_bg", func(c *Config) { c.UI.AnimatedBackground = "matrix" }},
+		{"bg_dim_low", func(c *Config) { c.UI.BgDimOpacity = 0.49 }},
+		{"bg_dim_high", func(c *Config) { c.UI.BgDimOpacity = 0.99 }},
+		{"remote_bind_bad", func(c *Config) { c.RemoteDashboard.BindHost = "192.168.1.5" }},
+		{"remote_port_low", func(c *Config) { c.RemoteDashboard.Port = 80 }},
+		{"remote_port_high", func(c *Config) { c.RemoteDashboard.Port = 70000 }},
 		{"bad_capture_mode", func(c *Config) { c.Vision.CaptureMode = "dx9" }},
 		{"grace_low", func(c *Config) { c.Safety.DisconnectGraceSec = 14 }},
 		{"grace_high", func(c *Config) { c.Safety.DisconnectGraceSec = 601 }},

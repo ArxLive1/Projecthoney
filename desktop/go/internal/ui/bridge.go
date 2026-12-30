@@ -80,6 +80,28 @@ var allowedBridgeRoutes = map[string]map[string]bool{
 		http.MethodGet:  true,
 		http.MethodPost: true,
 	},
+	"/api/updates/stage": {
+		http.MethodPost: true,
+	},
+	"/api/updates/rollback": {
+		http.MethodPost: true,
+	},
+	"/api/wikisync/status": {
+		http.MethodGet: true,
+	},
+	"/api/wikisync/sync": {
+		http.MethodPost: true,
+	},
+	"/api/ui/background": {
+		http.MethodGet:  true,
+		http.MethodPost: true,
+	},
+	"/api/remote/status": {
+		http.MethodGet: true,
+	},
+	"/api/remote/toggle": {
+		http.MethodPost: true,
+	},
 	"/api/diagnostics/run": {
 		http.MethodGet:  true,
 		http.MethodPost: true,

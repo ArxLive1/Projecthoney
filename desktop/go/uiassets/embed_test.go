@@ -38,7 +38,7 @@ func TestBuildNativeHTML(t *testing.T) {
 
 	requiredTokens := []string{
 		"ARX",
-		"0.7.0-alpha",
+		"0.8.0-alpha",
 		"Dashboard",
 		"Gather &amp; Presets",
 		"Timers &amp; Beesmas",
@@ -49,6 +49,7 @@ func TestBuildNativeHTML(t *testing.T) {
 		"local-auth-lock-dialog",
 		"btn-autofix-all",
 		"switch-state-pill",
+		"window.__PH_NATIVE_APP = true;",
 		"__phBridgeCall",
 		"__phReceiveStatus",
 		"<style>",

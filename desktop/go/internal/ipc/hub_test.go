@@ -457,3 +457,130 @@ func TestSupervisorNeverPassesNoOverlay(t *testing.T) {
 		t.Fatalf("supervisor.go must never pass --no-overlay so F2/dynamic overlay toggles work")
 	}
 }
+
+func TestHubV08ThrottleDedupTopmostBgAndRemoteDash(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	cfg := config.Default()
+	hub := NewHub(cfg, cfgPath, nil)
+	defer hub.Close()
+
+	// 1. Always-on-top handler + persistence.
+	var gotTop []bool
+	hub.SetWindowTopmostHandler(func(top bool) {
+		gotTop = append(gotTop, top)
+	})
+	st := hub.SetAlwaysOnTop(true)
+	if !st.AlwaysOnTop || len(gotTop) != 1 || !gotTop[0] {
+		t.Fatalf("SetAlwaysOnTop(true) failed: snap=%v calls=%v", st.AlwaysOnTop, gotTop)
+	}
+	upd := hub.Config()
+	upd.App.AlwaysOnTop = false
+	if _, err := hub.UpdateConfig(upd); err != nil {
+		t.Fatalf("UpdateConfig failed: %v", err)
+	}
+	if len(gotTop) != 2 || gotTop[1] {
+		t.Fatalf("UpdateConfig did not invoke topmost handler on change: %v", gotTop)
+	}
+
+	// 2. Preview frame stripped from gameplay map + SubscribeNativeUI dedup + detections 200ms throttle.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	snaps := make(chan StatusSnapshot, 16)
+	go hub.SubscribeNativeUI(ctx, func(snap StatusSnapshot) {
+		select {
+		case snaps <- snap:
+		default:
+		}
+	})
+	// Drain initial snapshot.
+	select {
+	case <-snaps:
+	case <-time.After(time.Second):
+		t.Fatalf("timed out waiting for initial native UI snapshot")
+	}
+
+	preview := "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ=="
+	payload := `{"type":"detections","seq":1,"fps":30,"gameplay":{"active_task":"gather","preview_frame":"` + preview + `"},"objects":[]}`
+	hub.handleVisionMessage([]byte(payload))
+	hub.handleVisionMessage([]byte(`{"type":"detections","seq":2,"fps":30,"gameplay":{"active_task":"gather","preview_frame":"` + preview + `"},"objects":[]}`))
+	hub.handleVisionMessage([]byte(`{"type":"detections","seq":3,"fps":30,"gameplay":{"active_task":"gather","preview_frame":"` + preview + `"},"objects":[]}`))
+
+	// Wait briefly to confirm only 1 throttled detections push arrived for the burst of 3.
+	time.Sleep(80 * time.Millisecond)
+	received := 0
+	var firstSnap StatusSnapshot
+	for {
+		select {
+		case s := <-snaps:
+			if received == 0 {
+				firstSnap = s
+			}
+			received++
+		default:
+			goto drained
+		}
+	}
+drained:
+	if received != 1 {
+		t.Fatalf("expected 1 throttled UI push for 3 rapid detections, got %d", received)
+	}
+	if firstSnap.PreviewFrame != preview {
+		t.Fatalf("expected first snapshot to carry preview frame, got %q", firstSnap.PreviewFrame)
+	}
+	if _, dup := hub.Status().Gameplay["preview_frame"]; dup {
+		t.Fatalf("expected duplicate preview_frame stripped from gameplay map")
+	}
+
+	// Next push after throttle interval with identical preview must clear PreviewFrame in subscriber copy.
+	time.Sleep(210 * time.Millisecond)
+	hub.handleVisionMessage([]byte(`{"type":"detections","seq":4,"fps":30,"gameplay":{"active_task":"gather","preview_frame":"` + preview + `"},"objects":[]}`))
+	select {
+	case s := <-snaps:
+		if s.PreviewFrame != "" {
+			t.Fatalf("expected duplicate consecutive preview_frame omitted for native UI subscriber, got %q", s.PreviewFrame)
+		}
+	case <-time.After(time.Second):
+		t.Fatalf("timed out waiting for post-throttle snapshot")
+	}
+
+	// 3. UI background validation + persistence.
+	if err := hub.SetUIBackground("https://evil.example/bg.png"); err == nil {
+		t.Fatalf("expected non-data-URI background rejected")
+	}
+	big := "data:image/jpeg;base64," + string(bytes.Repeat([]byte("A"), maxUIBackgroundBytes))
+	if err := hub.SetUIBackground(big); err == nil {
+		t.Fatalf("expected oversized background rejected")
+	}
+	if err := hub.SetUIBackground(preview); err != nil {
+		t.Fatalf("SetUIBackground failed: %v", err)
+	}
+	if hub.UIBackground() != preview {
+		t.Fatalf("unexpected UIBackground: %q", hub.UIBackground())
+	}
+	if err := hub.SetUIBackground(""); err != nil {
+		t.Fatalf("clearing UIBackground failed: %v", err)
+	}
+
+	// 4. Remote dashboard refuses without auth, then starts & stops cleanly once auth is configured.
+	if _, _, err := hub.ToggleRemoteDash(true, "127.0.0.1", 18790); err == nil {
+		t.Fatalf("expected error enabling remote dashboard without local account")
+	}
+	if _, err := hub.AuthManager().Setup("TestUser", "", "StrongPass123!", false); err != nil {
+		t.Fatalf("auth setup failed: %v", err)
+	}
+	_, rst, err := hub.ToggleRemoteDash(true, "127.0.0.1", 0)
+	if err != nil {
+		// Port 0 isn't persisted by validation (1024..65535); test valid high port via direct server or high port.
+		_, rst, err = hub.ToggleRemoteDash(true, "127.0.0.1", 18791)
+		if err != nil {
+			t.Fatalf("ToggleRemoteDash enable failed: %v", err)
+		}
+	}
+	if rst["running"] != true {
+		t.Fatalf("expected remote dashboard running=true, got %+v", rst)
+	}
+	hub.Close()
+	if hub.RemoteDashStatus()["running"] != false {
+		t.Fatalf("expected remote dashboard stopped after hub.Close()")
+	}
+}

@@ -705,7 +705,8 @@ func (c *Controller) stepOnce(now time.Time) {
 	c.mu.Unlock()
 
 	if estop || state != "running" {
-		if estop || state == "paused_focus_loss" || cfg.Safety.ReleaseInputsOnPause || state == "idle" {
+		if (estop || state == "paused_focus_loss" || cfg.Safety.ReleaseInputsOnPause || state == "idle") &&
+			(c.backend.MouseDownState() || len(c.backend.HeldKeys()) > 0) {
 			_ = c.backend.ReleaseAll()
 		}
 		c.mu.Lock()
