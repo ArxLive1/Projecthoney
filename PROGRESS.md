@@ -40,9 +40,17 @@
   - [x] Fixed `desktop/tests/test_vision_detector_onnx.py` & `desktop/tests/test_e2e_full_v07.py`; bumped `revmacro/server.py`
   - [x] Added `desktop/tests/test_e2e_full_v08.py` and `desktop/tests/test_ui_browser_clicks.py` (Playwright Chrome at `720×500` & `560×400` + WebView2 RPC fallback)
   - [x] Updated `.github/workflows/desktop.yml`, `.github/workflows/release.yml`, `.github/ISSUE_TEMPLATE/bug_report.yml`, `README.md`, `INSTALL.md`, `desktop/README.md`, `CHANGELOG.md`, `ROADMAP.md`, `PROGRESS.md`
-  - [ ] Local Go/Python/Playwright/Build/PE/Self-test verification
-  - [ ] Push `backup/v0.7.0-alpha-stable`, commit & push `main`, verify Windows CI green
-  - [ ] Tag & publish `v0.8.0-alpha` pre-release, verify assets, delete superseded `v0.7.0-alpha` release/tag
+  - [x] Local Go (`12/12` tested packages `-race`), Python (`desktop/tests/` `80 passed, 1 skipped` incl. `test_e2e_full_v07.py` & `test_e2e_full_v08.py`; `tests/` `38 passed`), Playwright Chrome (`4 passed` at `720×500` & `560×400` + WebView2 RPC fallback), PyInstaller (`135.73 MiB` standalone), PE header (`Subsystem=2`, `.rsrc`), isolated `--self-test` (`version="0.8.0-alpha"`, `onnx_model_bundled=true`) green
+  - [x] Pushed `backup/v0.7.0-alpha-stable` (`f3c3bf7`), committed & pushed `a6e1cfe` to `main`, Windows CI green ([`desktop.yml` #52760675990](https://github.com/ArxLive1/Projecthoney/actions/runs/52760675990))
+  - [x] Tagged & published pre-release [`v0.8.0-alpha`](https://github.com/ArxLive1/Projecthoney/releases/tag/v0.8.0-alpha) (`86f5cad` -> `a6e1cfe`) via [`release.yml` #52761111967](https://github.com/ArxLive1/Projecthoney/actions/runs/52761111967) & [`desktop.yml` #52761112047](https://github.com/ArxLive1/Projecthoney/actions/runs/52761112047) (ONLY `Projecthoney-Desktop-Windows-x64.zip` `100,520,603` bytes + `SHA256SUMS.txt` `103` bytes); superseded `v0.7.0-alpha` release/tag deleted while all 3 backup branches remain intact
+
+## Current Milestone Summary (`v0.8.0-alpha`)
+
+- **Release Commit:** `a6e1cfe` (`a6e1cfeaf22793c0eab81c7b42a66fd1fc3ee2a9`)
+- **Annotated Tag:** `v0.8.0-alpha` (`86f5cadb2621bc59023452464ae588f9516ee059` -> `a6e1cfe`)
+- **Pre-Release:** [`v0.8.0-alpha`](https://github.com/ArxLive1/Projecthoney/releases/tag/v0.8.0-alpha) (`isDraft: false`, `isPrerelease: true`; `Projecthoney-Desktop-Windows-x64.zip` `100,520,603` bytes + `SHA256SUMS.txt` `103` bytes)
+- **CI Runs:** [`desktop.yml` #52760675990](https://github.com/ArxLive1/Projecthoney/actions/runs/52760675990) (`success`, `2m7s`), [`desktop.yml` #52761112047](https://github.com/ArxLive1/Projecthoney/actions/runs/52761112047) (`success`, `2m45s`), [`release.yml` #52761111967](https://github.com/ArxLive1/Projecthoney/actions/runs/52761111967) (`success`, `1m54s`)
+- **Local Test Totals:** Go `12/12` tested packages `-race`, `desktop/tests/` `80 passed, 1 skipped`, Playwright Chrome `4 passed`, `tests/` `38 passed`
 
 ## Previous Milestone Summary (`v0.7.0-alpha`)
 
