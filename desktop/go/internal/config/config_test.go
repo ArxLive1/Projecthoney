@@ -192,8 +192,8 @@ func TestCloneIsolation(t *testing.T) {
 }
 
 func TestVersionAndBuiltinPresets(t *testing.T) {
-	if DefaultVersion != "0.8.0-alpha" {
-		t.Fatalf("expected DefaultVersion 0.8.0-alpha, got %q", DefaultVersion)
+	if DefaultVersion != "0.8.1-alpha" {
+		t.Fatalf("expected DefaultVersion 0.8.1-alpha, got %q", DefaultVersion)
 	}
 	ids := BuiltinPresetIDs()
 	if len(ids) != 4 {
@@ -201,16 +201,19 @@ func TestVersionAndBuiltinPresets(t *testing.T) {
 	}
 	cfg := Default()
 	if cfg.App.AlwaysOnTop || !cfg.App.CompactMode || cfg.App.WindowWidth != 720 || cfg.App.WindowHeight != 500 {
-		t.Fatalf("unexpected v0.8.0-alpha app defaults: %+v", cfg.App)
+		t.Fatalf("unexpected v0.8.1-alpha app defaults: %+v", cfg.App)
 	}
 	if !cfg.Updates.CheckOnStartup || cfg.Updates.AutoWikiSync {
-		t.Fatalf("unexpected v0.8.0-alpha updates defaults: %+v", cfg.Updates)
+		t.Fatalf("unexpected v0.8.1-alpha updates defaults: %+v", cfg.Updates)
 	}
-	if cfg.UI.ThemePreset != "obsidian_amber" || cfg.UI.AnimatedBackground != "none" || cfg.UI.BgDimOpacity != 0.85 {
-		t.Fatalf("unexpected v0.8.0-alpha ui defaults: %+v", cfg.UI)
+	if cfg.UI.ThemePreset != "obsidian_amber" || cfg.UI.AnimatedBackground != "none" || cfg.UI.BgDimOpacity != 0.85 ||
+		cfg.UI.CustomAccent != "#f59e0b" || !cfg.UI.AutoThemeAccent || cfg.UI.FontVibe != "clean_sans" ||
+		cfg.UI.AnimSpeed != 1.0 || cfg.UI.AnimIntensity != 1.0 || cfg.UI.CardOpacity != 0.88 ||
+		!cfg.UI.TranslucentCards || !cfg.UI.GlowEffects || !cfg.UI.EcoPauseOnFocus {
+		t.Fatalf("unexpected v0.8.1-alpha ui defaults: %+v", cfg.UI)
 	}
 	if cfg.RemoteDashboard.Enabled || cfg.RemoteDashboard.BindHost != "127.0.0.1" || cfg.RemoteDashboard.Port != 8790 {
-		t.Fatalf("unexpected v0.8.0-alpha remote_dashboard defaults: %+v", cfg.RemoteDashboard)
+		t.Fatalf("unexpected v0.8.1-alpha remote_dashboard defaults: %+v", cfg.RemoteDashboard)
 	}
 	if cfg.Vision.ModelPath != "models/yolov8n_bss.onnx" || !cfg.Vision.OverlayEnabled || !cfg.Vision.LivePreviewEnabled {
 		t.Fatalf("unexpected vision defaults: %+v", cfg.Vision)
@@ -302,8 +305,11 @@ func TestLegacyV05JSONCompat(t *testing.T) {
 	if cfg.App.WindowWidth != 720 || cfg.App.WindowHeight != 500 || !cfg.App.CompactMode || cfg.App.AlwaysOnTop {
 		t.Fatalf("unexpected v0.8 app defaults on legacy load: %+v", cfg.App)
 	}
-	if cfg.UI.ThemePreset != "obsidian_amber" || cfg.UI.AnimatedBackground != "none" || cfg.UI.BgDimOpacity != 0.85 {
-		t.Fatalf("unexpected v0.8 ui defaults on legacy load: %+v", cfg.UI)
+	if cfg.UI.ThemePreset != "obsidian_amber" || cfg.UI.AnimatedBackground != "none" || cfg.UI.BgDimOpacity != 0.85 ||
+		cfg.UI.CustomAccent != "#f59e0b" || !cfg.UI.AutoThemeAccent || cfg.UI.FontVibe != "clean_sans" ||
+		cfg.UI.AnimSpeed != 1.0 || cfg.UI.AnimIntensity != 1.0 || cfg.UI.CardOpacity != 0.88 ||
+		!cfg.UI.TranslucentCards || !cfg.UI.GlowEffects || !cfg.UI.EcoPauseOnFocus {
+		t.Fatalf("unexpected v0.8.1 ui defaults on legacy load: %+v", cfg.UI)
 	}
 	if cfg.RemoteDashboard.Enabled || cfg.RemoteDashboard.BindHost != "127.0.0.1" || cfg.RemoteDashboard.Port != 8790 {
 		t.Fatalf("unexpected v0.8 remote defaults on legacy load: %+v", cfg.RemoteDashboard)
@@ -368,13 +374,79 @@ func TestNormalizeStripsVicHopAndDeduplicates(t *testing.T) {
 }
 
 func TestNormalizeZeroV08Fields(t *testing.T) {
-	raw := []byte(`{"app":{"window_width":0,"window_height":0},"ui":{"bg_dim_opacity":0},"remote_dashboard":{"bind_host":"","port":0}}`)
+	raw := []byte(`{"app":{"window_width":0,"window_height":0},"ui":{"bg_dim_opacity":0,"custom_accent":"","font_vibe":"","anim_speed":0,"anim_intensity":0,"card_opacity":0},"remote_dashboard":{"bind_host":"","port":0}}`)
 	cfg, err := ParseJSON(raw)
 	if err != nil {
 		t.Fatalf("ParseJSON failed: %v", err)
 	}
-	if cfg.App.WindowWidth != 720 || cfg.App.WindowHeight != 500 || cfg.UI.BgDimOpacity != 0.85 || cfg.RemoteDashboard.BindHost != "127.0.0.1" || cfg.RemoteDashboard.Port != 8790 {
+	if cfg.App.WindowWidth != 720 || cfg.App.WindowHeight != 500 ||
+		cfg.UI.BgDimOpacity != 0.85 || cfg.UI.CustomAccent != "#f59e0b" ||
+		cfg.UI.FontVibe != "clean_sans" || cfg.UI.AnimSpeed != 1.0 ||
+		cfg.UI.AnimIntensity != 1.0 || cfg.UI.CardOpacity != 0.88 ||
+		cfg.RemoteDashboard.BindHost != "127.0.0.1" || cfg.RemoteDashboard.Port != 8790 {
 		t.Fatalf("zero fields did not normalize cleanly: app=%+v ui=%+v remote=%+v", cfg.App, cfg.UI, cfg.RemoteDashboard)
+	}
+}
+
+func TestUIConfigAllEnumsAndV08Compat(t *testing.T) {
+	allAnimBgs := []string{
+		"none", "liquid_gold_silk", "glass_bokeh", "honeycomb_pulse", "golden_particles",
+		"pollen_bees", "hive_mind_neural", "saturn_orrery", "earth_horizon",
+		"nebula_star_shower", "sky_lanterns", "sakura_twilight", "rain_on_glass",
+		"coder_stream", "circuit_nodes", "roblox_obby_studs", "custom_sprites",
+	}
+	if len(allAnimBgs) != 17 {
+		t.Fatalf("expected 17 animated_background values, got %d", len(allAnimBgs))
+	}
+	for _, bg := range allAnimBgs {
+		cfg := Default()
+		cfg.UI.AnimatedBackground = bg
+		if err := cfg.Validate(); err != nil {
+			t.Fatalf("animated_background %q rejected: %v", bg, err)
+		}
+	}
+
+	allFontVibes := []string{
+		"clean_sans", "coder_mono", "hacker_term", "cyber_display", "playful_round", "retro_arcade",
+	}
+	if len(allFontVibes) != 6 {
+		t.Fatalf("expected 6 font_vibe values, got %d", len(allFontVibes))
+	}
+	for _, fv := range allFontVibes {
+		cfg := Default()
+		cfg.UI.FontVibe = fv
+		if err := cfg.Validate(); err != nil {
+			t.Fatalf("font_vibe %q rejected: %v", fv, err)
+		}
+	}
+
+	// Backward-compat JSON from v0.8.0-alpha omitting new ui fields keeps true defaults.
+	v08 := []byte(`{"app":{"version":"0.8.0-alpha"},"ui":{"theme_preset":"midnight_blue","animated_background":"honeycomb_pulse","bg_dim_opacity":0.80}}`)
+	cfg, err := ParseJSON(v08)
+	if err != nil {
+		t.Fatalf("ParseJSON rejected v0.8.0-alpha config: %v", err)
+	}
+	if cfg.UI.ThemePreset != "midnight_blue" || cfg.UI.AnimatedBackground != "honeycomb_pulse" || cfg.UI.BgDimOpacity != 0.80 {
+		t.Fatalf("existing v0.8.0-alpha ui fields lost: %+v", cfg.UI)
+	}
+	if !cfg.UI.AutoThemeAccent || !cfg.UI.TranslucentCards || !cfg.UI.GlowEffects || !cfg.UI.EcoPauseOnFocus {
+		t.Fatalf("omitted v0.8.1 boolean ui fields should default true: %+v", cfg.UI)
+	}
+	if cfg.UI.CustomAccent != "#f59e0b" || cfg.UI.FontVibe != "clean_sans" || cfg.UI.AnimSpeed != 1.0 || cfg.UI.AnimIntensity != 1.0 || cfg.UI.CardOpacity != 0.88 {
+		t.Fatalf("omitted v0.8.1 ui fields did not get defaults: %+v", cfg.UI)
+	}
+
+	// Explicit false booleans and uppercase hex accent normalization persist cleanly.
+	explicit := []byte(`{"ui":{"custom_accent":"#AB12EF","auto_theme_accent":false,"translucent_cards":false,"glow_effects":false,"eco_pause_on_focus":false,"bg_dim_opacity":0.20,"anim_speed":3.0,"anim_intensity":2.0,"card_opacity":0.45}}`)
+	cfg2, err := ParseJSON(explicit)
+	if err != nil {
+		t.Fatalf("ParseJSON rejected valid boundary ui config: %v", err)
+	}
+	if cfg2.UI.CustomAccent != "#ab12ef" {
+		t.Fatalf("expected lowercased custom_accent #ab12ef, got %q", cfg2.UI.CustomAccent)
+	}
+	if cfg2.UI.AutoThemeAccent || cfg2.UI.TranslucentCards || cfg2.UI.GlowEffects || cfg2.UI.EcoPauseOnFocus {
+		t.Fatalf("explicit false booleans were overwritten: %+v", cfg2.UI)
 	}
 }
 
@@ -389,8 +461,19 @@ func TestValidationNewFieldsBounds(t *testing.T) {
 		{"win_h_high", func(c *Config) { c.App.WindowHeight = 1601 }},
 		{"bad_theme_preset", func(c *Config) { c.UI.ThemePreset = "neon_purple" }},
 		{"bad_anim_bg", func(c *Config) { c.UI.AnimatedBackground = "matrix" }},
-		{"bg_dim_low", func(c *Config) { c.UI.BgDimOpacity = 0.49 }},
+		{"bg_dim_low", func(c *Config) { c.UI.BgDimOpacity = 0.19 }},
 		{"bg_dim_high", func(c *Config) { c.UI.BgDimOpacity = 0.99 }},
+		{"accent_short", func(c *Config) { c.UI.CustomAccent = "#fff" }},
+		{"accent_no_hash", func(c *Config) { c.UI.CustomAccent = "f59e0b" }},
+		{"accent_bad_hex", func(c *Config) { c.UI.CustomAccent = "#gggggg" }},
+		{"accent_long", func(c *Config) { c.UI.CustomAccent = "#1234567" }},
+		{"bad_font_vibe", func(c *Config) { c.UI.FontVibe = "comic_sans" }},
+		{"anim_speed_low", func(c *Config) { c.UI.AnimSpeed = 0.24 }},
+		{"anim_speed_high", func(c *Config) { c.UI.AnimSpeed = 3.01 }},
+		{"anim_intensity_low", func(c *Config) { c.UI.AnimIntensity = 0.24 }},
+		{"anim_intensity_high", func(c *Config) { c.UI.AnimIntensity = 2.01 }},
+		{"card_opacity_low", func(c *Config) { c.UI.CardOpacity = 0.44 }},
+		{"card_opacity_high", func(c *Config) { c.UI.CardOpacity = 1.01 }},
 		{"remote_bind_bad", func(c *Config) { c.RemoteDashboard.BindHost = "192.168.1.5" }},
 		{"remote_port_low", func(c *Config) { c.RemoteDashboard.Port = 80 }},
 		{"remote_port_high", func(c *Config) { c.RemoteDashboard.Port = 70000 }},

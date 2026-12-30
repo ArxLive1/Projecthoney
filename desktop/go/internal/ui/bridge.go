@@ -96,6 +96,10 @@ var allowedBridgeRoutes = map[string]map[string]bool{
 		http.MethodGet:  true,
 		http.MethodPost: true,
 	},
+	"/api/ui/sprites": {
+		http.MethodGet:  true,
+		http.MethodPost: true,
+	},
 	"/api/remote/status": {
 		http.MethodGet: true,
 	},

@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 echo "============================================================"
-echo "  Projecthoney v0.8.0-alpha (Credits: ARX)"
+echo "  Projecthoney v0.8.1-alpha (Credits: ARX)"
 echo "  100% Local External Automation — No Injection"
 echo "============================================================"
 

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,7 +15,7 @@ import (
 
 const (
 	DefaultAppName = "Projecthoney Desktop"
-	DefaultVersion = "0.8.0-alpha"
+	DefaultVersion = "0.8.1-alpha"
 	DefaultCredits = "ARX"
 )
 
@@ -205,11 +206,20 @@ type UpdatesConfig struct {
 	AutoWikiSync   bool   `json:"auto_wiki_sync"`
 }
 
-// UIConfig defines theme, animated background, and backdrop dim settings.
+// UIConfig defines theme, animated background, typography, glassmorphism, and backdrop settings.
 type UIConfig struct {
 	ThemePreset        string  `json:"theme_preset"`
 	AnimatedBackground string  `json:"animated_background"`
 	BgDimOpacity       float64 `json:"bg_dim_opacity"`
+	CustomAccent       string  `json:"custom_accent"`
+	AutoThemeAccent    bool    `json:"auto_theme_accent"`
+	FontVibe           string  `json:"font_vibe"`
+	AnimSpeed          float64 `json:"anim_speed"`
+	AnimIntensity      float64 `json:"anim_intensity"`
+	CardOpacity        float64 `json:"card_opacity"`
+	TranslucentCards   bool    `json:"translucent_cards"`
+	GlowEffects        bool    `json:"glow_effects"`
+	EcoPauseOnFocus    bool    `json:"eco_pause_on_focus"`
 }
 
 // RemoteDashboardConfig defines the optional password-protected remote status web server.
@@ -523,6 +533,15 @@ func Default() Config {
 			ThemePreset:        "obsidian_amber",
 			AnimatedBackground: "none",
 			BgDimOpacity:       0.85,
+			CustomAccent:       "#f59e0b",
+			AutoThemeAccent:    true,
+			FontVibe:           "clean_sans",
+			AnimSpeed:          1.0,
+			AnimIntensity:      1.0,
+			CardOpacity:        0.88,
+			TranslucentCards:   true,
+			GlowEffects:        true,
+			EcoPauseOnFocus:    true,
 		},
 		RemoteDashboard: RemoteDashboardConfig{
 			Enabled:  false,
@@ -772,6 +791,25 @@ func (c *Config) Normalize() {
 	if c.UI.BgDimOpacity == 0 {
 		c.UI.BgDimOpacity = 0.85
 	}
+	if strings.TrimSpace(c.UI.CustomAccent) == "" {
+		c.UI.CustomAccent = "#f59e0b"
+	} else {
+		c.UI.CustomAccent = strings.ToLower(strings.TrimSpace(c.UI.CustomAccent))
+	}
+	if strings.TrimSpace(c.UI.FontVibe) == "" {
+		c.UI.FontVibe = "clean_sans"
+	} else {
+		c.UI.FontVibe = strings.ToLower(strings.TrimSpace(c.UI.FontVibe))
+	}
+	if c.UI.AnimSpeed == 0 {
+		c.UI.AnimSpeed = 1.0
+	}
+	if c.UI.AnimIntensity == 0 {
+		c.UI.AnimIntensity = 1.0
+	}
+	if c.UI.CardOpacity == 0 {
+		c.UI.CardOpacity = 0.88
+	}
 	if strings.TrimSpace(c.RemoteDashboard.BindHost) == "" {
 		c.RemoteDashboard.BindHost = "127.0.0.1"
 	} else {
@@ -780,6 +818,23 @@ func (c *Config) Normalize() {
 	if c.RemoteDashboard.Port == 0 {
 		c.RemoteDashboard.Port = 8790
 	}
+}
+
+func inRange(v, minVal, maxVal float64) bool {
+	return !math.IsNaN(v) && !math.IsInf(v, 0) && v >= minVal && v <= maxVal
+}
+
+func isValidHexColor(s string) bool {
+	if len(s) != 7 || s[0] != '#' {
+		return false
+	}
+	for i := 1; i < 7; i++ {
+		b := s[i]
+		if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')) {
+			return false
+		}
+	}
+	return true
 }
 
 // Validate checks bounds and required fields before applying or persisting config.
@@ -930,12 +985,32 @@ func (c Config) Validate() error {
 		return fmt.Errorf("ui.theme_preset must be one of obsidian_amber, midnight_blue, crimson_scorch, gummy_nebula, emerald_clover; got %q", c.UI.ThemePreset)
 	}
 	switch strings.ToLower(strings.TrimSpace(c.UI.AnimatedBackground)) {
-	case "none", "honeycomb_pulse", "golden_particles":
+	case "none", "liquid_gold_silk", "glass_bokeh", "honeycomb_pulse", "golden_particles",
+		"pollen_bees", "hive_mind_neural", "saturn_orrery", "earth_horizon",
+		"nebula_star_shower", "sky_lanterns", "sakura_twilight", "rain_on_glass",
+		"coder_stream", "circuit_nodes", "roblox_obby_studs", "custom_sprites":
 	default:
-		return fmt.Errorf("ui.animated_background must be one of none, honeycomb_pulse, golden_particles; got %q", c.UI.AnimatedBackground)
+		return fmt.Errorf("ui.animated_background is invalid: got %q", c.UI.AnimatedBackground)
 	}
-	if c.UI.BgDimOpacity < 0.50 || c.UI.BgDimOpacity > 0.98 {
-		return fmt.Errorf("ui.bg_dim_opacity must be in [0.50, 0.98], got %v", c.UI.BgDimOpacity)
+	if !inRange(c.UI.BgDimOpacity, 0.20, 0.98) {
+		return fmt.Errorf("ui.bg_dim_opacity must be in [0.20, 0.98], got %v", c.UI.BgDimOpacity)
+	}
+	if !isValidHexColor(strings.TrimSpace(c.UI.CustomAccent)) {
+		return fmt.Errorf("ui.custom_accent must be a 7-char hex color (#RRGGBB), got %q", c.UI.CustomAccent)
+	}
+	switch strings.ToLower(strings.TrimSpace(c.UI.FontVibe)) {
+	case "clean_sans", "coder_mono", "hacker_term", "cyber_display", "playful_round", "retro_arcade":
+	default:
+		return fmt.Errorf("ui.font_vibe must be one of clean_sans, coder_mono, hacker_term, cyber_display, playful_round, retro_arcade; got %q", c.UI.FontVibe)
+	}
+	if !inRange(c.UI.AnimSpeed, 0.25, 3.0) {
+		return fmt.Errorf("ui.anim_speed must be in [0.25, 3.0], got %v", c.UI.AnimSpeed)
+	}
+	if !inRange(c.UI.AnimIntensity, 0.25, 2.0) {
+		return fmt.Errorf("ui.anim_intensity must be in [0.25, 2.0], got %v", c.UI.AnimIntensity)
+	}
+	if !inRange(c.UI.CardOpacity, 0.45, 1.0) {
+		return fmt.Errorf("ui.card_opacity must be in [0.45, 1.0], got %v", c.UI.CardOpacity)
 	}
 	switch strings.TrimSpace(c.RemoteDashboard.BindHost) {
 	case "127.0.0.1", "0.0.0.0":

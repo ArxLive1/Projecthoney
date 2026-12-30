@@ -7,7 +7,7 @@
   Created &amp; Credited to <strong>ARX</strong></p>
 
   <p>
-    <a href="https://github.com/ArxLive1/Projecthoney/releases/latest"><img src="https://img.shields.io/badge/Release-v0.8.0--alpha-e6a937?style=for-the-badge&logo=github&logoColor=141311" alt="Latest Release v0.8.0-alpha"></a>
+    <a href="https://github.com/ArxLive1/Projecthoney/releases/latest"><img src="https://img.shields.io/badge/Release-v0.8.1--alpha-e6a937?style=for-the-badge&logo=github&logoColor=141311" alt="Latest Release v0.8.1-alpha"></a>
     <img src="https://img.shields.io/badge/Platform-Windows%20Native%20Alpha-25221d?style=for-the-badge" alt="Platform Windows Native Alpha">
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-46c496?style=for-the-badge" alt="MIT License"></a>
     <img src="https://img.shields.io/badge/Safety-100%25%20External%20%C2%B7%20Zero%20Injection-1f7a53?style=for-the-badge" alt="100% External Zero Injection">
@@ -15,7 +15,7 @@
   </p>
 
   <p>
-    <a href="https://github.com/ArxLive1/Projecthoney/releases/latest"><strong>Download v0.8.0-alpha</strong></a> ·
+    <a href="https://github.com/ArxLive1/Projecthoney/releases/latest"><strong>Download v0.8.1-alpha</strong></a> ·
     <a href="INSTALL.md"><strong>Beginner Setup Guide</strong></a> ·
     <a href="desktop/README.md"><strong>Desktop App Guide</strong></a> ·
     <a href="ROADMAP.md"><strong>Roadmap</strong></a> ·
@@ -25,7 +25,7 @@
 </div>
 
 > [!IMPORTANT]
-> **Work in progress — Native desktop apps are still in Alpha (`v0.8.0-alpha`).** Only the native Windows desktop package (`Projecthoney-Desktop-Windows-x64.zip` + `SHA256SUMS.txt`) ships during Alpha (native macOS &amp; Linux desktop builds coming later). Stable backups are preserved on branches [`backup/v0.5.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.5.0-alpha-stable), [`backup/v0.6.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.6.0-alpha-stable), and [`backup/v0.7.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.7.0-alpha-stable). See [`ROADMAP.md`](ROADMAP.md) for upcoming features.
+> **Work in progress — Native desktop apps are still in Alpha (`v0.8.1-alpha`).** Only the native Windows desktop package (`Projecthoney-Desktop-Windows-x64.zip` + `SHA256SUMS.txt`) ships during Alpha (native macOS &amp; Linux desktop builds coming later). Stable backups are preserved on branches [`backup/v0.5.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.5.0-alpha-stable), [`backup/v0.6.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.6.0-alpha-stable), [`backup/v0.7.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.7.0-alpha-stable), and [`backup/v0.8.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.8.0-alpha-stable). See [`ROADMAP.md`](ROADMAP.md) for upcoming features.
 
 > [!NOTE]
 > **100% External Automation:** Projecthoney uses OS screen capture and keyboard/mouse input only — **zero Roblox client modification, zero DLL/memory injection, zero Roblox cookies, and zero paid cloud API keys**. Found a bug or have an idea? Open an [Issue](https://github.com/ArxLive1/Projecthoney/issues/new/choose).
@@ -63,16 +63,12 @@
 
 ---
 
-## Highlights (`v0.8.0-alpha` — Click Fix, Compact 720×500 Window, Staging/Rollback, Wiki Sync, Themes &amp; Remote Dashboard)
+## Highlights (`v0.8.1-alpha` — 16 Multi-Niche Animations, GIF/WebP/Video Backdrops, Floating Stickers &amp; Appearance Studio)
 
-- **Click-Safety &amp; WebView2 RPC Fixes:** Hidden tabs &amp; background layers never block clicks (`pointer-events: none`); direct WebView2 `postMessage` RPC wire fallback eliminates async bind races; `dataset.sig` guards prevent DOM churn; dedicated-thread Win32 overlay gates to focused/running states with `RGN_DIFF` window cutouts.
-- **Compact Revolution-Sized Window (`720×500`) &amp; Always on Top:** Single-row compact header + tablist (min `560×400`), **Revo Size (`720×500`)** quick button, and live **On Top** Green/Red switch in both header and **Settings**.
-- **Local Update Staging, SHA-256 Verification &amp; Rollback:** Downloads &amp; verifies `SHA256SUMS.txt` + archive (blocking mismatches, zip-slip, and symlinks), backs up existing files preserving `config.json`, writes `apply-staged-update.bat`, and offers 1-click **Rollback Last Update**.
-- **Smart Update Notifications:** In-app notification bar displaying urgency (`optional`, `game_patch`, `critical_fix`), version, recommendation summary, **Stage Update**, and persistent **Dismiss**.
-- **Bee Swarm Wiki &amp; Cross-Macro Sync:** Pulls BSS Fandom Wiki patch/Beesmas status and cross-references `nosyliam/revolution-macro` &amp; `NatroTeam/NatroMacro` release tags (with offline 2026 Beesmas baseline fallback).
-- **5 Themes, Animated Backgrounds &amp; Custom Upload:** `light-dark()` theme presets (`obsidian_amber`, `midnight_blue`, `crimson_scorch`, `gummy_nebula`, `emerald_clover`), reduced-motion-safe CSS animations, dim slider (`0.50–0.98`), and client-side compressed JPEG upload (≤ 120 KB).
-- **Password-Protected Remote Progress Dashboard:** Optional mobile-ready web dashboard authenticated against strictly on-device local credentials (HMAC-SHA256 `HttpOnly` cookie, rate-limited login, live summary &amp; **F3 Emergency Stop**).
-- **Core v0.7 Capabilities Included:** Hive AI Gather (`Blue`/`Red`/`White`/`Mixed`), bundled `yolov8n_bss.onnx` + OpenCV fusion, `PrintWindow` black-screen fallback, live camera preview, Green/Red switches, 12-check Auto-Doctor with 1-click Auto-Fix, and optional PBKDF2-HMAC-SHA256 on-device app lock.
+- **16 Multi-Niche Low-Memory Background Animations (6 Categories):** **Pro Studio** (`Liquid Gold Silk`, `Glass Bokeh Lounge`), **Bee Swarm** (`Honeycomb Pulse`, `Golden Pollen`, `Pollen & Busy Bees`, `Hive Mind Neural`), **Space** (`Saturn Orrery`, `Earth Horizon Orbit`, `Nebula & Star Shower`), **Cozy** (`Sky & River Lanterns`, `Sakura Twilight`, `Midnight Rain on Glass`), **Coder** (`Monokai/Matrix Stream`, `PCB Circuit Pulse`), and **Roblox &amp; Custom** (`Obby Studs & Pads`, `Custom Floating Sprites`).
+- **Memory-Safe Animated Backdrops &amp; 4 Floating Stickers:** Disk-backed animated **GIF, WebP, PNG, JPEG, WebM &amp; MP4** backdrop uploads (≤ 8 MB raw, zero steady-state Go RAM bloat, Blob URL lifecycle cleanup) plus up to **4 Custom Floating PNG/GIF Stickers** (≤ 512 KB each) layered behind transparent cards (SVG/HTML/external URLs rejected).
+- **Offline-Safe Appearance Studio:** 6 offline system font vibes, custom accent color picker + 6 swatches, speed/density/glass-opacity sliders, **Pause/Play Motion** button (WCAG 2.2.2) + `prefers-reduced-motion` support, and **Eco-Pause When Roblox Focused** (0% background CPU while farming).
+- **Core v0.8 / v0.7 Capabilities Included:** Click-safety &amp; WebView2 RPC fixes, compact `720×500` window with **Always on Top**, local SHA-256 update staging &amp; rollback, Smart Update banner, Bee Swarm Wiki &amp; cross-macro sync, 5 `light-dark()` themes, password-protected Remote Progress Dashboard, Hive AI Gather (`Blue`/`Red`/`White`/`Mixed`), bundled `yolov8n_bss.onnx` + OpenCV fusion, `PrintWindow` fallback, Green/Red switches, 12-check Auto-Doctor, and optional PBKDF2-HMAC-SHA256 on-device app lock.
 
 ---
 
@@ -155,7 +151,7 @@ Projecthoney/
 ├── CONTRIBUTING.md            # How to contribute & run checks
 ├── SECURITY.md                # Privacy, .env vault & anti-leak policy
 ├── LICENSE                    # MIT License (Copyright ARX)
-├── desktop/                   # Native Windows WebView2 app (v0.8.0-alpha)
+├── desktop/                   # Native Windows WebView2 app (v0.8.1-alpha)
 │   ├── assets/                # 3-honeycomb logo (.svg/.png/.ico) & DPI manifest
 │   ├── models/                # Bundled yolov8n_bss.onnx + classes metadata
 │   ├── go/                    # Go backend, localauth, diagnostics, AI controller & 6-tab UI

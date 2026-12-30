@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -35,15 +36,22 @@ const (
 	StatePausedFocusLoss  = "paused_focus_loss"
 	StateEmergencyStopped = "emergency_stopped"
 
-	maxLogEntries        = 200
-	uiChannelCap         = 1
-	visionChanCap        = 8
-	uiBroadcastInt       = 250 * time.Millisecond
-	detUIThrottleInt     = 200 * time.Millisecond
-	maxPreviewFrameLen   = 200 * 1024
-	maxUIBackgroundBytes = 256 * 1024
-	previewFrameDataURI  = "data:image/jpeg;base64,"
-	uiBackgroundFileName = "ui_background.json"
+	maxLogEntries            = 200
+	uiChannelCap             = 1
+	visionChanCap            = 8
+	uiBroadcastInt           = 250 * time.Millisecond
+	detUIThrottleInt         = 200 * time.Millisecond
+	maxPreviewFrameLen       = 200 * 1024
+	maxUIBackgroundRawBytes  = 8 << 20
+	maxUIBackgroundBytes     = 11 << 20
+	maxUISprites             = 4
+	maxUISpriteRawBytes      = 512 * 1024
+	maxUISpriteDataURILen    = (maxUISpriteRawBytes*4)/3 + 128
+	previewFrameDataURI      = "data:image/jpeg;base64,"
+	uiBackgroundFileName     = "ui_background.json"
+	uiBackgroundBinFileName  = "ui_background.bin"
+	uiBackgroundMetaFileName = "ui_background_meta.json"
+	uiSpritesFileName        = "ui_sprites.json"
 
 	pipeScannerInitBuf = 64 * 1024
 	pipeScannerMaxBuf  = 2 * 1024 * 1024
@@ -110,6 +118,7 @@ type visionClient struct {
 	writeMu   sync.Mutex
 	writeLine func([]byte) error
 	sendCh    chan []byte
+	closedCh  chan struct{}
 }
 
 func (vc *visionClient) send(payload []byte) error {
@@ -129,11 +138,14 @@ type nativeUISub struct {
 
 // Hub coordinates config, safety state machine, input controller, Roblox window state, and IPC clients.
 type Hub struct {
-	configPath string
-	bgPath     string
-	inputCtrl  *input.Controller
-	shutdownFn func()
-	locateFn   func(titles, procs []string) window.WindowInfo
+	configPath  string
+	bgPath      string
+	bgBinPath   string
+	bgMetaPath  string
+	spritesPath string
+	inputCtrl   *input.Controller
+	shutdownFn  func()
+	locateFn    func(titles, procs []string) window.WindowInfo
 
 	authMu sync.RWMutex
 	auth   *localauth.Manager
@@ -143,6 +155,12 @@ type Hub struct {
 
 	remoteMu   sync.Mutex
 	remoteDash *remotedash.Server
+
+	mediaMu      sync.RWMutex
+	uiBgMime     string
+	uiBgSize     int
+	uiBgMemRaw   []byte   // in-memory fallback only when dataDir == ""
+	uiSpritesMem []string // in-memory fallback only when dataDir == ""
 
 	mu               sync.RWMutex
 	cfg              config.Config
@@ -167,7 +185,6 @@ type Hub struct {
 	gameplay         map[string]any
 	visionHealth     map[string]any
 	previewFrame     string
-	uiBgDataURI      string
 	models           []map[string]any
 	updateStatus     map[string]any
 	wikiReport       *wikisync.Report
@@ -216,9 +233,15 @@ func NewHub(cfg config.Config, configPath string, inputCtrl *input.Controller) *
 	dataDir := resolveDataDir(configPath)
 	wikiCachePath := ""
 	bgPath := ""
+	bgBinPath := ""
+	bgMetaPath := ""
+	spritesPath := ""
 	if dataDir != "" {
 		wikiCachePath = filepath.Join(dataDir, wikisync.DefaultCacheFileName)
 		bgPath = filepath.Join(dataDir, uiBackgroundFileName)
+		bgBinPath = filepath.Join(dataDir, uiBackgroundBinFileName)
+		bgMetaPath = filepath.Join(dataDir, uiBackgroundMetaFileName)
+		spritesPath = filepath.Join(dataDir, uiSpritesFileName)
 	}
 	wikiClient := wikisync.NewClient(wikiCachePath)
 	cachedWiki := wikiClient.LoadCached()
@@ -226,6 +249,9 @@ func NewHub(cfg config.Config, configPath string, inputCtrl *input.Controller) *
 	h := &Hub{
 		configPath:    configPath,
 		bgPath:        bgPath,
+		bgBinPath:     bgBinPath,
+		bgMetaPath:    bgMetaPath,
+		spritesPath:   spritesPath,
 		inputCtrl:     inputCtrl,
 		locateFn:      window.LocateRobloxWindow,
 		auth:          newDefaultAuthManager(configPath),
@@ -390,76 +416,340 @@ type uiBgRecord struct {
 	UpdatedAt string `json:"updated_at"`
 }
 
+type uiBgMeta struct {
+	Mime      string `json:"mime"`
+	Size      int    `json:"size"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+type uiSpritesRecord struct {
+	Sprites   []string `json:"sprites"`
+	UpdatedAt string   `json:"updated_at"`
+}
+
+var allowedUIBackgroundPrefixes = map[string]string{
+	"data:image/gif;base64,":  "image/gif",
+	"data:image/webp;base64,": "image/webp",
+	"data:image/png;base64,":  "image/png",
+	"data:image/jpeg;base64,": "image/jpeg",
+	"data:image/jpg;base64,":  "image/jpeg",
+	"data:video/webm;base64,": "video/webm",
+	"data:video/mp4;base64,":  "video/mp4",
+}
+
+var allowedUISpritePrefixes = map[string]string{
+	"data:image/png;base64,":  "image/png",
+	"data:image/gif;base64,":  "image/gif",
+	"data:image/webp;base64,": "image/webp",
+	"data:image/jpeg;base64,": "image/jpeg",
+	"data:image/jpg;base64,":  "image/jpeg",
+}
+
+func isAllowedUIBackgroundMime(mime string) bool {
+	switch mime {
+	case "image/gif", "image/webp", "image/png", "image/jpeg", "video/webm", "video/mp4":
+		return true
+	default:
+		return false
+	}
+}
+
+func canonicalUIBackgroundMime(mime string) string {
+	norm := strings.ToLower(strings.TrimSpace(mime))
+	if norm == "image/jpg" {
+		return "image/jpeg"
+	}
+	return norm
+}
+
+func parseAllowlistedDataURI(dataURI string, allowlist map[string]string, maxStringLen, maxRawBytes int, label string) (string, []byte, error) {
+	trimmed := strings.TrimSpace(dataURI)
+	if trimmed == "" {
+		return "", nil, fmt.Errorf("%s data URI is empty", label)
+	}
+	if len(trimmed) > maxStringLen {
+		return "", nil, fmt.Errorf("%s exceeds %d byte encoded limit (%d bytes)", label, maxStringLen, len(trimmed))
+	}
+	commaIdx := strings.IndexByte(trimmed, ',')
+	if commaIdx < 0 {
+		return "", nil, fmt.Errorf("%s must be an allowlisted base64 data URI", label)
+	}
+	prefix := strings.ToLower(trimmed[:commaIdx+1])
+	canonMime, ok := allowlist[prefix]
+	if !ok {
+		return "", nil, fmt.Errorf("%s MIME type or encoding is not allowed (must be allowlisted base64 data URI)", label)
+	}
+	b64 := strings.TrimSpace(trimmed[commaIdx+1:])
+	if b64 == "" {
+		return "", nil, fmt.Errorf("%s base64 payload is empty", label)
+	}
+	raw, err := base64.StdEncoding.DecodeString(b64)
+	if err != nil {
+		return "", nil, fmt.Errorf("%s contains invalid base64 payload: %w", label, err)
+	}
+	if len(raw) == 0 {
+		return "", nil, fmt.Errorf("%s decoded payload is empty", label)
+	}
+	if len(raw) > maxRawBytes {
+		return "", nil, fmt.Errorf("%s decoded size exceeds %d byte limit (%d bytes)", label, maxRawBytes, len(raw))
+	}
+	return canonMime, raw, nil
+}
+
 func (h *Hub) loadUIBackground() {
+	if h.bgMetaPath == "" || h.bgBinPath == "" {
+		return
+	}
+	// Primary format: ui_background_meta.json + ui_background.bin (metadata only in RAM).
+	if metaBytes, err := os.ReadFile(h.bgMetaPath); err == nil {
+		var meta uiBgMeta
+		if json.Unmarshal(metaBytes, &meta) == nil {
+			canonMime := canonicalUIBackgroundMime(meta.Mime)
+			if isAllowedUIBackgroundMime(canonMime) {
+				if info, statErr := os.Stat(h.bgBinPath); statErr == nil && !info.IsDir() && info.Size() > 0 && info.Size() <= maxUIBackgroundRawBytes {
+					h.mediaMu.Lock()
+					h.uiBgMime = canonMime
+					h.uiBgSize = int(info.Size())
+					h.uiBgMemRaw = nil
+					h.mediaMu.Unlock()
+					return
+				}
+			}
+		}
+	}
+
+	// Legacy migration: ui_background.json -> ui_background.bin + ui_background_meta.json.
 	if h.bgPath == "" {
 		return
 	}
-	data, err := os.ReadFile(h.bgPath)
+	legacyBytes, err := os.ReadFile(h.bgPath)
 	if err != nil {
 		return
 	}
 	var rec uiBgRecord
-	if err := json.Unmarshal(data, &rec); err != nil {
+	if err := json.Unmarshal(legacyBytes, &rec); err != nil {
 		return
 	}
-	trimmed := strings.TrimSpace(rec.DataURI)
-	if trimmed != "" && strings.HasPrefix(trimmed, "data:image/") && len(trimmed) <= maxUIBackgroundBytes {
-		h.mu.Lock()
-		h.uiBgDataURI = trimmed
-		h.mu.Unlock()
+	canonMime, raw, err := parseAllowlistedDataURI(rec.DataURI, allowedUIBackgroundPrefixes, maxUIBackgroundBytes, maxUIBackgroundRawBytes, "background media")
+	if err != nil {
+		return
 	}
+	updatedAt := strings.TrimSpace(rec.UpdatedAt)
+	if updatedAt == "" {
+		updatedAt = time.Now().UTC().Format(time.RFC3339)
+	}
+	if err := saveAtomicPrivateBytes(h.bgBinPath, raw); err != nil {
+		return
+	}
+	meta := uiBgMeta{
+		Mime:      canonMime,
+		Size:      len(raw),
+		UpdatedAt: updatedAt,
+	}
+	if err := saveAtomicPrivateJSON(h.bgMetaPath, meta); err != nil {
+		return
+	}
+	_ = os.Remove(h.bgPath)
+	h.mediaMu.Lock()
+	h.uiBgMime = canonMime
+	h.uiBgSize = len(raw)
+	h.uiBgMemRaw = nil
+	h.mediaMu.Unlock()
 }
 
-// UIBackground returns the saved custom UI background image data URI (or empty string).
+// UIBackgroundMeta returns the saved custom UI background MIME type and raw byte size without reading media bytes.
+func (h *Hub) UIBackgroundMeta() (mime string, size int) {
+	h.mediaMu.RLock()
+	defer h.mediaMu.RUnlock()
+	return h.uiBgMime, h.uiBgSize
+}
+
+// UIBackgroundRaw reads the raw custom UI background bytes and canonical MIME type on demand from disk (or memory fallback).
+func (h *Hub) UIBackgroundRaw() ([]byte, string, error) {
+	h.mediaMu.RLock()
+	defer h.mediaMu.RUnlock()
+	if h.uiBgSize == 0 || h.uiBgMime == "" {
+		return nil, "", os.ErrNotExist
+	}
+	if h.bgBinPath == "" {
+		if len(h.uiBgMemRaw) == 0 {
+			return nil, "", os.ErrNotExist
+		}
+		cp := make([]byte, len(h.uiBgMemRaw))
+		copy(cp, h.uiBgMemRaw)
+		return cp, h.uiBgMime, nil
+	}
+	data, err := os.ReadFile(h.bgBinPath)
+	if err != nil {
+		return nil, "", err
+	}
+	if len(data) == 0 {
+		return nil, "", os.ErrNotExist
+	}
+	return data, h.uiBgMime, nil
+}
+
+// UIBackground reads the saved custom UI background media on demand and returns a canonical data URI (or empty string).
 func (h *Hub) UIBackground() string {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	return h.uiBgDataURI
+	raw, mime, err := h.UIBackgroundRaw()
+	if err != nil || len(raw) == 0 || mime == "" {
+		return ""
+	}
+	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(raw)
 }
 
-// SetUIBackground validates (data:image/ prefix, <= 256 KB) and persists or clears the UI background image.
+// SetUIBackground validates (allowlisted image/video base64 data URI, <= 8 MiB decoded) and persists or clears backdrop media.
 func (h *Hub) SetUIBackground(dataURI string) error {
 	trimmed := strings.TrimSpace(dataURI)
 	if trimmed == "" {
-		if h.bgPath != "" {
-			if err := os.Remove(h.bgPath); err != nil && !os.IsNotExist(err) {
-				return fmt.Errorf("remove ui background: %w", err)
+		h.mediaMu.Lock()
+		if h.bgBinPath != "" {
+			if err := os.Remove(h.bgBinPath); err != nil && !os.IsNotExist(err) {
+				h.mediaMu.Unlock()
+				return fmt.Errorf("remove ui background bin: %w", err)
 			}
 		}
-		h.mu.Lock()
-		h.uiBgDataURI = ""
-		h.mu.Unlock()
+		if h.bgMetaPath != "" {
+			if err := os.Remove(h.bgMetaPath); err != nil && !os.IsNotExist(err) {
+				h.mediaMu.Unlock()
+				return fmt.Errorf("remove ui background meta: %w", err)
+			}
+		}
+		if h.bgPath != "" {
+			if err := os.Remove(h.bgPath); err != nil && !os.IsNotExist(err) {
+				h.mediaMu.Unlock()
+				return fmt.Errorf("remove legacy ui background: %w", err)
+			}
+		}
+		h.uiBgMime = ""
+		h.uiBgSize = 0
+		h.uiBgMemRaw = nil
+		h.mediaMu.Unlock()
 		h.AddLog("info", "Custom UI background cleared")
 		return nil
 	}
-	if !strings.HasPrefix(trimmed, "data:image/") {
-		return fmt.Errorf("background image must be a data:image/ URI")
+
+	canonMime, raw, err := parseAllowlistedDataURI(trimmed, allowedUIBackgroundPrefixes, maxUIBackgroundBytes, maxUIBackgroundRawBytes, "background media")
+	if err != nil {
+		return err
 	}
-	if len(trimmed) > maxUIBackgroundBytes {
-		return fmt.Errorf("background image exceeds %d byte limit (%d bytes)", maxUIBackgroundBytes, len(trimmed))
-	}
-	if h.bgPath != "" {
-		rec := uiBgRecord{
-			DataURI:   trimmed,
+
+	h.mediaMu.Lock()
+	if h.bgBinPath != "" && h.bgMetaPath != "" {
+		if err := saveAtomicPrivateBytes(h.bgBinPath, raw); err != nil {
+			h.mediaMu.Unlock()
+			return fmt.Errorf("save ui background bin: %w", err)
+		}
+		meta := uiBgMeta{
+			Mime:      canonMime,
+			Size:      len(raw),
 			UpdatedAt: time.Now().UTC().Format(time.RFC3339),
 		}
-		if err := saveAtomicPrivateJSON(h.bgPath, rec); err != nil {
-			return fmt.Errorf("save ui background: %w", err)
+		if err := saveAtomicPrivateJSON(h.bgMetaPath, meta); err != nil {
+			h.mediaMu.Unlock()
+			return fmt.Errorf("save ui background meta: %w", err)
 		}
+		if h.bgPath != "" {
+			_ = os.Remove(h.bgPath)
+		}
+		h.uiBgMime = canonMime
+		h.uiBgSize = len(raw)
+		h.uiBgMemRaw = nil
+	} else {
+		h.uiBgMime = canonMime
+		h.uiBgSize = len(raw)
+		h.uiBgMemRaw = raw
 	}
-	h.mu.Lock()
-	h.uiBgDataURI = trimmed
-	h.mu.Unlock()
+	h.mediaMu.Unlock()
 	h.AddLog("info", "Custom UI background updated")
 	return nil
 }
 
-func saveAtomicPrivateJSON(path string, v any) error {
-	payload, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return err
+// UISprites reads custom floating sprites on demand from disk (or memory fallback), always returning a non-nil slice.
+func (h *Hub) UISprites() []string {
+	h.mediaMu.RLock()
+	defer h.mediaMu.RUnlock()
+	if h.spritesPath == "" {
+		if len(h.uiSpritesMem) == 0 {
+			return []string{}
+		}
+		out := make([]string, len(h.uiSpritesMem))
+		copy(out, h.uiSpritesMem)
+		return out
 	}
-	payload = append(payload, '\n')
+	data, err := os.ReadFile(h.spritesPath)
+	if err != nil {
+		return []string{}
+	}
+	var rec uiSpritesRecord
+	if err := json.Unmarshal(data, &rec); err != nil || len(rec.Sprites) == 0 {
+		return []string{}
+	}
+	out := make([]string, 0, len(rec.Sprites))
+	for _, s := range rec.Sprites {
+		if len(out) >= maxUISprites {
+			break
+		}
+		canonMime, raw, err := parseAllowlistedDataURI(s, allowedUISpritePrefixes, maxUISpriteDataURILen, maxUISpriteRawBytes, "custom sprite")
+		if err != nil {
+			continue
+		}
+		out = append(out, "data:"+canonMime+";base64,"+base64.StdEncoding.EncodeToString(raw))
+	}
+	return out
+}
+
+// SetUISprites validates (up to 4 image sprites, <= 512 KiB decoded each, no SVG) and persists or clears ui_sprites.json.
+func (h *Hub) SetUISprites(sprites []string) ([]string, error) {
+	if len(sprites) == 0 {
+		h.mediaMu.Lock()
+		if h.spritesPath != "" {
+			if err := os.Remove(h.spritesPath); err != nil && !os.IsNotExist(err) {
+				h.mediaMu.Unlock()
+				return nil, fmt.Errorf("remove ui sprites: %w", err)
+			}
+		}
+		h.uiSpritesMem = nil
+		h.mediaMu.Unlock()
+		h.AddLog("info", "Custom UI sprites cleared")
+		return []string{}, nil
+	}
+	if len(sprites) > maxUISprites {
+		return nil, fmt.Errorf("maximum of %d custom sprites allowed (got %d)", maxUISprites, len(sprites))
+	}
+	clean := make([]string, 0, len(sprites))
+	for i, s := range sprites {
+		canonMime, raw, err := parseAllowlistedDataURI(s, allowedUISpritePrefixes, maxUISpriteDataURILen, maxUISpriteRawBytes, fmt.Sprintf("custom sprite %d", i+1))
+		if err != nil {
+			return nil, err
+		}
+		clean = append(clean, "data:"+canonMime+";base64,"+base64.StdEncoding.EncodeToString(raw))
+	}
+
+	h.mediaMu.Lock()
+	if h.spritesPath != "" {
+		rec := uiSpritesRecord{
+			Sprites:   clean,
+			UpdatedAt: time.Now().UTC().Format(time.RFC3339),
+		}
+		if err := saveAtomicPrivateJSON(h.spritesPath, rec); err != nil {
+			h.mediaMu.Unlock()
+			return nil, fmt.Errorf("save ui sprites: %w", err)
+		}
+		h.uiSpritesMem = nil
+	} else {
+		cp := make([]string, len(clean))
+		copy(cp, clean)
+		h.uiSpritesMem = cp
+	}
+	h.mediaMu.Unlock()
+	h.AddLog("info", fmt.Sprintf("Custom UI sprites updated (%d)", len(clean)))
+	out := make([]string, len(clean))
+	copy(out, clean)
+	return out, nil
+}
+
+func saveAtomicPrivateBytes(path string, payload []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -492,6 +782,15 @@ func saveAtomicPrivateJSON(path string, v any) error {
 	}
 	cleanup = false
 	return nil
+}
+
+func saveAtomicPrivateJSON(path string, v any) error {
+	payload, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	payload = append(payload, '\n')
+	return saveAtomicPrivateBytes(path, payload)
 }
 
 func (h *Hub) buildRemoteSummary() remotedash.Summary {
@@ -1568,9 +1867,54 @@ func (h *Hub) checkLiveWindowFocus() {
 	}
 }
 
-// BroadcastShutdown asks connected vision workers to exit cleanly.
+const shutdownFlushTimeout = 500 * time.Millisecond
+
+// BroadcastShutdown asks connected vision workers to exit cleanly, flushing directly
+// and waiting briefly for clean disconnect so callers do not tear down the socket first.
 func (h *Hub) BroadcastShutdown() {
-	h.broadcastVision(map[string]any{"type": "shutdown"})
+	data, err := json.Marshal(map[string]any{"type": "shutdown"})
+	if err != nil {
+		return
+	}
+	h.clientsMu.RLock()
+	clients := make([]*visionClient, 0, len(h.visionClients))
+	for vc := range h.visionClients {
+		clients = append(clients, vc)
+	}
+	h.clientsMu.RUnlock()
+	if len(clients) == 0 {
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), shutdownFlushTimeout)
+	defer cancel()
+
+	var wg sync.WaitGroup
+	done := make(chan struct{})
+	for _, vc := range clients {
+		wg.Add(1)
+		go func(c *visionClient) {
+			defer wg.Done()
+			if err := c.send(data); err != nil {
+				return
+			}
+			if c.closedCh != nil {
+				select {
+				case <-c.closedCh:
+				case <-ctx.Done():
+				}
+			}
+		}(vc)
+	}
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
 }
 
 func (h *Hub) broadcastStateUpdate(state string, estop bool, win window.WindowInfo) {
@@ -1710,6 +2054,7 @@ func (h *Hub) registerVisionClient(writeLine func([]byte) error, label string) (
 	vc := &visionClient{
 		writeLine: writeLine,
 		sendCh:    make(chan []byte, visionChanCap),
+		closedCh:  make(chan struct{}),
 	}
 	h.clientsMu.Lock()
 	h.visionClients[vc] = struct{}{}
@@ -1736,7 +2081,12 @@ func (h *Hub) registerVisionClient(writeLine func([]byte) error, label string) (
 
 func (h *Hub) unregisterVisionClient(vc *visionClient) int {
 	h.clientsMu.Lock()
-	delete(h.visionClients, vc)
+	if _, ok := h.visionClients[vc]; ok {
+		delete(h.visionClients, vc)
+		if vc.closedCh != nil {
+			close(vc.closedCh)
+		}
+	}
 	remaining := len(h.visionClients)
 	h.clientsMu.Unlock()
 	return remaining

@@ -1,4 +1,4 @@
-"""Tests for v0.8.0-alpha bundled ONNX model, pure-Win32/headless overlay, preview, and AI Gather.
+"""Tests for v0.8.1-alpha bundled ONNX model, pure-Win32/headless overlay, preview, and AI Gather.
 
 Credits: ARX
 """
@@ -316,7 +316,7 @@ def test_worker_self_test_bundled_onnx_and_preview_roundtrip(tmp_path: Path) -> 
     assert proc.returncode == 0, f"stderr={proc.stderr!r}\nstdout={proc.stdout!r}"
     st = json.loads(proc.stdout.strip())
     assert st["status"] == "ok"
-    assert st["version"] == __version__ == "0.8.0-alpha"
+    assert st["version"] == __version__ == "0.8.1-alpha"
     assert st["onnx_model_bundled"] is True
     assert "yolov8n_bss.onnx" in st["loaded_models"]
     assert st["overlay_backend"] in ("headless", "win32_gdi")

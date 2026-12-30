@@ -45,7 +45,7 @@ func TestBridgeCallAllRoutes(t *testing.T) {
 	srv, hub := newTestBridgeServer(t)
 	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`[{"tag_name":"v0.8.1-alpha","name":"Release 0.8.1-alpha","draft":false,"prerelease":true,"assets":[{"name":"Projecthoney-Desktop-Windows-x64.zip","browser_download_url":"https://example.test/app.zip"},{"name":"SHA256SUMS.txt","browser_download_url":"https://example.test/sums.txt"}]}]`))
+		_, _ = w.Write([]byte(`[{"tag_name":"v0.8.2-alpha","name":"Release 0.8.2-alpha","draft":false,"prerelease":true,"assets":[{"name":"Projecthoney-Desktop-Windows-x64.zip","browser_download_url":"https://example.test/app.zip"},{"name":"SHA256SUMS.txt","browser_download_url":"https://example.test/sums.txt"}]}]`))
 	}))
 	defer gh.Close()
 	srv.SetUpdaterBaseURL(gh.URL)
@@ -195,7 +195,7 @@ func TestBridgeCallAllRoutes(t *testing.T) {
 		t.Fatalf("GET /api/updates/check failed: %v", err)
 	}
 	updGet := res.(map[string]any)
-	if updGet["ok"] != true || updGet["update_available"] != true || updGet["latest_version"] != "0.8.1-alpha" {
+	if updGet["ok"] != true || updGet["update_available"] != true || updGet["latest_version"] != "0.8.2-alpha" {
 		t.Fatalf("unexpected GET update response: %+v", updGet)
 	}
 	res, err = srv.BridgeCall("/api/updates/check", "POST", `{"channel":"stable"}`)
@@ -210,18 +210,42 @@ func TestBridgeCallAllRoutes(t *testing.T) {
 		t.Fatalf("expected cached update_status in hub, got %+v", hub.Status().UpdateStatus)
 	}
 
-	// 10. GET /api/wikisync/status, GET/POST /api/ui/background, GET /api/remote/status
+	// 10. GET /api/wikisync/status, GET/POST /api/ui/background, GET/POST /api/ui/sprites, GET /api/remote/status
 	res, err = srv.BridgeCall("/api/wikisync/status", "GET", "")
 	if err != nil || res.(map[string]any)["ok"] != true {
 		t.Fatalf("GET /api/wikisync/status failed: res=%+v err=%v", res, err)
 	}
 	res, err = srv.BridgeCall("/api/ui/background", "POST", `{"data_uri":"data:image/jpeg;base64,/9j/4AAQ"}`)
-	if err != nil || res.(map[string]any)["data_uri"] != "data:image/jpeg;base64,/9j/4AAQ" {
-		t.Fatalf("POST /api/ui/background failed: res=%+v err=%v", res, err)
+	if err != nil {
+		t.Fatalf("POST /api/ui/background failed: %v", err)
+	}
+	bgPost := res.(map[string]any)
+	if bgPost["has_media"] != true || bgPost["mime"] != "image/jpeg" || bgPost["size"] != float64(6) || bgPost["data_uri"] != "data:image/jpeg;base64,/9j/4AAQ" {
+		t.Fatalf("POST /api/ui/background unexpected response: %+v", bgPost)
 	}
 	res, err = srv.BridgeCall("/api/ui/background", "GET", "")
-	if err != nil || res.(map[string]any)["data_uri"] != "data:image/jpeg;base64,/9j/4AAQ" {
-		t.Fatalf("GET /api/ui/background failed: res=%+v err=%v", res, err)
+	if err != nil {
+		t.Fatalf("GET /api/ui/background failed: %v", err)
+	}
+	bgGet := res.(map[string]any)
+	if bgGet["has_media"] != true || bgGet["mime"] != "image/jpeg" || bgGet["size"] != float64(6) || bgGet["data_uri"] != "data:image/jpeg;base64,/9j/4AAQ" {
+		t.Fatalf("GET /api/ui/background unexpected response: %+v", bgGet)
+	}
+	res, err = srv.BridgeCall("/api/ui/sprites", "GET", "")
+	if err != nil || res.(map[string]any)["count"] != float64(0) {
+		t.Fatalf("GET /api/ui/sprites initial failed: res=%+v err=%v", res, err)
+	}
+	res, err = srv.BridgeCall("/api/ui/sprites", "POST", `{"sprites":["data:image/png;base64,AQID","data:image/gif;base64,BAUG"]}`)
+	if err != nil || res.(map[string]any)["count"] != float64(2) {
+		t.Fatalf("POST /api/ui/sprites failed: res=%+v err=%v", res, err)
+	}
+	res, err = srv.BridgeCall("/api/ui/sprites", "GET", "")
+	if err != nil || res.(map[string]any)["count"] != float64(2) {
+		t.Fatalf("GET /api/ui/sprites after set failed: res=%+v err=%v", res, err)
+	}
+	res, err = srv.BridgeCall("/api/ui/sprites", "POST", `{"sprites":[]}`)
+	if err != nil || res.(map[string]any)["count"] != float64(0) {
+		t.Fatalf("POST /api/ui/sprites clear failed: res=%+v err=%v", res, err)
 	}
 	res, err = srv.BridgeCall("/api/remote/status", "GET", "")
 	if err != nil || res.(map[string]any)["ok"] != true {
@@ -260,6 +284,12 @@ func TestBridgeCallAllRoutes(t *testing.T) {
 	}
 	if _, err := srv.BridgeCall("/api/control", "POST", `{"action":"start"}`); err == nil || !strings.Contains(strings.ToLower(err.Error()), "locked") {
 		t.Fatalf("expected locked error on bridge /api/control start, got %v", err)
+	}
+	if _, err := srv.BridgeCall("/api/ui/background", "POST", `{"data_uri":"data:image/png;base64,AQID"}`); err == nil || !strings.Contains(strings.ToLower(err.Error()), "locked") {
+		t.Fatalf("expected locked error on bridge /api/ui/background POST, got %v", err)
+	}
+	if _, err := srv.BridgeCall("/api/ui/sprites", "POST", `{"sprites":["data:image/png;base64,AQID"]}`); err == nil || !strings.Contains(strings.ToLower(err.Error()), "locked") {
+		t.Fatalf("expected locked error on bridge /api/ui/sprites POST, got %v", err)
 	}
 	if _, err := srv.BridgeCall("/api/auth/login", "POST", `{"username":"BridgeUser","password":"BridgePassword1"}`); err != nil {
 		t.Fatalf("POST /api/auth/login failed: %v", err)

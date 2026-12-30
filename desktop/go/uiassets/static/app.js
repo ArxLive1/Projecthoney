@@ -1,11 +1,11 @@
-// Projecthoney Desktop — Frontend Control Logic (v0.8.0-alpha)
+// Projecthoney Desktop — Frontend Control Logic (v0.8.1-alpha)
 // Created & Credited to ARX
 // SPDX-License-Identifier: MIT
 
 (() => {
   'use strict';
 
-  const APP_VERSION = '0.8.0-alpha';
+  const APP_VERSION = '0.8.1-alpha';
 
   const KEYBIND_DEFS = [
     { key: 'emergency_stop', label: 'Emergency Stop' },
@@ -359,6 +359,15 @@
       theme_preset: 'obsidian_amber',
       animated_background: 'none',
       bg_dim_opacity: 0.85,
+      custom_accent: '#f59e0b',
+      auto_theme_accent: true,
+      font_vibe: 'clean_sans',
+      anim_speed: 1.0,
+      anim_intensity: 1.0,
+      card_opacity: 0.88,
+      translucent_cards: true,
+      glow_effects: true,
+      eco_pause_on_focus: true,
     },
     remote_dashboard: {
       enabled: false,
@@ -394,7 +403,39 @@
   ];
 
   const THEME_SET = new Set(['obsidian_amber', 'midnight_blue', 'crimson_scorch', 'gummy_nebula', 'emerald_clover']);
-  const ANIM_SET = new Set(['none', 'honeycomb_pulse', 'golden_particles']);
+  const FONT_VIBE_SET = new Set(['clean_sans', 'coder_mono', 'hacker_term', 'cyber_display', 'playful_round', 'retro_arcade']);
+  const ANIM_LIST = [
+    { id: 'liquid_gold_silk', cat: 'studio', label: 'Liquid Gold Silk' },
+    { id: 'glass_bokeh', cat: 'studio', label: 'Glass Bokeh Lounge' },
+    { id: 'honeycomb_pulse', cat: 'bee', label: 'Honeycomb Pulse' },
+    { id: 'golden_particles', cat: 'bee', label: 'Golden Pollen' },
+    { id: 'pollen_bees', cat: 'bee', label: 'Pollen & Busy Bees' },
+    { id: 'hive_mind_neural', cat: 'bee', label: 'Hive Mind Neural' },
+    { id: 'saturn_orrery', cat: 'galaxy', label: 'Saturn Orrery' },
+    { id: 'earth_horizon', cat: 'galaxy', label: 'Earth Horizon Orbit' },
+    { id: 'nebula_star_shower', cat: 'galaxy', label: 'Nebula & Star Shower' },
+    { id: 'sky_lanterns', cat: 'cozy', label: 'Sky & River Lanterns' },
+    { id: 'sakura_twilight', cat: 'cozy', label: 'Sakura Twilight' },
+    { id: 'rain_on_glass', cat: 'cozy', label: 'Midnight Rain on Glass' },
+    { id: 'coder_stream', cat: 'coding', label: 'Monokai/Matrix Stream' },
+    { id: 'circuit_nodes', cat: 'coding', label: 'PCB Circuit Pulse' },
+    { id: 'roblox_obby_studs', cat: 'roblox', label: 'Obby Studs & Pads' },
+    { id: 'custom_sprites', cat: 'roblox', label: 'Custom Floating Sprites' },
+  ];
+  const ANIM_SET = new Set(['none', ...ANIM_LIST.map((a) => a.id)]);
+  const ANIM_CAT_MAP = new Map(ANIM_LIST.map((a) => [a.id, a.cat]));
+  const THEME_PALETTES = {
+    obsidian_amber: { bg: '#0f0e0c', bg2: '#1c1610', accent: '#f59e0b', accent2: '#ffd475', cool: '#6b9bd2' },
+    midnight_blue: { bg: '#080d17', bg2: '#101d33', accent: '#5aa6ff', accent2: '#a8d5ff', cool: '#4ee0c8' },
+    crimson_scorch: { bg: '#13080a', bg2: '#271014', accent: '#ff5c5c', accent2: '#ffb07c', cool: '#c084fc' },
+    gummy_nebula: { bg: '#0f0816', bg2: '#1e102b', accent: '#c084fc', accent2: '#ff8cd8', cool: '#5eead4' },
+    emerald_clover: { bg: '#07130d', bg2: '#0f261b', accent: '#3dd598', accent2: '#9ef0c8', cool: '#60a5fa' },
+  };
+  const BG_ALLOWED_IMG_MIMES = new Set(['image/gif', 'image/webp', 'image/png', 'image/jpeg']);
+  const BG_ALLOWED_VID_MIMES = new Set(['video/webm', 'video/mp4']);
+  const BG_MAX_BYTES = 8 * 1024 * 1024;
+  const SPRITE_MAX_COUNT = 4;
+  const SPRITE_MAX_BYTES = 512 * 1024;
 
   function isNativeMode() {
     return Boolean(
@@ -406,7 +447,8 @@
   const hasNativeSwitch = 'switch' in HTMLInputElement.prototype;
   const hasNativeFocusGroup = Object.hasOwn(HTMLElement.prototype, 'focusGroup');
   const hasInvokerCommands = Object.hasOwn(HTMLButtonElement.prototype, 'commandForElement');
-  const prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reducedMotionMq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  let prefersReducedMotion = Boolean(reducedMotionMq && reducedMotionMq.matches);
 
   function deepClone(obj) {
     return JSON.parse(JSON.stringify(obj));
@@ -1534,88 +1576,652 @@
     setText('dash-f2-hint', kb.toggle_overlay || 'F2');
   }
 
+  // ---- Appearance Studio & Low-Memory 16-Preset Canvas Engine ----
+  const ANIM_FRAME_MS = 33.3, MAX_ANIM_DPR = 1.5, STAMP_CACHE_MAX = 4;
+  const stampCache = new Map();
+  let animRafId = null, animLastFrameTs = 0, animSimTime = 0, animFrameCount = 0;
+  let animWidth = 0, animHeight = 0, animDpr = 1, animSeedKey = '', animData = null;
+  let motionPaused = false, activeAnimCat = 'all';
+  let activeBgBlobUrl = '', currentMediaKind = 'none', activeSpriteBlobUrls = [], spriteImages = [];
+  let activeAnimCfg = { theme: 'obsidian_amber', anim: 'none', speed: 1, intensity: 1, autoAccent: true, customAccent: '#f59e0b', ecoPause: true };
+
+  const normalizeHex = (v, fb = '#f59e0b') => { const s = String(v || '').trim(); return /^#[0-9a-fA-F]{6}$/.test(s) ? s.toLowerCase() : fb; };
+  const hexToRgb = (h) => { const x = normalizeHex(h); return [parseInt(x.slice(1, 3), 16), parseInt(x.slice(3, 5), 16), parseInt(x.slice(5, 7), 16)]; };
+  const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+  const mixRgb = (a, b, t) => { const k = clamp(t, 0, 1); return [Math.round(a[0] + (b[0] - a[0]) * k), Math.round(a[1] + (b[1] - a[1]) * k), Math.round(a[2] + (b[2] - a[2]) * k)]; };
+  const wrap = (v, m) => ((v % m) + m) % m;
+
+  function buildPalette(theme, autoAccent, customAccent) {
+    const base = THEME_PALETTES[theme] || THEME_PALETTES.obsidian_amber;
+    const accentHex = autoAccent ? base.accent : normalizeHex(customAccent, base.accent);
+    const accentRgb = hexToRgb(accentHex);
+    const accent2Rgb = autoAccent ? hexToRgb(base.accent2) : mixRgb(accentRgb, [255, 250, 235], 0.45);
+    return { key: `${theme}|${accentHex}`, bg: base.bg, bg2: base.bg2, bgRgb: hexToRgb(base.bg), bg2Rgb: hexToRgb(base.bg2), accentHex, accentRgb, accent2Rgb, coolRgb: hexToRgb(base.cool) };
+  }
+  let activePalette = buildPalette('obsidian_amber', true, '#f59e0b');
+
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  }
+
+  function getStamp(key, size, buildFn) {
+    if (stampCache.has(key)) { const h = stampCache.get(key); stampCache.delete(key); stampCache.set(key, h); return h; }
+    const off = document.createElement('canvas'); off.width = off.height = size;
+    const o = off.getContext('2d'); if (o) buildFn(o, size);
+    stampCache.set(key, off);
+    while (stampCache.size > STAMP_CACHE_MAX) stampCache.delete(stampCache.keys().next().value);
+    return off;
+  }
+  const getGlowStamp = (tag, rgb) => getStamp(`g:${tag}:${rgb}`, 128, (o, s) => {
+    const c = s / 2, g = o.createRadialGradient(c, c, 0, c, c, c);
+    g.addColorStop(0, rgba(rgb, 0.92)); g.addColorStop(0.28, rgba(rgb, 0.42));
+    g.addColorStop(0.62, rgba(rgb, 0.11)); g.addColorStop(1, rgba(rgb, 0));
+    o.fillStyle = g; o.fillRect(0, 0, s, s);
+  });
+  const getBokehStamp = (tag, rgb) => getStamp(`b:${tag}:${rgb}`, 128, (o, s) => {
+    const c = s / 2, r = c - 4, g = o.createRadialGradient(c - r * 0.15, c - r * 0.15, r * 0.1, c, c, r);
+    g.addColorStop(0, rgba(rgb, 0.16)); g.addColorStop(0.75, rgba(rgb, 0.24));
+    g.addColorStop(0.94, rgba(mixRgb(rgb, [255, 255, 255], 0.45), 0.38)); g.addColorStop(1, rgba(rgb, 0));
+    o.fillStyle = g; o.beginPath(); o.arc(c, c, r, 0, 6.2832); o.fill();
+    o.strokeStyle = rgba(mixRgb(rgb, [255, 255, 255], 0.65), 0.32); o.lineWidth = 2;
+    o.beginPath(); o.arc(c, c, r - 3, -2.5, -0.7); o.stroke();
+  });
+
+  const isEcoPaused = () => Boolean(activeAnimCfg.ecoPause && latestStatus?.state === 'running' && latestStatus?.window?.is_focused);
+  const isReducedMotion = () => prefersReducedMotion;
+  const shouldRunVideo = () => currentMediaKind === 'video' && !document.hidden && !motionPaused && !isEcoPaused() && !prefersReducedMotion;
+  const shouldAnimateCanvas = () => activeAnimCfg.anim !== 'none' && !document.hidden && !motionPaused && !isEcoPaused() && !prefersReducedMotion;
+
+  window.__phAnimDebug = () => ({
+    anim: activeAnimCfg.anim, active: animRafId !== null, frames: animFrameCount, cacheSize: stampCache.size,
+    motionPaused, ecoPaused: isEcoPaused(), reducedMotion: isReducedMotion(),
+    spriteCount: spriteImages.length, hasMedia: currentMediaKind !== 'none',
+  });
+
+  function ensureAnimCanvasSize(canvas) {
+    const dpr = Math.min(window.devicePixelRatio || 1, MAX_ANIM_DPR);
+    const w = Math.max(1, Math.round(canvas.clientWidth || window.innerWidth || 1280));
+    const h = Math.max(1, Math.round(canvas.clientHeight || window.innerHeight || 720));
+    const tw = Math.round(w * dpr), th = Math.round(h * dpr);
+    if (canvas.width !== tw || canvas.height !== th || animWidth !== w || animHeight !== h || animDpr !== dpr) {
+      canvas.width = tw; canvas.height = th; animWidth = w; animHeight = h; animDpr = dpr;
+      stampCache.clear(); animSeedKey = '';
+    }
+    return { w, h, dpr };
+  }
+
+  function seedAnimScene(anim, w, h, intensity) {
+    const key = `${anim}|${w}x${h}|${Math.round(intensity * 10)}`;
+    if (key === animSeedKey && animData) return animData;
+    animSeedKey = key;
+    const d = clamp(intensity, 0.25, 2), rnd = mulberry32(anim.split('').reduce((a, c) => a * 31 + c.charCodeAt(0), 17) ^ (w * 7 + h * 13));
+    const mk = (n, fn) => Array.from({ length: n }, fn);
+    if (anim === 'glass_bokeh') animData = mk(Math.max(10, Math.round(18 * d)), (_, i) => ({ x: rnd() * w, y: rnd() * h, r: 34 + rnd() * 88, vx: (rnd() - 0.5) * 14, vy: -4 - rnd() * 10, p: rnd() * 6.2832, t: i % 3, a: 0.22 + rnd() * 0.32 }));
+    else if (anim === 'golden_particles') animData = mk(Math.max(24, Math.round(68 * d)), (_, i) => ({ x: rnd() * w, y: rnd() * h, r: 1.4 + rnd() * 3.6, vy: 10 + rnd() * 24, sw: 10 + rnd() * 26, fr: 0.5 + rnd() * 0.9, p: rnd() * 6.2832, h: i % 5 === 0, w: rnd() > 0.28 }));
+    else if (anim === 'pollen_bees') animData = {
+      flowers: mk(Math.max(6, Math.round(10 * d)), (_, i) => ({ x: (0.08 + rnd() * 0.84) * w, y: (0.12 + rnd() * 0.76) * h, r: 8 + rnd() * 10, t: i % 3, p: rnd() * 6.2832 })),
+      bees: mk(Math.max(4, Math.round(7 * d)), (_, i) => ({ cx: (0.18 + rnd() * 0.64) * w, cy: (0.18 + rnd() * 0.64) * h, rx: Math.min(w, 900) * (0.12 + rnd() * 0.14), ry: Math.min(h, 600) * (0.08 + rnd() * 0.13), s: 0.42 + rnd() * 0.36, p: rnd() * 6.2832 + i * 0.9, sc: 0.82 + rnd() * 0.45 })),
+    };
+    else if (anim === 'hive_mind_neural') {
+      const cols = Math.max(5, Math.round(w / 180)), rows = Math.max(3, Math.round(h / 150)), nodes = [], edges = [];
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) nodes.push({
+        x: clamp(((c + 0.5) / cols) * w + (r % 2) * (w / cols) * 0.45 + (rnd() - 0.5) * 44 - (w / cols) * 0.18, 36, w - 36),
+        y: clamp(((r + 0.5) / rows) * h + (rnd() - 0.5) * 38, 36, h - 36), p: rnd() * 6.2832, hub: rnd() > 0.72,
+      });
+      const md = Math.hypot(w / cols, h / rows) * 1.25;
+      for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) if (Math.hypot(nodes[i].x - nodes[j].x, nodes[i].y - nodes[j].y) < md) edges.push({ a: i, b: j, p: rnd(), s: 0.25 + rnd() * 0.32 });
+      animData = { nodes, edges };
+    } else if (anim === 'saturn_orrery' || anim === 'earth_horizon' || anim === 'nebula_star_shower') animData = {
+      stars: mk(Math.max(35, Math.round((anim === 'nebula_star_shower' ? 110 : 80) * d)), (_, i) => ({ x: rnd() * w, y: anim === 'earth_horizon' ? rnd() * h * 0.76 : rnd() * h, r: 0.7 + rnd() * 1.9, p: rnd() * 6.2832, tw: 1 + rnd() * 2.4, h: i % 14 === 0 })),
+      meteors: mk(4, (_, i) => ({ x0: (0.12 + rnd() * 0.68) * w, y0: (0.06 + rnd() * 0.30) * h, len: 100 + rnd() * 88, per: 5.5 + rnd() * 3.5, off: i < 2 ? 0.38 + i * 0.44 : rnd() * 6 })),
+      lights: mk(48, () => ({ a: -0.95 + rnd() * 0.78, o: rnd() * 0.08, s: 1.1 + rnd() * 1.6, al: 0.45 + rnd() * 0.55 })),
+    };
+    else if (anim === 'sky_lanterns') animData = mk(Math.max(10, Math.round(18 * d)), () => ({ x: (0.05 + rnd() * 0.9) * w, y: rnd() * h * 0.78, s: 0.52 + rnd() * 0.85, vy: 8 + rnd() * 16, sw: 8 + rnd() * 18, p: rnd() * 6.2832 }));
+    else if (anim === 'sakura_twilight') animData = mk(Math.max(20, Math.round(42 * d)), () => ({ x: rnd() * w, y: rnd() * h, s: 0.6 + rnd() * 0.95, vx: 14 + rnd() * 22, vy: 16 + rnd() * 24, r: rnd() * 6.2832, sp: (rnd() - 0.5) * 1.8, p: rnd() * 6.2832 }));
+    else if (anim === 'rain_on_glass') animData = {
+      city: mk(Math.max(10, Math.round(16 * d)), (_, i) => ({ x: rnd() * w, y: h * (0.48 + rnd() * 0.46), r: 22 + rnd() * 52, t: i % 3 })),
+      streaks: mk(Math.max(24, Math.round(54 * d)), () => ({ x: rnd() * (w + 160) - 80, y: rnd() * h, l: 26 + rnd() * 44, s: 260 + rnd() * 210, a: 0.14 + rnd() * 0.22 })),
+      drops: mk(Math.max(12, Math.round(24 * d)), () => ({ x: rnd() * w, y: rnd() * h, r: 2.2 + rnd() * 3.8, s: 14 + rnd() * 34, p: rnd() * 6.2832 })),
+    };
+    else if (anim === 'coder_stream') {
+      const cw = 34, tk = ['const', 'async', '0xF5', '=>', 'fn()', 'let', '[]', '{}', 'OK', 'AI', '101', '010', 'bee', 'cfg', 'log', 'hex', 'run', 'api'];
+      animData = mk(Math.max(12, Math.ceil(w / cw)), (_, i) => ({ x: i * cw + 10, y: rnd() * h, l: 6 + Math.floor(rnd() * 8), s: 32 + rnd() * 58, t: i % 3, w: mk(14, () => tk[Math.floor(rnd() * tk.length)]) }));
+    } else if (anim === 'circuit_nodes') {
+      const st = 48, traces = [];
+      for (let i = 0, n = Math.max(12, Math.round(22 * d)); i < n; i++) {
+        let cx = Math.round((0.04 + rnd() * 0.92) * w / st) * st, cy = Math.round((0.06 + rnd() * 0.88) * h / st) * st;
+        const pts = [{ x: cx, y: cy }], lens = [];
+        for (let k = 0, sg = 2 + Math.floor(rnd() * 3); k < sg; k++) {
+          const dr = Math.floor(rnd() * 3), ln = (1 + Math.floor(rnd() * 3)) * st;
+          if (dr === 0) cx += (rnd() > 0.5 ? 1 : -1) * ln; else if (dr === 1) cy += (rnd() > 0.5 ? 1 : -1) * ln;
+          else { cx += (rnd() > 0.5 ? 1 : -1) * st; cy += (rnd() > 0.5 ? 1 : -1) * st; }
+          pts.push({ x: (cx = clamp(cx, 16, w - 16)), y: (cy = clamp(cy, 16, h - 16)) });
+        }
+        let tot = 0;
+        for (let k = 1; k < pts.length; k++) { const l = Math.hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y); lens.push(l); tot += l; }
+        if (tot > 24) traces.push({ pts, lens, tot, p: rnd(), s: 0.16 + rnd() * 0.24, alt: i % 2 === 0 });
+      }
+      animData = traces;
+    } else if (anim === 'roblox_obby_studs') { const n = Math.max(8, Math.round(14 * d)); animData = mk(n, (_, i) => ({ x: (0.06 + ((i + 0.5) / n) * 0.88 + (rnd() - 0.5) * 0.06) * w, y: (0.14 + rnd() * 0.72) * h, s: 32 + rnd() * 28, h: 14 + rnd() * 14, p: rnd() * 6.2832, am: 6 + rnd() * 12, t: i % 4 })); }
+    else if (anim === 'custom_sprites') animData = mk(Math.max(6, Math.round(10 * d)), (_, i) => ({ x: (0.08 + rnd() * 0.84) * w, y: (0.12 + rnd() * 0.76) * h, s: 46 + rnd() * 34, vx: (rnd() - 0.5) * 16, am: 8 + rnd() * 14, p: rnd() * 6.2832, ti: (rnd() - 0.5) * 0.24, i }));
+    else animData = [];
+    return animData;
+  }
+
+  function paintBase(ctx, w, h, c1, c2) {
+    if (currentMediaKind !== 'none') { ctx.clearRect(0, 0, w, h); return; }
+    const g = ctx.createLinearGradient(0, 0, w * 0.35, h);
+    g.addColorStop(0, c1); g.addColorStop(1, c2); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  }
+
+  function polyHex(ctx, cx, cy, r, rot = 0) {
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) { const a = 1.0472 * i + rot; i ? ctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r) : ctx.moveTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r); }
+    ctx.closePath();
+  }
+
+  function drawStickerVector(ctx, idx, sz) {
+    const r = sz * 0.42, k = idx % 4;
+    ctx.save(); ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.beginPath();
+    if (k === 0) {
+      ctx.ellipse(0, 0, r * 1.08, r * 0.82, 0, 0, 6.2832); ctx.fill();
+      ctx.fillStyle = '#fbbf24'; ctx.beginPath(); ctx.ellipse(0, 0, r * 0.92, r * 0.66, 0, 0, 6.2832); ctx.fill();
+      ctx.fillStyle = '#291e14'; ctx.fillRect(-r * 0.32, -r * 0.62, r * 0.26, r * 1.24); ctx.fillRect(r * 0.14, -r * 0.58, r * 0.24, r * 1.16);
+      ctx.fillStyle = 'rgba(224,242,254,0.88)'; ctx.beginPath(); ctx.ellipse(-r * 0.12, -r * 0.52, r * 0.34, r * 0.2, -0.35, 0, 6.2832); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(r * 0.56, -r * 0.12, r * 0.13, 0, 6.2832); ctx.fill();
+      ctx.fillStyle = '#18120c'; ctx.beginPath(); ctx.arc(r * 0.59, -r * 0.12, r * 0.06, 0, 6.2832); ctx.fill();
+    } else if (k === 1) {
+      polyHex(ctx, 0, 0, r, -0.5236); ctx.fill();
+      ctx.fillStyle = '#f59e0b'; polyHex(ctx, 0, 0, r * 0.84, -0.5236); ctx.fill();
+      ctx.fillStyle = '#fef08a'; ctx.beginPath(); ctx.moveTo(0, -r * 0.65); ctx.lineTo(r * 0.45, -r * 0.25); ctx.lineTo(0, 0); ctx.lineTo(-r * 0.45, -r * 0.25); ctx.closePath(); ctx.fill();
+    } else if (k === 2) {
+      const star = (s1, s2) => { ctx.beginPath(); for (let i = 0; i < 10; i++) { const rr = i % 2 ? s2 : s1, a = 0.6283 * i - 1.5708; i ? ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr) : ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); } ctx.closePath(); ctx.fill(); };
+      star(r * 1.04, r * 0.52); ctx.fillStyle = '#fde047'; star(r * 0.86, r * 0.42);
+    } else {
+      for (let i = 0; i < 5; i++) { const a = 1.2566 * i - 1.5708; ctx.beginPath(); ctx.arc(Math.cos(a) * r * 0.46, Math.sin(a) * r * 0.46, r * 0.46, 0, 6.2832); ctx.fill(); }
+      ctx.fillStyle = '#f9a8d4'; for (let i = 0; i < 5; i++) { const a = 1.2566 * i - 1.5708; ctx.beginPath(); ctx.arc(Math.cos(a) * r * 0.44, Math.sin(a) * r * 0.44, r * 0.34, 0, 6.2832); ctx.fill(); }
+      ctx.fillStyle = '#fef08a'; ctx.beginPath(); ctx.arc(0, 0, r * 0.28, 0, 6.2832); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function renderAnimFrame(t) {
+    const canvas = byId('app-bg-canvas'); if (!canvas) return;
+    const ctx = canvas.getContext('2d'); if (!ctx) return;
+    const anim = activeAnimCfg.anim, { w, h, dpr } = ensureAnimCanvasSize(canvas);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (anim === 'none') { ctx.clearRect(0, 0, w, h); return; }
+
+    const pal = activePalette, acc = pal.accentRgb, acc2 = pal.accent2Rgb, cool = pal.coolRgb;
+    const data = seedAnimScene(anim, w, h, activeAnimCfg.intensity);
+    const running = latestStatus?.state === 'running';
+    const dot = (x, y, r, f) => { ctx.fillStyle = f; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill(); };
+    const ln = (x1, y1, x2, y2, s, lw = 1) => { ctx.strokeStyle = s; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); };
+    animFrameCount += 1;
+
+    if (anim === 'liquid_gold_silk') {
+      paintBase(ctx, w, h, pal.bg, pal.bg2);
+      ctx.globalAlpha = 0.22; ctx.drawImage(getGlowStamp('sk', acc2), w * (0.28 + Math.sin(t * 0.28) * 0.14) - 220, h * 0.12 - 180, 440, 360); ctx.globalAlpha = 1;
+      for (let l = 0; l < 5; l++) {
+        const yb = h * (0.26 + l * 0.15), am = 26 + l * 9, fr = 0.0042 + l * 0.0007, ph = t * (0.38 + l * 0.09) + l * 1.4;
+        ctx.beginPath(); ctx.moveTo(0, h);
+        for (let x = 0; x <= w; x += 28) ctx.lineTo(x, yb + Math.sin(x * fr + ph) * am + Math.cos(x * fr * 1.8 - ph * 0.7) * am * 0.42);
+        ctx.lineTo(w, h); ctx.closePath();
+        const c1 = l % 2 ? acc2 : acc, g = ctx.createLinearGradient(0, yb - am, w, yb + am + 140);
+        g.addColorStop(0, rgba(c1, 0.2 + l * 0.03)); g.addColorStop(0.55, rgba(mixRgb(c1, pal.bg2Rgb, 0.65), 0.16)); g.addColorStop(1, rgba(pal.bgRgb, 0.08));
+        ctx.fillStyle = g; ctx.fill(); ctx.strokeStyle = rgba(mixRgb(acc2, [255, 255, 255], 0.35), 0.26 - l * 0.03); ctx.lineWidth = 1.4; ctx.stroke();
+      }
+    } else if (anim === 'glass_bokeh') {
+      paintBase(ctx, w, h, pal.bg, pal.bg2);
+      const st = [getBokehStamp('a', acc), getBokehStamp('b', acc2), getBokehStamp('c', cool)];
+      for (const p of data) {
+        const x = wrap(p.x + p.vx * t + Math.sin(t * 0.35 + p.p) * 18, w + p.r * 2) - p.r;
+        const y = wrap(p.y + p.vy * t, h + p.r * 2) - p.r, s = p.r * (0.94 + Math.sin(t * 0.6 + p.p) * 0.06);
+        ctx.globalAlpha = p.a; ctx.drawImage(st[p.t], x - s, y - s, s * 2, s * 2);
+      }
+      ctx.globalAlpha = 1;
+    } else if (anim === 'honeycomb_pulse') {
+      paintBase(ctx, w, h, pal.bg, pal.bg2);
+      const r = 34, dx = r * 1.5, dy = r * 1.732, mr = Math.max(w, h) * 0.38;
+      const w1x = (0.38 + Math.sin(t * 0.42 + 0.6) * 0.32) * w, w1y = (0.42 + Math.cos(t * 0.31 + 1.1) * 0.28) * h;
+      const w2x = (0.68 + Math.cos(t * 0.29 + 1.7) * 0.26) * w, w2y = (0.58 + Math.sin(t * 0.36 + 0.9) * 0.26) * h;
+      ctx.lineWidth = 1.1;
+      for (let col = -1; col <= Math.ceil(w / dx) + 1; col++) {
+        const cx = col * dx, oy = (Math.abs(col) % 2) * (dy / 2);
+        for (let row = -1; row <= Math.ceil(h / dy) + 1; row++) {
+          const cy = row * dy + oy, d1 = Math.hypot(cx - w1x, cy - w1y), d2 = Math.hypot(cx - w2x, cy - w2y);
+          const p = Math.min(1, (Math.max(0, 1 - d1 / mr) * 0.78 + Math.max(0, 1 - d2 / (mr * 0.9)) * 0.58) * (0.68 + 0.32 * Math.sin(t * 1.4 - d1 * 0.015)));
+          polyHex(ctx, cx, cy, r - 3); ctx.fillStyle = rgba(acc, 0.03 + p * 0.21); ctx.fill();
+          ctx.strokeStyle = rgba(p > 0.3 ? acc2 : acc, 0.14 + p * 0.42); ctx.stroke();
+          if (p > 0.28) { polyHex(ctx, cx, cy, r - 11); ctx.strokeStyle = rgba(acc2, p * 0.24); ctx.stroke(); }
+        }
+      }
+    } else if (anim === 'golden_particles') {
+      paintBase(ctx, w, h, pal.bg, pal.bg2);
+      const gA = getGlowStamp('gpA', acc), gW = getGlowStamp('gpW', mixRgb(acc2, [255, 255, 255], 0.5));
+      for (const p of data) {
+        const y = wrap(p.y - p.vy * t, h + 24) - 12, x = wrap(p.x + Math.sin(t * p.fr + p.p) * p.sw, w);
+        const tw = 0.58 + 0.42 * Math.sin(t * 2.2 + p.p);
+        if (p.h) { const hs = p.r * 9.5; ctx.globalAlpha = 0.48 * tw; ctx.drawImage(p.w ? gA : gW, x - hs / 2, y - hs / 2, hs, hs); }
+        ctx.globalAlpha = 0.42 + 0.5 * tw; dot(x, y, p.r, p.w ? rgba(acc2, 0.95) : '#fff8e7');
+      }
+      ctx.globalAlpha = 1;
+    } else if (anim === 'pollen_bees') {
+      paintBase(ctx, w, h, pal.bg, pal.bg2);
+      const fg = [getGlowStamp('f0', acc), getGlowStamp('f1', [249, 168, 212]), getGlowStamp('f2', cool)];
+      for (const f of data.flowers) {
+        ctx.globalAlpha = 0.34 * (0.85 + Math.sin(t * 1.4 + f.p) * 0.15); ctx.drawImage(fg[f.t], f.x - f.r * 3, f.y - f.r * 3, f.r * 6, f.r * 6);
+        ctx.globalAlpha = 0.72; dot(f.x, f.y, f.r * 0.45, rgba(f.t === 1 ? [251, 207, 232] : acc2, 0.75));
+      }
+      for (const b of data.bees) {
+        const pos = (tt) => ({ x: b.cx + Math.sin(tt * b.s + b.p) * b.rx, y: b.cy + Math.sin(tt * b.s * 2 + b.p) * b.ry * 0.62 });
+        for (let k = 4; k >= 1; k--) { const tp = pos(t - k * 0.18); ctx.globalAlpha = 0.12 + (5 - k) * 0.08; dot(tp.x, tp.y, 2.2 - k * 0.25, rgba(acc2, 0.9)); }
+        const cur = pos(t), nxt = pos(t + 0.04), fl = Math.sin(t * 36 + b.p) * 0.42;
+        ctx.save(); ctx.translate(cur.x, cur.y); ctx.rotate(Math.atan2(nxt.y - cur.y, nxt.x - cur.x)); ctx.scale(b.sc, b.sc);
+        ctx.globalAlpha = 0.72; ctx.fillStyle = '#e0f2fe';
+        ctx.beginPath(); ctx.ellipse(-2, -9 + fl * 3, 6.5, 4.2, -0.45 - fl * 0.3, 0, 6.2832); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(-2, 9 - fl * 3, 6.5, 4.2, 0.45 + fl * 0.3, 0, 6.2832); ctx.fill();
+        ctx.globalAlpha = 0.96; ctx.fillStyle = '#f59e0b'; ctx.beginPath(); ctx.ellipse(0, 0, 10, 6.2, 0, 0, 6.2832); ctx.fill();
+        ctx.fillStyle = '#241a10'; ctx.fillRect(-5, -5.8, 3, 11.6); ctx.fillRect(1, -6, 3, 12); dot(9.5, 0, 3.2, '#241a10');
+        ln(11, -2, 15, -5, '#3b2b1d'); ln(11, 2, 15, 5, '#3b2b1d'); ctx.restore();
+      }
+      ctx.globalAlpha = 1;
+    } else if (anim === 'hive_mind_neural') {
+      paintBase(ctx, w, h, pal.bg, pal.bg2);
+      ctx.strokeStyle = rgba(acc, 0.055); ctx.lineWidth = 1.4;
+      for (let i = 0; i < 6; i++) { const a = 1.0472 * i; polyHex(ctx, w * 0.5 + Math.cos(a) * 118, h * 0.5 + Math.sin(a) * 118, 66); ctx.stroke(); }
+      const { nodes, edges } = data, sm = running ? 2.6 : 1, ng = getGlowStamp('hn', running ? acc2 : acc);
+      for (const e of edges) {
+        const na = nodes[e.a], nb = nodes[e.b], u = (t * e.s * sm + e.p) % 1;
+        ln(na.x, na.y, nb.x, nb.y, rgba(acc, running ? 0.24 : 0.14));
+        const px = na.x + (nb.x - na.x) * u, py = na.y + (nb.y - na.y) * u;
+        ctx.globalAlpha = running ? 0.92 : 0.58; ctx.drawImage(ng, px - 12, py - 12, 24, 24);
+        dot(px, py, running ? 2.8 : 2, running ? '#fff7d6' : rgba(acc2, 0.95));
+      }
+      ctx.globalAlpha = 1;
+      for (const nd of nodes) {
+        const pu = 0.72 + 0.28 * Math.sin(t * (running ? 4.2 : 1.6) + nd.p), rad = nd.hub ? 5.5 : 3.4;
+        if (nd.hub) { ctx.globalAlpha = 0.45 * pu; ctx.drawImage(ng, nd.x - 24, nd.y - 24, 48, 48); ctx.globalAlpha = 1; }
+        ctx.strokeStyle = rgba(acc2, 0.48 * pu); ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(nd.x, nd.y, rad + 4, 0, 6.2832); ctx.stroke();
+        dot(nd.x, nd.y, rad, rgba(nd.hub ? acc2 : acc, 0.88));
+      }
+    } else if (anim === 'saturn_orrery') {
+      paintBase(ctx, w, h, '#060812', '#131126');
+      for (const s of data.stars) dot(s.x, s.y, s.r, `rgba(235,242,255,${0.25 + 0.65 * Math.abs(Math.sin(t * s.tw * 0.5 + s.p))})`);
+      const cx = w * 0.54, cy = h * 0.5, pr = Math.min(w, h) * 0.165;
+      const planet = getStamp(`sat:${Math.round(pr)}`, 240, (o, sz) => {
+        const c = sz / 2, r = c - 8; o.save(); o.beginPath(); o.arc(c, c, r, 0, 6.2832); o.clip();
+        const bg = o.createLinearGradient(c - r, c - r * 0.6, c + r, c + r * 0.6);
+        bg.addColorStop(0, '#f3d7a0'); bg.addColorStop(0.55, '#c99c62'); bg.addColorStop(1, '#3e2d24');
+        o.fillStyle = bg; o.fillRect(0, 0, sz, sz);
+        [[-0.65, 0.14, 255, 241, 210, 0.3], [-0.36, 0.16, 138, 94, 52, 0.28], [-0.08, 0.18, 247, 219, 165, 0.26], [0.22, 0.15, 120, 82, 48, 0.28], [0.52, 0.12, 230, 196, 142, 0.22]].forEach(([fy, fh, r1, g1, b1, a1]) => { o.fillStyle = `rgba(${r1},${g1},${b1},${a1})`; o.fillRect(0, c + fy * r, sz, fh * r); });
+        const sh = o.createRadialGradient(c - r * 0.38, c - r * 0.35, r * 0.15, c, c, r * 1.15);
+        sh.addColorStop(0, 'rgba(255,248,230,0.18)'); sh.addColorStop(0.62, 'rgba(12,10,20,0.18)'); sh.addColorStop(1, 'rgba(6,8,18,0.82)');
+        o.fillStyle = sh; o.fillRect(0, 0, sz, sz); o.restore();
+      });
+      const ring = (back) => {
+        ctx.save(); ctx.translate(cx, cy); ctx.rotate(-0.3);
+        [[1.38, 0.36, 0.16, rgba(acc2, back ? 0.24 : 0.38)], [1.72, 0.45, 0.22, 'rgba(232,216,188,0.34)'], [2.08, 0.54, 0.1, 'rgba(182,196,220,0.24)']].forEach(([rx, ry, lw, col]) => {
+          ctx.strokeStyle = col; ctx.lineWidth = pr * lw; ctx.beginPath(); ctx.ellipse(0, 0, pr * rx, pr * ry, 0, back ? Math.PI : 0, back ? 6.2832 : Math.PI); ctx.stroke();
+        });
+        ctx.restore();
+      };
+      const ma = t * 0.48 + 0.7, mx = cx + Math.cos(ma) * pr * 2.45, my = cy + Math.sin(ma) * pr * 0.62 - Math.cos(ma) * pr * 0.32;
+      const moon = () => { dot(mx, my, Math.max(4, pr * 0.12), '#e7decb'); dot(mx + 2, my + 1, Math.max(3.5, pr * 0.11), 'rgba(10,12,24,0.45)'); };
+      if (Math.sin(ma) < 0) moon();
+      ring(true); ctx.drawImage(planet, cx - pr * 1.07, cy - pr * 1.07, pr * 2.14, pr * 2.14); ring(false);
+      if (Math.sin(ma) >= 0) moon();
+    } else if (anim === 'earth_horizon') {
+      paintBase(ctx, w, h, '#040812', '#0b182c');
+      for (const s of data.stars) dot(s.x, s.y, s.r, `rgba(225,238,255,${0.25 + 0.65 * Math.abs(Math.sin(t * s.tw * 0.45 + s.p))})`);
+      const r = Math.max(w * 0.92, h * 1.35), cx = w * 0.5, cy = h * 0.68 + r;
+      const atm = ctx.createRadialGradient(cx, cy, r - 8, cx, cy, r + 58);
+      atm.addColorStop(0, 'rgba(92,190,255,0.68)'); atm.addColorStop(0.32, 'rgba(56,142,235,0.28)'); atm.addColorStop(1, 'rgba(20,60,140,0)');
+      ctx.fillStyle = atm; ctx.beginPath(); ctx.arc(cx, cy, r + 58, 3.61, 5.81); ctx.arc(cx, cy, r - 8, 5.81, 3.61, true); ctx.closePath(); ctx.fill();
+      ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.2832); ctx.clip();
+      const eg = ctx.createLinearGradient(w * 0.15, h * 0.62, w * 0.85, h);
+      eg.addColorStop(0, '#071426'); eg.addColorStop(0.45, '#0d3158'); eg.addColorStop(1, '#1e699b');
+      ctx.fillStyle = eg; ctx.fillRect(0, h * 0.55, w, h * 0.55);
+      ctx.fillStyle = 'rgba(34,88,72,0.52)';
+      ctx.beginPath(); ctx.ellipse(w * 0.64 + Math.sin(t * 0.05) * 28, h * 0.84, w * 0.16, h * 0.08, -0.18, 0, 6.2832); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(w * 0.36 + Math.sin(t * 0.05) * 28, h * 0.90, w * 0.13, h * 0.07, 0.14, 0, 6.2832); ctx.fill();
+      for (const cl of data.lights) { const ang = -1.5708 + cl.a * 0.5 + Math.sin(t * 0.04) * 0.03, rr = r * (0.985 - cl.o); dot(cx + Math.cos(ang) * rr, cy + Math.sin(ang) * rr, cl.s, `rgba(255,198,96,${cl.al * 0.82})`); }
+      ctx.strokeStyle = 'rgba(235,246,255,0.22)'; ctx.lineWidth = 8; ctx.beginPath(); ctx.arc(cx - 20 + Math.sin(t * 0.12) * 30, cy + 16, r * 0.99, 4.33, 4.9); ctx.stroke();
+      ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(cx + 40 - Math.sin(t * 0.1) * 24, cy + 32, r * 0.99, 4.71, 5.4); ctx.stroke();
+      ctx.restore();
+      ctx.strokeStyle = 'rgba(135,214,255,0.72)'; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.arc(cx, cy, r, 3.71, 5.72); ctx.stroke();
+      const sx = wrap(t * 42 + w * 0.22, w + 60) - 30, sy = h * 0.28 + Math.sin(sx * 0.004) * 38;
+      dot(sx, sy, 2.6, Math.sin(t * 6) > 0.2 ? '#fff' : '#7dd3fc'); ln(sx - 18, sy - 3, sx - 4, sy - 0.5, 'rgba(147,197,253,0.5)');
+    } else if (anim === 'nebula_star_shower') {
+      paintBase(ctx, w, h, '#060511', '#100a24');
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.28; ctx.drawImage(getGlowStamp('nbB', [124, 58, 237]), w * 0.24 + Math.sin(t * 0.14) * 40 - 260, h * 0.36 - 220, 520, 440);
+      ctx.globalAlpha = 0.22; ctx.drawImage(getGlowStamp('nbA', acc), w * 0.68 - Math.cos(t * 0.12) * 34 - 240, h * 0.58 - 200, 480, 400);
+      ctx.globalAlpha = 0.18; ctx.drawImage(getGlowStamp('nbC', cool), w * 0.52 + Math.sin(t * 0.18) * 30 - 220, h * 0.24 - 180, 440, 360);
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+      for (const s of data.stars) {
+        const tw = 0.25 + 0.75 * Math.abs(Math.sin(t * s.tw * 0.6 + s.p));
+        dot(s.x, s.y, s.r, `rgba(244,246,255,${tw})`);
+        if (s.h && tw > 0.55) { const col = `rgba(255,255,255,${tw * 0.65})`; ln(s.x - 6, s.y, s.x + 6, s.y, col); ln(s.x, s.y - 6, s.x, s.y + 6, col); }
+      }
+      for (const m of data.meteors) {
+        const u = ((t + m.off) % m.per) / 1.35; if (u > 1) continue;
+        const hx = m.x0 + u * 260, hy = m.y0 + u * 145, tx = hx - m.len * 0.87, ty = hy - m.len * 0.48;
+        const mg = ctx.createLinearGradient(tx, ty, hx, hy); mg.addColorStop(0, 'rgba(255,255,255,0)'); mg.addColorStop(0.75, rgba(acc2, 0.55)); mg.addColorStop(1, 'rgba(255,255,255,0.95)');
+        ln(tx, ty, hx, hy, mg, 2); dot(hx, hy, 2.2, '#fff');
+      }
+    } else if (anim === 'sky_lanterns') {
+      paintBase(ctx, w, h, '#0b1024', '#271929');
+      const hz = h * 0.78;
+      if (currentMediaKind === 'none') {
+        const hg = ctx.createLinearGradient(0, hz - h * 0.25, 0, hz); hg.addColorStop(0, 'rgba(245,158,11,0)'); hg.addColorStop(1, 'rgba(245,158,11,0.16)');
+        ctx.fillStyle = hg; ctx.fillRect(0, hz - h * 0.25, w, h * 0.25);
+        ctx.fillStyle = '#090b16'; ctx.beginPath(); ctx.moveTo(0, hz);
+        for (let x = 0; x <= w; x += 60) ctx.lineTo(x, hz - 10 - Math.sin(x * 0.008) * 14 - Math.cos(x * 0.021) * 7);
+        ctx.lineTo(w, hz + 2); ctx.closePath(); ctx.fill();
+        const wg = ctx.createLinearGradient(0, hz, 0, h); wg.addColorStop(0, '#13162b'); wg.addColorStop(1, '#070912');
+        ctx.fillStyle = wg; ctx.fillRect(0, hz, w, h - hz);
+      }
+      const lg = getGlowStamp('lan', [251, 178, 72]);
+      for (const l of data) {
+        const lx = l.x + Math.sin(t * 0.8 + l.p) * l.sw, ly = wrap(l.y - l.vy * t, hz + 36) - 18, s = l.s * 14;
+        ctx.globalAlpha = 0.42; ctx.drawImage(lg, lx - s * 2.2, ly - s * 2.2, s * 4.4, s * 4.4);
+        ctx.globalAlpha = 0.94; const bg = ctx.createLinearGradient(lx, ly - s, lx, ly + s);
+        bg.addColorStop(0, '#f59e0b'); bg.addColorStop(0.6, '#fbbf24'); bg.addColorStop(1, '#fff3c4');
+        ctx.fillStyle = bg; ctx.beginPath(); ctx.moveTo(lx - s * 0.6, ly - s * 0.9); ctx.lineTo(lx + s * 0.6, ly - s * 0.9); ctx.lineTo(lx + s * 0.44, ly + s * 0.8); ctx.lineTo(lx - s * 0.44, ly + s * 0.8); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#451a03'; ctx.fillRect(lx - s * 0.36, ly + s * 0.78, s * 0.72, 2);
+        const ry = hz + (hz - ly) * 0.22;
+        if (ry > hz + 2 && ry < h - 4) { ctx.globalAlpha = 0.16; ctx.fillStyle = '#fbbf24'; ctx.fillRect(lx - s * 0.9 + Math.sin(t * 3 + l.p) * 3, ry, s * 1.8, 3); }
+      }
+      ctx.globalAlpha = 1;
+    } else if (anim === 'sakura_twilight') {
+      paintBase(ctx, w, h, '#191026', '#2e1930');
+      ctx.globalAlpha = 0.3; ctx.drawImage(getGlowStamp('mn', [254, 240, 245]), w * 0.78 - 110, h * 0.2 - 110, 220, 220);
+      ctx.globalAlpha = 0.86; dot(w * 0.78, h * 0.2, 32, '#fff5f8'); ctx.globalAlpha = 1;
+      ctx.strokeStyle = 'rgba(20,11,28,0.82)'; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(-10, h * 0.14); ctx.quadraticCurveTo(w * 0.14, h * 0.18, w * 0.26, h * 0.08); ctx.stroke();
+      ln(w * 0.12, h * 0.15, w * 0.2, h * 0.24, 'rgba(20,11,28,0.82)', 3);
+      for (const p of data) {
+        const x = wrap(p.x + p.vx * t + Math.sin(t * 1.2 + p.p) * 20, w + 30) - 15, y = wrap(p.y + p.vy * t, h + 30) - 15;
+        ctx.save(); ctx.translate(x, y); ctx.rotate(p.r + t * p.sp); ctx.scale(p.s, p.s * (0.45 + 0.55 * Math.abs(Math.cos(t * 1.4 + p.p))));
+        ctx.fillStyle = p.p > 3.1 ? '#fbcfe8' : '#f9a8d4'; ctx.globalAlpha = 0.78;
+        ctx.beginPath(); ctx.moveTo(0, -8); ctx.bezierCurveTo(7, -6, 8, 4, 0, 9); ctx.bezierCurveTo(-8, 4, -7, -6, 0, -8); ctx.fill(); ctx.restore();
+      }
+      ctx.globalAlpha = 1;
+    } else if (anim === 'rain_on_glass') {
+      paintBase(ctx, w, h, '#090e18', '#151c2d');
+      const cs = [getBokehStamp('r0', [251, 191, 36]), getBokehStamp('r1', acc), getBokehStamp('r2', [56, 189, 248])];
+      for (const c of data.city) { ctx.globalAlpha = 0.26; ctx.drawImage(cs[c.t], c.x - c.r, c.y - c.r, c.r * 2, c.r * 2); }
+      ctx.globalAlpha = 1;
+      ln(w * 0.18, 0, w * 0.04, h, 'rgba(220,238,255,0.035)', 46);
+      ln(w * 0.62, 0, w * 0.48, h, 'rgba(220,238,255,0.025)', 28);
+      for (const s of data.streaks) { const y = wrap(s.y + s.s * t, h + s.l) - s.l, x = s.x - y * 0.14; ln(x, y, x - s.l * 0.14, y + s.l, `rgba(210,228,255,${s.a})`, 1.2); }
+      for (const d of data.drops) {
+        const y = wrap(d.y + d.s * t, h + 40) - 20, x = d.x + Math.sin(y * 0.04 + d.p) * 2.5;
+        ln(x, y - 24, x, y, 'rgba(226,238,255,0.16)', d.r * 0.55);
+        ctx.fillStyle = 'rgba(205,225,255,0.34)'; ctx.beginPath(); ctx.ellipse(x, y, d.r * 0.85, d.r * 1.15, 0, 0, 6.2832); ctx.fill();
+        dot(x - d.r * 0.25, y - d.r * 0.35, d.r * 0.26, 'rgba(255,255,255,0.78)');
+      }
+    } else if (anim === 'coder_stream') {
+      paintBase(ctx, w, h, '#0b0e12', '#121820');
+      ctx.font = '600 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      const cols = [acc, [74, 222, 128], [56, 189, 248]], step = Math.floor(t * 1.4);
+      for (const c of data) {
+        const hy = wrap(c.y + c.s * t, h + 240) - 40, rgb = cols[c.t];
+        for (let k = 0; k < c.l; k++) {
+          const yy = hy - k * 19; if (yy < -20 || yy > h + 20) continue;
+          ctx.fillStyle = k === 0 ? 'rgba(240,253,244,0.88)' : rgba(rgb, 0.14 + (1 - k / c.l) * 0.44);
+          ctx.fillText(c.w[(k + step) % c.w.length], c.x, yy);
+        }
+      }
+    } else if (anim === 'circuit_nodes') {
+      paintBase(ctx, w, h, '#071214', '#0e1d22');
+      const pg = getGlowStamp('pcb', acc2);
+      for (const tr of data) {
+        const col = tr.alt ? acc : cool;
+        ctx.strokeStyle = rgba(col, 0.28); ctx.lineWidth = 1.8; ctx.beginPath();
+        tr.pts.forEach((pt, i) => (i ? ctx.lineTo(pt.x, pt.y) : ctx.moveTo(pt.x, pt.y))); ctx.stroke();
+        for (const pad of [tr.pts[0], tr.pts[tr.pts.length - 1]]) { dot(pad.x, pad.y, 4.2, '#0a1619'); ctx.strokeStyle = rgba(col, 0.62); ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(pad.x, pad.y, 4.2, 0, 6.2832); ctx.stroke(); }
+        let dist = ((t * tr.s + tr.p) % 1) * tr.tot;
+        for (let i = 0; i < tr.lens.length; i++) {
+          if (dist <= tr.lens[i] || i === tr.lens.length - 1) {
+            const f = tr.lens[i] > 0 ? clamp(dist / tr.lens[i], 0, 1) : 0;
+            const px = tr.pts[i].x + (tr.pts[i + 1].x - tr.pts[i].x) * f, py = tr.pts[i].y + (tr.pts[i + 1].y - tr.pts[i].y) * f;
+            ctx.globalAlpha = 0.85; ctx.drawImage(pg, px - 14, py - 14, 28, 28); dot(px, py, 2.4, '#fff'); ctx.globalAlpha = 1; break;
+          }
+          dist -= tr.lens[i];
+        }
+      }
+    } else if (anim === 'roblox_obby_studs') {
+      paintBase(ctx, w, h, '#10182b', '#1b2640');
+      const cols = [acc, [96, 165, 250], [52, 211, 153], [244, 114, 182]];
+      for (const b of data) {
+        const y = b.y + Math.sin(t * 1.1 + b.p) * b.am, s = b.s, hh = b.h, rgb = cols[b.t], dy = s * 0.52;
+        const face = (pts, col) => { ctx.fillStyle = col; ctx.beginPath(); pts.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py))); ctx.closePath(); ctx.fill(); };
+        face([[b.x, y - dy], [b.x + s, y], [b.x, y + dy], [b.x - s, y]], rgba(mixRgb(rgb, [255, 255, 255], 0.16), 0.85));
+        face([[b.x - s, y], [b.x, y + dy], [b.x, y + dy + hh], [b.x - s, y + hh]], rgba(mixRgb(rgb, [0, 0, 0], 0.25), 0.86));
+        face([[b.x + s, y], [b.x, y + dy], [b.x, y + dy + hh], [b.x + s, y + hh]], rgba(mixRgb(rgb, [0, 0, 0], 0.45), 0.88));
+        [[0, -dy * 0.48], [s * 0.48, 0], [-s * 0.48, 0], [0, dy * 0.48]].forEach(([ox, oy]) => {
+          ctx.fillStyle = rgba(mixRgb(rgb, [0, 0, 0], 0.2), 0.72); ctx.beginPath(); ctx.ellipse(b.x + ox, y + oy + 1, s * 0.18, s * 0.095, 0, 0, 6.2832); ctx.fill();
+          ctx.fillStyle = rgba(mixRgb(rgb, [255, 255, 255], 0.42), 0.9); ctx.beginPath(); ctx.ellipse(b.x + ox, y + oy - 2, s * 0.16, s * 0.085, 0, 0, 6.2832); ctx.fill();
+        });
+      }
+    } else if (anim === 'custom_sprites') {
+      paintBase(ctx, w, h, pal.bg, pal.bg2);
+      const sg = getGlowStamp('sp', acc2), ready = spriteImages.filter((im) => im.complete && im.naturalWidth > 0);
+      for (const p of data) {
+        const x = wrap(p.x + p.vx * t, w + 100) - 50, y = p.y + Math.sin(t * 1.2 + p.p) * p.am;
+        ctx.globalAlpha = 0.22; ctx.drawImage(sg, x - p.s * 0.9, y - p.s * 0.9, p.s * 1.8, p.s * 1.8);
+        ctx.save(); ctx.translate(x, y); ctx.rotate(p.ti + Math.sin(t * 0.9 + p.p) * 0.08); ctx.globalAlpha = 0.92;
+        if (ready.length) { const im = ready[p.i % ready.length], ar = im.naturalWidth / Math.max(1, im.naturalHeight); const dw = ar >= 1 ? p.s : p.s * ar, dh = ar >= 1 ? p.s / ar : p.s; ctx.drawImage(im, -dw / 2, -dh / 2, dw, dh); }
+        else drawStickerVector(ctx, p.i, p.s);
+        ctx.restore();
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  function animLoop(ts) {
+    animRafId = null;
+    if (!shouldAnimateCanvas()) return;
+    if (!animLastFrameTs) animLastFrameTs = ts;
+    const elapsed = ts - animLastFrameTs;
+    if (elapsed >= ANIM_FRAME_MS) { animLastFrameTs = ts; animSimTime += Math.min(0.1, elapsed / 1000) * activeAnimCfg.speed; renderAnimFrame(animSimTime); }
+    animRafId = requestAnimationFrame(animLoop);
+  }
+
+  function syncAnimLoopState(opts = {}) {
+    const video = byId('app-bg-video');
+    if (video) { if (shouldRunVideo()) video.play().catch(() => {}); else video.pause(); }
+    if (shouldAnimateCanvas()) {
+      if (opts.forceFrame) renderAnimFrame(animSimTime);
+      if (animRafId === null) { animLastFrameTs = 0; animRafId = requestAnimationFrame(animLoop); }
+    } else {
+      if (animRafId !== null) { cancelAnimationFrame(animRafId); animRafId = null; }
+      if (opts.forceFrame || activeAnimCfg.anim === 'none') renderAnimFrame(animSimTime);
+    }
+  }
+
+  function syncMotionButton() {
+    const btn = byId('btn-toggle-anim-motion');
+    if (btn) { btn.textContent = motionPaused ? 'Play Motion' : 'Pause Motion'; btn.removeAttribute('aria-pressed'); }
+    document.documentElement.dataset.motionPaused = String(motionPaused);
+  }
+
+  function syncAccentSwatches(accentHex, autoAccent) {
+    const norm = normalizeHex(accentHex);
+    document.querySelectorAll('#ui-accent-swatches .accent-swatch').forEach((btn) => {
+      const on = !autoAccent && normalizeHex(btn.dataset.accent, '') === norm;
+      btn.classList.toggle('active', on); btn.setAttribute('aria-pressed', String(on));
+    });
+  }
+
+  function setAnimCategoryFilter(cat, autoSelectFirst = false) {
+    activeAnimCat = cat || 'all';
+    document.querySelectorAll('#anim-cat-pills .anim-pill').forEach((p) => {
+      const on = p.dataset.animCat === activeAnimCat; p.classList.toggle('active', on); p.setAttribute('aria-pressed', String(on));
+    });
+    const sel = byId('cfg-ui-anim-bg');
+    if (sel) Array.from(sel.options).forEach((opt) => {
+      const show = opt.value === 'none' || activeAnimCat === 'all' || (opt.dataset.cat || ANIM_CAT_MAP.get(opt.value) || '') === activeAnimCat;
+      opt.hidden = !show; opt.disabled = !show;
+    });
+    if (autoSelectFirst && activeAnimCat !== 'all') {
+      const first = ANIM_LIST.find((a) => a.cat === activeAnimCat);
+      if (first) { if (sel) sel.value = first.id; applyAppearance(readAppearanceFromDOM()); setDirtyFlag('settings', true); }
+    }
+  }
+
+  function readAppearanceFromDOM() {
+    const p = currentConfig.ui || {}, th = byId('cfg-ui-theme')?.value ?? p.theme_preset, an = byId('cfg-ui-anim-bg')?.value ?? p.animated_background, fv = byId('cfg-ui-font-vibe')?.value ?? p.font_vibe;
+    const sw = (id, fb) => { const el = byId(id); return el ? Boolean(el.checked) : fb !== false; };
+    return {
+      theme_preset: THEME_SET.has(th) ? th : 'obsidian_amber',
+      animated_background: ANIM_SET.has(an) ? an : 'none',
+      bg_dim_opacity: Number(clamp(byId('cfg-ui-bg-dim')?.value ?? p.bg_dim_opacity ?? 0.85, 0.2, 0.98).toFixed(2)),
+      custom_accent: normalizeHex(byId('cfg-ui-custom-accent')?.value ?? p.custom_accent),
+      auto_theme_accent: sw('cfg-ui-auto-accent', p.auto_theme_accent),
+      font_vibe: FONT_VIBE_SET.has(fv) ? fv : 'clean_sans',
+      anim_speed: Number(clamp(byId('cfg-ui-anim-speed')?.value ?? p.anim_speed ?? 1, 0.25, 3).toFixed(2)),
+      anim_intensity: Number(clamp(byId('cfg-ui-anim-intensity')?.value ?? p.anim_intensity ?? 1, 0.25, 2).toFixed(2)),
+      card_opacity: Number(clamp(byId('cfg-ui-card-opacity')?.value ?? p.card_opacity ?? 0.88, 0.45, 1).toFixed(2)),
+      translucent_cards: sw('cfg-ui-translucent-cards', p.translucent_cards),
+      glow_effects: sw('cfg-ui-glow-effects', p.glow_effects),
+      eco_pause_on_focus: sw('cfg-ui-eco-pause', p.eco_pause_on_focus),
+    };
+  }
+
   function applyAppearance(uiCfg) {
     const ui = uiCfg || currentConfig.ui || {};
     const theme = THEME_SET.has(ui.theme_preset) ? ui.theme_preset : 'obsidian_amber';
     const anim = ANIM_SET.has(ui.animated_background) ? ui.animated_background : 'none';
-    const dim = clamp(ui.bg_dim_opacity ?? 0.85, 0.50, 0.98);
-    document.documentElement.dataset.theme = theme;
-    const bg = byId('app-bg-layer');
-    if (bg) bg.dataset.anim = anim;
-    document.documentElement.style.setProperty('--bg-dim', dim.toFixed(2));
+    const customAccent = normalizeHex(ui.custom_accent), autoAccent = ui.auto_theme_accent !== false;
+    const speed = clamp(ui.anim_speed ?? 1, 0.25, 3), intensity = clamp(ui.anim_intensity ?? 1, 0.25, 2);
+    const root = document.documentElement;
+    root.dataset.theme = theme; root.dataset.fontVibe = FONT_VIBE_SET.has(ui.font_vibe) ? ui.font_vibe : 'clean_sans';
+    root.dataset.customAccent = String(!autoAccent); root.dataset.translucentCards = String(ui.translucent_cards !== false);
+    root.dataset.glowEffects = String(ui.glow_effects !== false); root.dataset.motionPaused = String(motionPaused);
+    root.style.setProperty('--custom-accent', customAccent);
+    root.style.setProperty('--bg-dim', clamp(ui.bg_dim_opacity ?? 0.85, 0.2, 0.98).toFixed(2));
+    root.style.setProperty('--card-opacity', clamp(ui.card_opacity ?? 0.88, 0.45, 1).toFixed(2));
+    const bg = byId('app-bg-layer'); if (bg) bg.dataset.anim = anim;
+    const nextPal = buildPalette(theme, autoAccent, customAccent);
+    if (nextPal.key !== activePalette.key) { activePalette = nextPal; stampCache.clear(); }
+    if (activeAnimCfg.anim !== anim) animSeedKey = '';
+    activeAnimCfg = { theme, anim, speed, intensity, autoAccent, customAccent, ecoPause: ui.eco_pause_on_focus !== false };
+    syncAccentSwatches(customAccent, autoAccent); syncMotionButton(); syncAnimLoopState({ forceFrame: true });
   }
 
-  function applyBackgroundImage(dataUri) {
-    const bg = byId('app-bg-layer');
-    if (!bg) return;
-    if (typeof dataUri === 'string' && dataUri.startsWith('data:image/')) {
-      bg.style.backgroundImage = `url("${dataUri.replace(/["\\\r\n]/g, '')}")`;
-      bg.dataset.hasImg = 'true';
-    } else {
-      bg.style.backgroundImage = '';
-      bg.dataset.hasImg = 'false';
+  function dataUriToBlob(dataUri) {
+    if (typeof dataUri !== 'string' || !dataUri.startsWith('data:')) return null;
+    const idx = dataUri.indexOf(';base64,'); if (idx <= 5) return null;
+    const mime = dataUri.slice(5, idx).trim().toLowerCase(); if (!mime || mime === 'image/svg+xml') return null;
+    const bin = atob(dataUri.slice(idx + 8)), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: mime });
+  }
+  const readFileAsDataURI = (file) => new Promise((res, rej) => { const r = new FileReader(); r.onerror = () => rej(new Error('Could not read file.')); r.onload = () => res(String(r.result || '')); r.readAsDataURL(file); });
+  const revokeBgBlobUrl = () => { if (activeBgBlobUrl) { URL.revokeObjectURL(activeBgBlobUrl); activeBgBlobUrl = ''; } };
+  const revokeSpriteBlobUrls = () => { activeSpriteBlobUrls.forEach((u) => URL.revokeObjectURL(u)); activeSpriteBlobUrls = []; spriteImages = []; };
+
+  function applyBackgroundMedia(dataUri) {
+    const bg = byId('app-bg-layer'), img = byId('app-bg-img'), video = byId('app-bg-video');
+    if (bg) bg.style.backgroundImage = '';
+    revokeBgBlobUrl();
+    if (img) { img.removeAttribute('src'); img.hidden = true; }
+    if (video) { video.pause(); video.removeAttribute('src'); video.load(); video.hidden = true; }
+    currentMediaKind = 'none';
+    if (typeof dataUri === 'string' && dataUri.startsWith('data:')) {
+      const blob = dataUriToBlob(dataUri);
+      if (blob && BG_ALLOWED_IMG_MIMES.has(blob.type) && img) { activeBgBlobUrl = URL.createObjectURL(blob); img.src = activeBgBlobUrl; img.hidden = false; currentMediaKind = 'image'; }
+      else if (blob && BG_ALLOWED_VID_MIMES.has(blob.type) && video) { activeBgBlobUrl = URL.createObjectURL(blob); video.muted = true; video.loop = true; video.playsInline = true; video.src = activeBgBlobUrl; video.hidden = false; currentMediaKind = 'video'; }
     }
+    if (bg) bg.dataset.hasImg = String(currentMediaKind !== 'none');
+    syncAnimLoopState({ forceFrame: true });
   }
 
   async function fetchBackgroundImage() {
+    try { const res = await apiFetch('/api/ui/background', { method: 'GET' }); applyBackgroundMedia(res && typeof res.data_uri === 'string' ? res.data_uri : ''); } catch { /* ignore */ }
+  }
+
+  function applySprites(list) {
+    revokeSpriteBlobUrls();
+    (Array.isArray(list) ? list.slice(0, SPRITE_MAX_COUNT) : []).forEach((uri) => {
+      const blob = dataUriToBlob(uri); if (!blob || !BG_ALLOWED_IMG_MIMES.has(blob.type)) return;
+      const url = URL.createObjectURL(blob); activeSpriteBlobUrls.push(url);
+      const im = new Image(); im.onload = () => { if (activeAnimCfg.anim === 'custom_sprites') renderAnimFrame(animSimTime); };
+      im.src = url; spriteImages.push(im);
+    });
+    if (activeAnimCfg.anim === 'custom_sprites') renderAnimFrame(animSimTime);
+  }
+
+  async function fetchSprites() {
     try {
-      const res = await apiFetch('/api/ui/background', { method: 'GET' });
-      const uri = res && typeof res.data_uri === 'string' ? res.data_uri : '';
-      if (uri) applyBackgroundImage(uri);
-    } catch {
-      // Silently ignore if empty or unavailable on boot
-    }
+      const res = await apiFetch('/api/ui/sprites', { method: 'GET' }), list = res && Array.isArray(res.sprites) ? res.sprites : [];
+      applySprites(list);
+      if (list.length) setText('ui-sprite-feedback', `${list.length} custom sprite${list.length === 1 ? '' : 's'} loaded.`);
+    } catch { /* ignore */ }
+  }
+
+  function detectMediaMime(file) {
+    const raw = String(file?.type || '').toLowerCase(), n = String(file?.name || '').toLowerCase();
+    if (raw === 'image/svg+xml' || n.endsWith('.svg')) return 'image/svg+xml';
+    if (raw) return raw;
+    const ext = [['.gif', 'image/gif'], ['.webp', 'image/webp'], ['.png', 'image/png'], ['.jpg', 'image/jpeg'], ['.jpeg', 'image/jpeg'], ['.webm', 'video/webm'], ['.mp4', 'video/mp4']].find(([e]) => n.endsWith(e));
+    return ext ? ext[1] : '';
   }
 
   function resizeImageToDataURI(file) {
     return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onerror = () => reject(new Error('Could not read image file.'));
-      reader.onload = () => {
+      readFileAsDataURI(file).then((src) => {
         const img = new Image();
         img.onerror = () => reject(new Error('Unsupported image format.'));
         img.onload = () => {
-          const maxDim = 1280;
-          let w = img.naturalWidth || img.width || 1;
-          let h = img.naturalHeight || img.height || 1;
-          const scale = Math.min(1, maxDim / Math.max(w, h));
-          w = Math.max(1, Math.round(w * scale));
-          h = Math.max(1, Math.round(h * scale));
-          const canvas = document.createElement('canvas');
-          canvas.width = w;
-          canvas.height = h;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) { reject(new Error('Canvas unavailable.')); return; }
-          ctx.drawImage(img, 0, 0, w, h);
-          const qualities = [0.82, 0.72, 0.62, 0.50, 0.40, 0.30, 0.22];
-          let uri = '';
-          for (const q of qualities) {
-            uri = canvas.toDataURL('image/jpeg', q);
-            if (uri.length <= 122880) break;
-          }
-          if (uri.length > 122880) {
-            reject(new Error('Image is still larger than 120 KB after compression.'));
-            return;
-          }
+          const sc = Math.min(1, 1600 / Math.max(img.naturalWidth || img.width || 1, img.naturalHeight || img.height || 1));
+          const c = document.createElement('canvas'); c.width = Math.max(1, Math.round((img.naturalWidth || 1) * sc)); c.height = Math.max(1, Math.round((img.naturalHeight || 1) * sc));
+          const ctx = c.getContext('2d'); if (!ctx) { reject(new Error('Canvas unavailable.')); return; }
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+          let uri = ''; for (const q of [0.86, 0.78, 0.68, 0.56, 0.44]) { uri = c.toDataURL('image/jpeg', q); if (uri.length <= 920000) break; }
           resolve(uri);
         };
-        img.src = String(reader.result || '');
-      };
-      reader.readAsDataURL(file);
+        img.src = src;
+      }, reject);
     });
   }
 
   async function handleBackgroundUpload(file) {
     if (!file) return;
-    setText('ui-bg-feedback', 'Compressing…');
+    const mime = detectMediaMime(file);
+    if (mime === 'image/svg+xml' || (!BG_ALLOWED_IMG_MIMES.has(mime) && !BG_ALLOWED_VID_MIMES.has(mime))) { setText('ui-bg-feedback', 'Unsupported format. Use GIF, WebP, PNG, JPG, WebM, or MP4 (SVG blocked).'); return; }
+    if (!file.size || file.size > BG_MAX_BYTES) { setText('ui-bg-feedback', 'Error: File must be between 1 byte and 8 MB.'); return; }
+    const raw = mime === 'image/gif' || mime === 'image/webp' || BG_ALLOWED_VID_MIMES.has(mime) || file.size <= 400 * 1024;
+    setText('ui-bg-feedback', raw ? 'Saving media…' : 'Optimizing image…');
     try {
-      const dataUri = await resizeImageToDataURI(file);
+      const dataUri = raw ? await readFileAsDataURI(file) : await resizeImageToDataURI(file);
       await apiFetch('/api/ui/background', { method: 'POST', body: JSON.stringify({ data_uri: dataUri }) });
-      applyBackgroundImage(dataUri);
-      setText('ui-bg-feedback', `Saved (${Math.round(dataUri.length / 1024)} KB)`);
-    } catch (err) {
-      setText('ui-bg-feedback', `Error: ${err.message}`);
+      applyBackgroundMedia(dataUri);
+      setText('ui-bg-feedback', `Saved ${BG_ALLOWED_VID_MIMES.has(mime) ? 'video loop' : mime === 'image/gif' ? 'animated GIF' : mime === 'image/webp' ? 'WebP' : 'image'} (${Math.round(file.size / 1024)} KB)`);
+    } catch (err) { setText('ui-bg-feedback', `Error: ${err.message}`); }
+  }
+
+  async function handleSpriteUpload(fileList) {
+    const files = Array.from(fileList || []); if (!files.length) return;
+    if (files.length > SPRITE_MAX_COUNT) { setText('ui-sprite-feedback', `Error: Choose up to ${SPRITE_MAX_COUNT} sprite files.`); return; }
+    for (const f of files) {
+      const mime = detectMediaMime(f);
+      if (mime === 'image/svg+xml' || !BG_ALLOWED_IMG_MIMES.has(mime)) { setText('ui-sprite-feedback', 'Unsupported sprite format. Use PNG, GIF, WebP, or JPG (SVG blocked).'); return; }
+      if (!f.size || f.size > SPRITE_MAX_BYTES) { setText('ui-sprite-feedback', `Error: "${f.name}" exceeds 512 KB limit.`); return; }
     }
+    setText('ui-sprite-feedback', 'Saving sprites…');
+    try {
+      const sprites = await Promise.all(files.map(readFileAsDataURI));
+      await apiFetch('/api/ui/sprites', { method: 'POST', body: JSON.stringify({ sprites }) });
+      applySprites(sprites);
+      if (activeAnimCat !== 'all' && activeAnimCat !== 'roblox') setAnimCategoryFilter('roblox', false);
+      const sel = byId('cfg-ui-anim-bg'); if (sel) sel.value = 'custom_sprites';
+      applyAppearance(readAppearanceFromDOM()); setDirtyFlag('settings', true);
+      setText('ui-sprite-feedback', `Loaded ${sprites.length} sprite${sprites.length === 1 ? '' : 's'}. Save to config.json to keep preset.`);
+    } catch (err) { setText('ui-sprite-feedback', `Error: ${err.message}`); }
   }
 
   function populateConfigForms(cfg) {
@@ -1811,15 +2417,34 @@
       const ui = cfg.ui || {};
       const thEl = byId('cfg-ui-theme');
       if (thEl) thEl.value = THEME_SET.has(ui.theme_preset) ? ui.theme_preset : 'obsidian_amber';
-      const anEl = byId('cfg-ui-anim-bg');
-      if (anEl) anEl.value = ANIM_SET.has(ui.animated_background) ? ui.animated_background : 'none';
-      const dimEl = byId('cfg-ui-bg-dim');
-      if (dimEl) {
-        const dv = clamp(ui.bg_dim_opacity ?? 0.85, 0.50, 0.98);
-        dimEl.value = dv.toFixed(2);
-        setText('cfg-ui-bg-dim-val', dv.toFixed(2));
-        setRangeProgress(dimEl);
+      const fvEl = byId('cfg-ui-font-vibe');
+      if (fvEl) fvEl.value = FONT_VIBE_SET.has(ui.font_vibe) ? ui.font_vibe : 'clean_sans';
+      const animVal = ANIM_SET.has(ui.animated_background) ? ui.animated_background : 'none';
+      if (activeAnimCat !== 'all' && animVal !== 'none' && ANIM_CAT_MAP.get(animVal) !== activeAnimCat) {
+        setAnimCategoryFilter('all', false);
       }
+      const anEl = byId('cfg-ui-anim-bg');
+      if (anEl) anEl.value = animVal;
+      const setSliderUI = (id, valId, raw, lo, hi, fmt) => {
+        const el = byId(id);
+        if (!el) return;
+        const v = clamp(raw, lo, hi);
+        el.value = v.toFixed(2);
+        setText(valId, fmt(v));
+        setRangeProgress(el);
+      };
+      setSliderUI('cfg-ui-bg-dim', 'cfg-ui-bg-dim-val', ui.bg_dim_opacity ?? 0.85, 0.20, 0.98, (v) => v.toFixed(2));
+      setSliderUI('cfg-ui-anim-speed', 'cfg-ui-anim-speed-val', ui.anim_speed ?? 1.0, 0.25, 3.00, (v) => `${v.toFixed(2)}×`);
+      setSliderUI('cfg-ui-anim-intensity', 'cfg-ui-anim-intensity-val', ui.anim_intensity ?? 1.0, 0.25, 2.00, (v) => `${Math.round(v * 100)}%`);
+      setSliderUI('cfg-ui-card-opacity', 'cfg-ui-card-opacity-val', ui.card_opacity ?? 0.88, 0.45, 1.00, (v) => v.toFixed(2));
+      const caVal = normalizeHex(ui.custom_accent, '#f59e0b');
+      const caEl = byId('cfg-ui-custom-accent');
+      if (caEl) caEl.value = caVal;
+      setSwitchChecked(byId('cfg-ui-auto-accent'), ui.auto_theme_accent !== false);
+      setSwitchChecked(byId('cfg-ui-translucent-cards'), ui.translucent_cards !== false);
+      setSwitchChecked(byId('cfg-ui-glow-effects'), ui.glow_effects !== false);
+      setSwitchChecked(byId('cfg-ui-eco-pause'), ui.eco_pause_on_focus !== false);
+      syncAccentSwatches(caVal, ui.auto_theme_accent !== false);
 
       const rd = cfg.remote_dashboard || {};
       setSwitchChecked(byId('remote-dash-enabled'), Boolean(rd.enabled));
@@ -1986,11 +2611,7 @@
     cfg.updates.channel = byId('cfg-update-channel')?.value || 'alpha';
     cfg.updates.check_on_startup = Boolean(byId('cfg-update-startup')?.checked);
     cfg.updates.auto_wiki_sync = Boolean(byId('cfg-auto-wiki-sync')?.checked);
-    cfg.ui = {
-      theme_preset: THEME_SET.has(byId('cfg-ui-theme')?.value) ? byId('cfg-ui-theme').value : 'obsidian_amber',
-      animated_background: ANIM_SET.has(byId('cfg-ui-anim-bg')?.value) ? byId('cfg-ui-anim-bg').value : 'none',
-      bg_dim_opacity: Number(clamp(byId('cfg-ui-bg-dim')?.value ?? 0.85, 0.50, 0.98).toFixed(2)),
-    };
+    cfg.ui = readAppearanceFromDOM();
     cfg.remote_dashboard = {
       enabled: Boolean(byId('remote-dash-enabled')?.checked),
       bind_host: byId('remote-dash-bind')?.value === '0.0.0.0' ? '0.0.0.0' : '127.0.0.1',
@@ -2875,6 +3496,7 @@
     renderDetectionsTable(detections);
     renderLogs(snap.logs);
     drawVisionCanvas();
+    syncAnimLoopState();
   }
 
   // ---- Interactive Vision Preview Canvas ----
@@ -3500,24 +4122,67 @@
 
     byId('btn-sync-wiki')?.addEventListener('click', syncWikiNow);
 
-    byId('cfg-ui-theme')?.addEventListener('change', (e) => {
-      const theme = THEME_SET.has(e.target.value) ? e.target.value : 'obsidian_amber';
-      document.documentElement.dataset.theme = theme;
+    const previewUI = () => {
+      applyAppearance(readAppearanceFromDOM());
       setDirtyFlag('settings', true);
+    };
+    const bindSliderUI = (id, valId, lo, hi, fmt) => {
+      byId(id)?.addEventListener('input', (e) => {
+        setText(valId, fmt(clamp(e.target.value, lo, hi)));
+        setRangeProgress(e.target);
+        previewUI();
+      });
+    };
+
+    byId('cfg-ui-theme')?.addEventListener('change', previewUI);
+    byId('cfg-ui-font-vibe')?.addEventListener('change', previewUI);
+    byId('cfg-ui-anim-bg')?.addEventListener('change', previewUI);
+    byId('cfg-ui-auto-accent')?.addEventListener('change', previewUI);
+    byId('cfg-ui-translucent-cards')?.addEventListener('change', previewUI);
+    byId('cfg-ui-glow-effects')?.addEventListener('change', previewUI);
+    byId('cfg-ui-eco-pause')?.addEventListener('change', previewUI);
+    bindSliderUI('cfg-ui-bg-dim', 'cfg-ui-bg-dim-val', 0.20, 0.98, (v) => v.toFixed(2));
+    bindSliderUI('cfg-ui-anim-speed', 'cfg-ui-anim-speed-val', 0.25, 3.00, (v) => `${v.toFixed(2)}×`);
+    bindSliderUI('cfg-ui-anim-intensity', 'cfg-ui-anim-intensity-val', 0.25, 2.00, (v) => `${Math.round(v * 100)}%`);
+    bindSliderUI('cfg-ui-card-opacity', 'cfg-ui-card-opacity-val', 0.45, 1.00, (v) => v.toFixed(2));
+
+    const onCustomAccent = () => {
+      setSwitchChecked(byId('cfg-ui-auto-accent'), false);
+      previewUI();
+    };
+    byId('cfg-ui-custom-accent')?.addEventListener('input', onCustomAccent);
+    byId('cfg-ui-custom-accent')?.addEventListener('change', onCustomAccent);
+    byId('ui-accent-swatches')?.addEventListener('click', (e) => {
+      const btn = e.target instanceof Element ? e.target.closest('.accent-swatch[data-accent]') : null;
+      if (!btn) return;
+      const ca = byId('cfg-ui-custom-accent');
+      if (ca) ca.value = normalizeHex(btn.dataset.accent, '#f59e0b');
+      setSwitchChecked(byId('cfg-ui-auto-accent'), false);
+      previewUI();
     });
-    byId('cfg-ui-anim-bg')?.addEventListener('change', (e) => {
-      const anim = ANIM_SET.has(e.target.value) ? e.target.value : 'none';
-      const bg = byId('app-bg-layer');
-      if (bg) bg.dataset.anim = anim;
-      setDirtyFlag('settings', true);
+
+    byId('anim-cat-pills')?.addEventListener('click', (e) => {
+      const pill = e.target instanceof Element ? e.target.closest('.anim-pill[data-anim-cat]') : null;
+      if (!pill) return;
+      setAnimCategoryFilter(pill.dataset.animCat, true);
     });
-    byId('cfg-ui-bg-dim')?.addEventListener('input', (e) => {
-      const dv = clamp(e.target.value, 0.50, 0.98);
-      setText('cfg-ui-bg-dim-val', dv.toFixed(2));
-      document.documentElement.style.setProperty('--bg-dim', dv.toFixed(2));
-      setRangeProgress(e.target);
-      setDirtyFlag('settings', true);
+    byId('btn-cycle-anim-bg')?.addEventListener('click', () => {
+      const pool = activeAnimCat === 'all'
+        ? ANIM_LIST.map((a) => a.id)
+        : ANIM_LIST.filter((a) => a.cat === activeAnimCat).map((a) => a.id);
+      if (!pool.length) return;
+      const sel = byId('cfg-ui-anim-bg');
+      const cur = sel?.value || activeAnimCfg.anim;
+      const next = pool[(pool.indexOf(cur) + 1) % pool.length];
+      if (sel) sel.value = next;
+      previewUI();
     });
+    byId('btn-toggle-anim-motion')?.addEventListener('click', () => {
+      motionPaused = !motionPaused;
+      syncMotionButton();
+      syncAnimLoopState();
+    });
+
     byId('cfg-ui-bg-upload')?.addEventListener('change', (e) => {
       const file = e.target.files && e.target.files[0];
       if (file) handleBackgroundUpload(file);
@@ -3525,7 +4190,7 @@
     byId('btn-ui-bg-clear')?.addEventListener('click', async () => {
       try {
         await apiFetch('/api/ui/background', { method: 'POST', body: JSON.stringify({ data_uri: '' }) });
-        applyBackgroundImage('');
+        applyBackgroundMedia('');
         const inp = byId('cfg-ui-bg-upload');
         if (inp) inp.value = '';
         setText('ui-bg-feedback', 'Background cleared.');
@@ -3533,6 +4198,37 @@
         setText('ui-bg-feedback', `Clear failed: ${err.message}`);
       }
     });
+    byId('cfg-ui-sprite-upload')?.addEventListener('change', (e) => {
+      if (e.target.files && e.target.files.length) handleSpriteUpload(e.target.files);
+    });
+    byId('btn-ui-sprite-clear')?.addEventListener('click', async () => {
+      try {
+        await apiFetch('/api/ui/sprites', { method: 'POST', body: JSON.stringify({ sprites: [] }) });
+        applySprites([]);
+        const inp = byId('cfg-ui-sprite-upload');
+        if (inp) inp.value = '';
+        setText('ui-sprite-feedback', 'Custom sprites cleared (using built-in stickers).');
+      } catch (err) {
+        setText('ui-sprite-feedback', `Clear failed: ${err.message}`);
+      }
+    });
+
+    document.addEventListener('visibilitychange', () => syncAnimLoopState());
+    window.addEventListener('resize', () => {
+      if (activeAnimCfg.anim !== 'none') renderAnimFrame(animSimTime);
+    });
+    window.addEventListener('pagehide', () => {
+      revokeBgBlobUrl();
+      revokeSpriteBlobUrls();
+    });
+    if (reducedMotionMq) {
+      const onRmChange = (ev) => {
+        prefersReducedMotion = Boolean(ev.matches);
+        syncAnimLoopState({ forceFrame: true });
+      };
+      if (typeof reducedMotionMq.addEventListener === 'function') reducedMotionMq.addEventListener('change', onRmChange);
+      else if (typeof reducedMotionMq.addListener === 'function') reducedMotionMq.addListener(onRmChange);
+    }
 
     byId('btn-remote-dash-apply')?.addEventListener('click', applyRemoteDash);
   }
@@ -3559,6 +4255,8 @@
     try { initLockDialog(); } catch (err) { console.error(err); }
     initCanvasCursor();
     try { buildKeybindGrid(); } catch (err) { console.error(err); }
+    syncMotionButton();
+    setAnimCategoryFilter('all', false);
     try { populateConfigForms(currentConfig); } catch (err) { console.error(err); }
     wireEvents();
     drawVisionCanvas();
@@ -3573,6 +4271,7 @@
       refreshStatusOnce();
       runDiagnosticsCheck();
       fetchBackgroundImage();
+      fetchSprites();
       fetchWikiSyncStatus();
       fetchRemoteDashStatus();
       return;
@@ -3583,6 +4282,7 @@
     refreshStatusOnce();
     runDiagnosticsCheck();
     fetchBackgroundImage();
+    fetchSprites();
     fetchWikiSyncStatus();
     fetchRemoteDashStatus();
     startPolling();

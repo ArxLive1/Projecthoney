@@ -1,9 +1,9 @@
-"""Full multi-process E2E smoke test for Projecthoney Desktop v0.8.0-alpha.
+"""Full multi-process E2E smoke test for Projecthoney Desktop v0.8.1-alpha.
 
 Credits: ARX
 Launches the compiled Go desktop binary (`projecthoney-desktop-linux-amd64`) in
 headless IPC mode and lets its real supervisor spawn `projecthoney-vision` over
-private stdin/stdout `--pipe --source synthetic`, then verifies v0.8.0-alpha
+private stdin/stdout `--pipe --source synthetic`, then verifies v0.8.x
 journeys: version/preview dedup, live `set_always_on_top`, updater local
 stage/rollback routes & lock guards, Bee Swarm Wiki & cross-macro sync,
 UI custom background persistence, and password-protected Remote Progress
@@ -182,7 +182,7 @@ def test_e2e_full_v08_multiprocess(tmp_path: Path) -> None:
             return None
 
         st0 = _wait_until(_ready, timeout=30.0)
-        assert st0["version"] == "0.8.0-alpha"
+        assert st0["version"] == "0.8.1-alpha"
         assert st0["credits"] == "ARX"
         assert st0["always_on_top"] is False
         assert "preview_frame" not in (st0.get("gameplay") or {})
@@ -302,12 +302,12 @@ def test_e2e_full_v08_multiprocess(tmp_path: Path) -> None:
         assert any(c.name == "ph_remote_sess" for c in cj)
 
         summary = _http_json("GET", f"{remote_url}/api/remote/summary", opener=opener)
-        assert summary["version"] == "0.8.0-alpha"
+        assert summary["version"] == "0.8.1-alpha"
         assert summary["credits"] == "ARX"
         assert summary["doctor_total"] == 12
         assert "state" in summary
 
-        # Lock desktop app and verify v0.8.0-alpha mutating routes return 423 Locked
+        # Lock desktop app and verify v0.8.x mutating routes return 423 Locked
         _http_json("POST", f"{base_url}/api/auth/lock", {})
         for route, body in [
             ("/api/control", {"action": "set_always_on_top", "always_on_top": True}),

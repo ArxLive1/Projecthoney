@@ -2,6 +2,24 @@
 
 **Credits: ARX** · All releases are published on **[GitHub Releases](https://github.com/ArxLive1/Projecthoney/releases)** · Upcoming plans in **[`ROADMAP.md`](ROADMAP.md)**.
 
+## `v0.8.1-alpha` — 16 Multi-Niche Animations, GIF/WebP/Video Backdrops, Floating Stickers &amp; Appearance Studio
+
+*Work in progress — Native desktop apps remain in Alpha development. Stable backups are preserved on branches [`backup/v0.8.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.8.0-alpha-stable), [`backup/v0.7.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.7.0-alpha-stable), [`backup/v0.6.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.6.0-alpha-stable), and [`backup/v0.5.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.5.0-alpha-stable). Only `Projecthoney-Desktop-Windows-x64.zip` and `SHA256SUMS.txt` ship in Alpha releases.*
+
+### Added
+- **16 Multi-Niche Low-Memory Background Animations (6 Categories):**
+  - **Pro Studio:** `liquid_gold_silk` (Liquid Gold Silk), `glass_bokeh` (Glass Bokeh Lounge).
+  - **Bee Swarm:** `honeycomb_pulse` (Honeycomb Pulse), `golden_particles` (Golden Pollen), `pollen_bees` (Pollen &amp; Busy Bees), `hive_mind_neural` (Hive Mind Neural).
+  - **Space:** `saturn_orrery` (Saturn Orrery), `earth_horizon` (Earth Horizon Orbit), `nebula_star_shower` (Nebula &amp; Star Shower).
+  - **Cozy:** `sky_lanterns` (Sky &amp; River Lanterns), `sakura_twilight` (Sakura Twilight), `rain_on_glass` (Midnight Rain on Glass).
+  - **Coder:** `coder_stream` (Monokai/Matrix Stream), `circuit_nodes` (PCB Circuit Pulse).
+  - **Roblox &amp; Custom:** `roblox_obby_studs` (Obby Studs &amp; Pads), `custom_sprites` (Custom Floating Sprites).
+- **Memory-Safe Animated GIF, WebP &amp; Short Loop Video Backdrop Uploads (≤ 8 MB, disk-backed):** Replaces the 120 KB JPEG limit with disk-backed raw media storage (`ui_background.bin` + `ui_background_meta.json`, migrating legacy `ui_background.json` automatically) and `GET /api/ui/background/raw` for zero steady-state Go RAM bloat and clean Blob URL lifecycle management. Supports `image/gif`, `image/webp`, `image/png`, `image/jpeg`, `video/webm`, and `video/mp4`; rejects SVG/HTML/external URLs.
+- **4 Custom Floating Stickers (`GET`/`POST /api/ui/sprites`):** Upload up to 4 custom floating PNG/GIF/WebP/JPEG stickers (≤ 512 KB raw each, disk-backed in `ui_sprites.json`, SVG rejected) layered directly behind transparent cards.
+- **Offline-Safe Appearance Studio:** 6 offline system font vibes (`clean_sans`, `coder_mono`, `hacker_term`, `cyber_display`, `playful_round`, `retro_arcade`), custom accent color picker + 6 swatches, `anim_speed` / `anim_intensity` (density) / `card_opacity` (glass opacity) sliders, translucent cards &amp; glow switches, **Pause/Play Motion** control (WCAG 2.2.2) + `prefers-reduced-motion` support, and **Eco-Pause When Roblox Focused** (0% background CPU while farming).
+
+---
+
 ## `v0.8.0-alpha` — Click Fix, Compact 720×500 UI, Local Staging/Rollback, Wiki Sync, Themes &amp; Remote Dashboard
 
 *Work in progress — Native desktop apps remain in Alpha development. Stable backups are preserved on branches [`backup/v0.5.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.5.0-alpha-stable), [`backup/v0.6.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.6.0-alpha-stable), and [`backup/v0.7.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.7.0-alpha-stable). Only `Projecthoney-Desktop-Windows-x64.zip` and `SHA256SUMS.txt` ship in Alpha releases.*

@@ -18,8 +18,8 @@ func TestBuildNativeHTML(t *testing.T) {
 	if len(doc) == 0 {
 		t.Fatal("BuildNativeHTML() returned empty document")
 	}
-	if len(doc) >= 300000 {
-		t.Fatalf("BuildNativeHTML() document too large: %d bytes (limit < 300000)", len(doc))
+	if len(doc) >= 360000 {
+		t.Fatalf("BuildNativeHTML() document too large: %d bytes (limit < 360000)", len(doc))
 	}
 
 	forbiddenTags := []string{
@@ -32,13 +32,20 @@ func TestBuildNativeHTML(t *testing.T) {
 		}
 	}
 
-	if strings.Contains(strings.ToLower(doc), "vic hop") {
+	lowerDoc := strings.ToLower(doc)
+	if strings.Contains(lowerDoc, "vic hop") {
 		t.Errorf("BuildNativeHTML() must not contain any 'vic hop' reference")
+	}
+	if strings.Contains(lowerDoc, "fonts.googleapis.com") {
+		t.Errorf("BuildNativeHTML() must not reference fonts.googleapis.com")
+	}
+	if strings.Contains(lowerDoc, "innerhtml") || strings.Contains(lowerDoc, "outerhtml") {
+		t.Errorf("BuildNativeHTML() must not use innerHTML or outerHTML")
 	}
 
 	requiredTokens := []string{
 		"ARX",
-		"0.8.0-alpha",
+		"0.8.1-alpha",
 		"Dashboard",
 		"Gather &amp; Presets",
 		"Timers &amp; Beesmas",

@@ -181,6 +181,7 @@ func TestServerDiagnosticsAndAuthLockGuard(t *testing.T) {
 		{http.MethodPost, "/api/updates/stage", `{"channel":"alpha"}`},
 		{http.MethodPost, "/api/updates/rollback", ""},
 		{http.MethodPost, "/api/ui/background", `{"data_uri":"data:image/jpeg;base64,/9j/"}`},
+		{http.MethodPost, "/api/ui/sprites", `{"sprites":["data:image/png;base64,AQID"]}`},
 		{http.MethodPost, "/api/remote/toggle", `{"enabled":true}`},
 	}
 	for _, ep := range lockedEndpoints {
@@ -191,7 +192,7 @@ func TestServerDiagnosticsAndAuthLockGuard(t *testing.T) {
 	}
 
 	// 4. While locked, safety/read routes MUST remain accessible.
-	for _, path := range []string{"/api/status", "/api/diagnostics/run", "/api/auth/status", "/api/wikisync/status", "/api/ui/background", "/api/remote/status"} {
+	for _, path := range []string{"/api/status", "/api/diagnostics/run", "/api/auth/status", "/api/wikisync/status", "/api/ui/background", "/api/ui/sprites", "/api/remote/status"} {
 		rec = doJSONReq(t, h, http.MethodGet, path, "")
 		if rec.Code != http.StatusOK {
 			t.Fatalf("expected HTTP 200 on locked GET %s, got %d", path, rec.Code)
@@ -242,5 +243,103 @@ func TestServerDiagnosticsAndAuthLockGuard(t *testing.T) {
 	}
 	if hub.AuthStatus().Configured {
 		t.Fatalf("expected auth configured=false after reset-local")
+	}
+}
+
+func TestServerUIBackgroundRawAndSprites(t *testing.T) {
+	srv, _ := newTestBridgeServer(t)
+	h := srv.Handler()
+
+	// 1. Empty background raw returns 404; GET /api/ui/background returns has_media=false.
+	rec := doJSONReq(t, h, http.MethodGet, "/api/ui/background/raw", "")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for empty /api/ui/background/raw, got %d", rec.Code)
+	}
+	rec = doJSONReq(t, h, http.MethodGet, "/api/ui/background", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/ui/background failed (%d): %s", rec.Code, rec.Body.String())
+	}
+	var bgEmpty map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &bgEmpty); err != nil {
+		t.Fatalf("decode empty bg: %v", err)
+	}
+	if bgEmpty["has_media"] != false || bgEmpty["mime"] != "" || bgEmpty["size"] != float64(0) || bgEmpty["data_uri"] != "" {
+		t.Fatalf("unexpected empty bg response: %+v", bgEmpty)
+	}
+
+	// 2. Upload GIF background, verify JSON meta and /api/ui/background/raw headers + bytes.
+	sampleURI := "data:image/gif;base64,AQIDBAUG"
+	rec = doJSONReq(t, h, http.MethodPost, "/api/ui/background", `{"data_uri":"`+sampleURI+`"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/ui/background failed (%d): %s", rec.Code, rec.Body.String())
+	}
+	var bgSet map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &bgSet); err != nil {
+		t.Fatalf("decode set bg: %v", err)
+	}
+	if bgSet["has_media"] != true || bgSet["mime"] != "image/gif" || bgSet["size"] != float64(6) || bgSet["data_uri"] != sampleURI {
+		t.Fatalf("unexpected set bg response: %+v", bgSet)
+	}
+
+	rec = doJSONReq(t, h, http.MethodGet, "/api/ui/background/raw", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/ui/background/raw failed (%d)", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "image/gif" {
+		t.Fatalf("expected Content-Type image/gif, got %q", ct)
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Fatalf("expected Cache-Control no-store, got %q", cc)
+	}
+	if !bytes.Equal(rec.Body.Bytes(), []byte{1, 2, 3, 4, 5, 6}) {
+		t.Fatalf("unexpected raw bg bytes: %v", rec.Body.Bytes())
+	}
+
+	// Reject SVG background over HTTP.
+	rec = doJSONReq(t, h, http.MethodPost, "/api/ui/background", `{"data_uri":"data:image/svg+xml;base64,PHN2Zy8+"}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 rejecting SVG background, got %d", rec.Code)
+	}
+
+	// Clear background and confirm raw is 404 again.
+	rec = doJSONReq(t, h, http.MethodPost, "/api/ui/background", `{"data_uri":""}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("clear background failed (%d): %s", rec.Code, rec.Body.String())
+	}
+	var bgClr map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &bgClr)
+	if bgClr["has_media"] != false || bgClr["mime"] != "" || bgClr["size"] != float64(0) || bgClr["data_uri"] != "" {
+		t.Fatalf("unexpected cleared bg response: %+v", bgClr)
+	}
+	if rec = doJSONReq(t, h, http.MethodGet, "/api/ui/background/raw", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 after clearing bg, got %d", rec.Code)
+	}
+
+	// 3. Sprites GET returns [] (not null), POST stores, rejects SVG & 5th, clears with [].
+	rec = doJSONReq(t, h, http.MethodGet, "/api/ui/sprites", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/ui/sprites failed (%d): %s", rec.Code, rec.Body.String())
+	}
+	if !bytes.Contains(rec.Body.Bytes(), []byte(`"sprites":[]`)) {
+		t.Fatalf("expected JSON array [] (never null) for empty sprites, got %s", rec.Body.String())
+	}
+	rec = doJSONReq(t, h, http.MethodPost, "/api/ui/sprites", `{"sprites":["data:image/png;base64,AQID","data:image/webp;base64,BAUG"]}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/ui/sprites failed (%d): %s", rec.Code, rec.Body.String())
+	}
+	var spResp map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &spResp); err != nil {
+		t.Fatalf("decode sprites response: %v", err)
+	}
+	if spResp["count"] != float64(2) {
+		t.Fatalf("expected count=2, got %+v", spResp)
+	}
+	rec = doJSONReq(t, h, http.MethodPost, "/api/ui/sprites", `{"sprites":["data:image/svg+xml;base64,PHN2Zy8+"]}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 rejecting SVG sprite, got %d", rec.Code)
+	}
+	rec = doJSONReq(t, h, http.MethodPost, "/api/ui/sprites", `{"sprites":[]}`)
+	if rec.Code != http.StatusOK || !bytes.Contains(rec.Body.Bytes(), []byte(`"sprites":[]`)) {
+		t.Fatalf("expected clear sprites 200 with [], got %d: %s", rec.Code, rec.Body.String())
 	}
 }

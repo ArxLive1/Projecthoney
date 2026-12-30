@@ -11,7 +11,12 @@
 <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-<div class="app-bg-layer" id="app-bg-layer" aria-hidden="true"></div>
+<div class="app-bg-layer" id="app-bg-layer" aria-hidden="true" data-anim="none" data-has-img="false">
+<video class="app-bg-media" id="app-bg-video" muted loop playsinline hidden></video>
+<img class="app-bg-media" id="app-bg-img" alt="" hidden>
+<div class="app-bg-dim" id="app-bg-dim"></div>
+<canvas class="app-bg-canvas" id="app-bg-canvas"></canvas>
+</div>
 <div class="app-shell">
 <header class="app-header">
 <div class="brand-lockup">
@@ -25,7 +30,7 @@
 <h1 class="brand-title">Projecthoney<span class="brand-extra"> Desktop</span></h1>
 <span class="credits-pill">ARX</span>
 </div>
-<p class="brand-sub">External automation &amp; vision control · v<span id="app-version">0.8.0-alpha</span> · Created by ARX</p>
+<p class="brand-sub">External automation &amp; vision control · v<span id="app-version">0.8.1-alpha</span> · Created by ARX</p>
 </div>
 </div>
 <div class="header-meta">
@@ -56,7 +61,7 @@
 <div class="smart-update-bar" id="smart-update-bar" role="status" aria-live="polite" hidden>
 <div class="sub-info">
 <span class="pill mono" id="sub-urgency" data-ok="warn">optional</span>
-<strong class="mono" id="sub-version">v0.8.0-alpha</strong>
+<strong class="mono" id="sub-version">v0.8.1-alpha</strong>
 <span class="sub-rec" id="sub-rec">Update available.</span>
 </div>
 <div class="sub-actions">
@@ -1064,7 +1069,7 @@ GitHub Releases checker &amp; local SHA-256 staging for <code>ArxLive1/Projectho
 <button type="button" class="btn" id="btn-rollback-update">Rollback Last Update</button>
 </div>
 <dl class="kv-grid">
-<div class="kv-item"><dt>Current Version</dt><dd class="mono" id="upd-current-ver">0.8.0-alpha</dd></div>
+<div class="kv-item"><dt>Current Version</dt><dd class="mono" id="upd-current-ver">0.8.1-alpha</dd></div>
 <div class="kv-item"><dt>Latest Match</dt><dd class="mono" id="upd-latest-ver">—</dd></div>
 <div class="kv-item"><dt>Urgency</dt><dd class="mono" id="upd-urgency">none</dd></div>
 <div class="kv-item"><dt>Staged Version</dt><dd class="mono" id="upd-staged-ver">—</dd></div>
@@ -1116,29 +1121,137 @@ GitHub Releases checker &amp; local SHA-256 staging for <code>ArxLive1/Projectho
 <option value="emerald_clover">Emerald Clover</option>
 </select>
 </label>
-<label class="block-label" for="cfg-ui-anim-bg">
-<span>Animated Background</span>
-<select id="cfg-ui-anim-bg">
-<option value="none">None (Static)</option>
-<option value="honeycomb_pulse">Honeycomb Pulse</option>
-<option value="golden_particles">Golden Particles</option>
+<label class="block-label" for="cfg-ui-font-vibe">
+<span>Font Vibe</span>
+<select id="cfg-ui-font-vibe">
+<option value="clean_sans">Clean Sans</option>
+<option value="coder_mono">Coder Mono</option>
+<option value="hacker_term">Hacker Terminal</option>
+<option value="cyber_display">Cyber Display</option>
+<option value="playful_round">Playful Rounded</option>
+<option value="retro_arcade">Retro Arcade</option>
 </select>
 </label>
 </div>
+<div class="anim-cat-pills" id="anim-cat-pills" role="group" aria-label="Animation categories">
+<button type="button" class="anim-pill active" data-anim-cat="all" aria-pressed="true">All</button>
+<button type="button" class="anim-pill" data-anim-cat="studio" aria-pressed="false">Studio</button>
+<button type="button" class="anim-pill" data-anim-cat="bee" aria-pressed="false">Bee Swarm</button>
+<button type="button" class="anim-pill" data-anim-cat="galaxy" aria-pressed="false">Space</button>
+<button type="button" class="anim-pill" data-anim-cat="cozy" aria-pressed="false">Cozy</button>
+<button type="button" class="anim-pill" data-anim-cat="coding" aria-pressed="false">Coder</button>
+<button type="button" class="anim-pill" data-anim-cat="roblox" aria-pressed="false">Roblox</button>
+</div>
+<div class="anim-select-row">
+<label class="block-label" for="cfg-ui-anim-bg">
+<span>Animated Background</span>
+<select id="cfg-ui-anim-bg">
+<option value="none" data-cat="all">None (Static)</option>
+<option value="liquid_gold_silk" data-cat="studio">Liquid Gold Silk</option>
+<option value="glass_bokeh" data-cat="studio">Glass Bokeh Lounge</option>
+<option value="honeycomb_pulse" data-cat="bee">Honeycomb Pulse</option>
+<option value="golden_particles" data-cat="bee">Golden Pollen</option>
+<option value="pollen_bees" data-cat="bee">Pollen &amp; Busy Bees</option>
+<option value="hive_mind_neural" data-cat="bee">Hive Mind Neural</option>
+<option value="saturn_orrery" data-cat="galaxy">Saturn Orrery</option>
+<option value="earth_horizon" data-cat="galaxy">Earth Horizon Orbit</option>
+<option value="nebula_star_shower" data-cat="galaxy">Nebula &amp; Star Shower</option>
+<option value="sky_lanterns" data-cat="cozy">Sky &amp; River Lanterns</option>
+<option value="sakura_twilight" data-cat="cozy">Sakura Twilight</option>
+<option value="rain_on_glass" data-cat="cozy">Midnight Rain on Glass</option>
+<option value="coder_stream" data-cat="coding">Monokai / Matrix Stream</option>
+<option value="circuit_nodes" data-cat="coding">PCB Circuit Pulse</option>
+<option value="roblox_obby_studs" data-cat="roblox">Obby Studs &amp; Pads</option>
+<option value="custom_sprites" data-cat="roblox">Custom Floating Sprites</option>
+</select>
+</label>
+<div class="anim-action-btns">
+<button type="button" class="btn btn-sm" id="btn-cycle-anim-bg">Next ✦</button>
+<button type="button" class="btn btn-sm" id="btn-toggle-anim-motion">Pause Motion</button>
+</div>
+</div>
+<div class="accent-studio-row">
+<label class="switch-row compact-inline-switch" for="cfg-ui-auto-accent">
+<span>Auto Theme Accent</span>
+<input id="cfg-ui-auto-accent" type="checkbox" switch checked>
+</label>
+<div class="accent-picker-wrap">
+<input id="cfg-ui-custom-accent" type="color" value="#f59e0b" aria-label="Custom accent color">
+<div class="accent-swatches" id="ui-accent-swatches" role="group" aria-label="Accent color presets">
+<button type="button" class="accent-swatch" data-accent="#f59e0b" aria-label="Amber #f59e0b" style="background:#f59e0b"></button>
+<button type="button" class="accent-swatch" data-accent="#38bdf8" aria-label="Sky #38bdf8" style="background:#38bdf8"></button>
+<button type="button" class="accent-swatch" data-accent="#ef4444" aria-label="Crimson #ef4444" style="background:#ef4444"></button>
+<button type="button" class="accent-swatch" data-accent="#ec4899" aria-label="Pink #ec4899" style="background:#ec4899"></button>
+<button type="button" class="accent-swatch" data-accent="#10b981" aria-label="Emerald #10b981" style="background:#10b981"></button>
+<button type="button" class="accent-swatch" data-accent="#a855f7" aria-label="Violet #a855f7" style="background:#a855f7"></button>
+</div>
+</div>
+</div>
+<div class="anim-sliders-grid">
 <label class="range-field" for="cfg-ui-bg-dim">
 <span class="range-head">
-<span>Background Dim Opacity</span>
+<span>Backdrop Dim</span>
 <span class="mono" id="cfg-ui-bg-dim-val">0.85</span>
 </span>
-<input id="cfg-ui-bg-dim" type="range" min="0.50" max="0.98" step="0.01" value="0.85">
+<input id="cfg-ui-bg-dim" type="range" min="0.20" max="0.98" step="0.01" value="0.85">
 </label>
+<label class="range-field" for="cfg-ui-anim-speed">
+<span class="range-head">
+<span>Motion Speed</span>
+<span class="mono" id="cfg-ui-anim-speed-val">1.00</span>
+</span>
+<input id="cfg-ui-anim-speed" type="range" min="0.25" max="3.00" step="0.05" value="1.00">
+</label>
+<label class="range-field" for="cfg-ui-anim-intensity">
+<span class="range-head">
+<span>Density</span>
+<span class="mono" id="cfg-ui-anim-intensity-val">1.00</span>
+</span>
+<input id="cfg-ui-anim-intensity" type="range" min="0.25" max="2.00" step="0.05" value="1.00">
+</label>
+<label class="range-field" for="cfg-ui-card-opacity">
+<span class="range-head">
+<span>Card Glass Opacity</span>
+<span class="mono" id="cfg-ui-card-opacity-val">0.88</span>
+</span>
+<input id="cfg-ui-card-opacity" type="range" min="0.45" max="1.00" step="0.01" value="0.88">
+</label>
+</div>
+<div class="three-switch-row">
+<label class="switch-row" for="cfg-ui-translucent-cards">
+<span>Translucent Glass Cards</span>
+<input id="cfg-ui-translucent-cards" type="checkbox" switch checked>
+</label>
+<label class="switch-row" for="cfg-ui-glow-effects">
+<span>Soft Glow Accents</span>
+<input id="cfg-ui-glow-effects" type="checkbox" switch checked>
+</label>
+<label class="switch-row" for="cfg-ui-eco-pause">
+<span>Eco-Pause When Roblox Focused</span>
+<input id="cfg-ui-eco-pause" type="checkbox" switch checked>
+</label>
+</div>
+<div class="media-upload-grid">
+<div class="media-upload-box">
 <label class="block-label" for="cfg-ui-bg-upload">
-<span>Custom Background Image (resized &le;120 KB JPEG)</span>
-<input id="cfg-ui-bg-upload" type="file" accept="image/*">
+<span>Backdrop Media (GIF, WebP, PNG/JPG, WebM/MP4 · &le; 8 MB, disk-backed)</span>
+<input id="cfg-ui-bg-upload" type="file" accept="image/gif,image/webp,image/png,image/jpeg,video/webm,video/mp4">
 </label>
 <div class="form-actions">
-<button type="button" class="btn btn-sm" id="btn-ui-bg-clear">Clear Image</button>
+<button type="button" class="btn btn-sm" id="btn-ui-bg-clear">Clear Media</button>
 <span class="muted" id="ui-bg-feedback" role="status" aria-live="polite"></span>
+</div>
+</div>
+<div class="media-upload-box">
+<label class="block-label" for="cfg-ui-sprite-upload">
+<span>Floating Stickers (up to 4 PNG/GIF · &le; 512 KB each)</span>
+<input id="cfg-ui-sprite-upload" type="file" accept="image/png,image/gif,image/webp,image/jpeg" multiple>
+</label>
+<div class="form-actions">
+<button type="button" class="btn btn-sm" id="btn-ui-sprite-clear">Clear Stickers</button>
+<span class="muted" id="ui-sprite-feedback" role="status" aria-live="polite"></span>
+</div>
+</div>
 </div>
 </section>
 </div>
@@ -1333,7 +1446,7 @@ GitHub Releases checker &amp; local SHA-256 staging for <code>ArxLive1/Projectho
 <li><strong>Smart Update Notifications:</strong> In-app alerts summarizing whether each release is critical, patch-compatibility, or optional.</li>
 <li><strong>Deep UI &amp; Style Customization:</strong> Custom color themes, presets, optional animated backgrounds, and background images.</li>
 <li><strong>Remote Progress Tracking Web Dashboard:</strong> Optional password-protected dashboard alternative to Discord webhooks (credentials strictly on-device).</li>
-<li>See <code>ROADMAP.md</code> in the repository root for the full roadmap (<code>v0.8.0-alpha</code> introduces initial builds of all five pillars).</li>
+<li>See <code>ROADMAP.md</code> in the repository root for the full roadmap (<code>v0.8.1-alpha</code> expands the Appearance &amp; Background Studio atop all five pillars).</li>
 </ul>
 </div>
 </details>
@@ -1343,7 +1456,7 @@ GitHub Releases checker &amp; local SHA-256 staging for <code>ArxLive1/Projectho
 </main>
 </div>
 <footer class="app-footer">
-<p>Projecthoney Desktop v<span id="footer-version">0.8.0-alpha</span> — Created &amp; Credited to <strong>ARX</strong> — Local External Automation Only</p>
+<p>Projecthoney Desktop v<span id="footer-version">0.8.1-alpha</span> — Created &amp; Credited to <strong>ARX</strong> — Local External Automation Only</p>
 </footer>
 </div>
 <!-- Native Modal Confirmation Dialog for App Shutdown -->

@@ -584,3 +584,275 @@ drained:
 		t.Fatalf("expected remote dashboard stopped after hub.Close()")
 	}
 }
+
+func TestHubUIMediaDiskPersistenceMigrationAndSprites(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	hub := NewHub(config.Default(), cfgPath, nil)
+	defer hub.Close()
+
+	// 1. Accept all 7 allowlisted backdrop data-URI prefixes (image/jpg canonicalizes to image/jpeg).
+	rawSample := []byte{0x01, 0x02, 0x03, 0x04, 0x05, 0x06}
+	b64Sample := "AQIDBAUG" // base64 of rawSample
+	acceptCases := []struct {
+		uri      string
+		wantMime string
+	}{
+		{"data:image/gif;base64," + b64Sample, "image/gif"},
+		{"data:image/webp;base64," + b64Sample, "image/webp"},
+		{"data:image/png;base64," + b64Sample, "image/png"},
+		{"data:image/jpeg;base64," + b64Sample, "image/jpeg"},
+		{"data:image/jpg;base64," + b64Sample, "image/jpeg"},
+		{"data:video/webm;base64," + b64Sample, "video/webm"},
+		{"data:video/mp4;base64," + b64Sample, "video/mp4"},
+		{"DATA:IMAGE/GIF;BASE64," + b64Sample, "image/gif"},
+	}
+	for _, tc := range acceptCases {
+		if err := hub.SetUIBackground(tc.uri); err != nil {
+			t.Fatalf("expected accept for %q, got error: %v", tc.uri, err)
+		}
+		gotMime, gotSize := hub.UIBackgroundMeta()
+		if gotMime != tc.wantMime || gotSize != len(rawSample) {
+			t.Fatalf("unexpected meta for %q: mime=%q size=%d", tc.uri, gotMime, gotSize)
+		}
+		gotRaw, rawMime, err := hub.UIBackgroundRaw()
+		if err != nil || rawMime != tc.wantMime || !bytes.Equal(gotRaw, rawSample) {
+			t.Fatalf("unexpected raw for %q: mime=%q err=%v bytes=%v", tc.uri, rawMime, err, gotRaw)
+		}
+		wantCanonical := "data:" + tc.wantMime + ";base64," + b64Sample
+		if got := hub.UIBackground(); got != wantCanonical {
+			t.Fatalf("expected canonical URI %q, got %q", wantCanonical, got)
+		}
+		// Disk-backed Hub must NOT hold raw media bytes in RAM.
+		hub.mediaMu.RLock()
+		memLen := len(hub.uiBgMemRaw)
+		hub.mediaMu.RUnlock()
+		if memLen != 0 {
+			t.Fatalf("disk-backed Hub retained %d raw background bytes in RAM", memLen)
+		}
+	}
+
+	// Verify disk files exist (.bin + _meta.json).
+	binPath := filepath.Join(dir, uiBackgroundBinFileName)
+	metaPath := filepath.Join(dir, uiBackgroundMetaFileName)
+	if _, err := os.Stat(binPath); err != nil {
+		t.Fatalf("expected ui_background.bin created: %v", err)
+	}
+	if _, err := os.Stat(metaPath); err != nil {
+		t.Fatalf("expected ui_background_meta.json created: %v", err)
+	}
+
+	// Fresh Hub loads metadata only (zero raw bytes retained in RAM) and serves bytes on demand.
+	hub2 := NewHub(config.Default(), cfgPath, nil)
+	defer hub2.Close()
+	if m, sz := hub2.UIBackgroundMeta(); m != "image/gif" || sz != len(rawSample) {
+		t.Fatalf("hub2 failed to load meta: mime=%q size=%d", m, sz)
+	}
+	hub2.mediaMu.RLock()
+	memLen2 := len(hub2.uiBgMemRaw)
+	hub2.mediaMu.RUnlock()
+	if memLen2 != 0 {
+		t.Fatalf("reloaded disk-backed Hub retained %d raw bytes in RAM", memLen2)
+	}
+	if got := hub2.UIBackground(); got != "data:image/gif;base64,"+b64Sample {
+		t.Fatalf("hub2 UIBackground mismatch: %q", got)
+	}
+
+	// 2. Reject SVG, HTML, non-data URL, empty payload, corrupt base64, and >8 MiB raw decoded.
+	oversizedRaw := bytes.Repeat([]byte{0x42}, maxUIBackgroundRawBytes+1)
+	rejectCases := []string{
+		"data:image/svg+xml;base64,PHN2Zy8+",
+		"data:text/html;base64,PGgxPkhpPC9oMT4=",
+		"https://example.com/bg.gif",
+		"data:image/png;base64,",
+		"data:image/png;base64,not!valid!base64",
+		"data:image/png;" + b64Sample, // missing ;base64,
+		"data:image/png;base64," + encodeBase64(oversizedRaw),
+	}
+	for _, uri := range rejectCases {
+		if err := hub.SetUIBackground(uri); err == nil {
+			prefix := uri
+			if len(prefix) > 64 {
+				prefix = prefix[:64] + "..."
+			}
+			t.Fatalf("expected background rejection for %q", prefix)
+		}
+	}
+
+	// Clear deletes disk artifacts.
+	if err := hub.SetUIBackground(""); err != nil {
+		t.Fatalf("clear background failed: %v", err)
+	}
+	if _, err := os.Stat(binPath); !os.IsNotExist(err) {
+		t.Fatalf("expected ui_background.bin removed on clear")
+	}
+	if _, err := os.Stat(metaPath); !os.IsNotExist(err) {
+		t.Fatalf("expected ui_background_meta.json removed on clear")
+	}
+
+	// 3. Legacy ui_background.json migration on startup.
+	legacyDir := t.TempDir()
+	legacyCfgPath := filepath.Join(legacyDir, "config.json")
+	legacyPath := filepath.Join(legacyDir, uiBackgroundFileName)
+	legacyPayload := `{"data_uri":"data:image/webp;base64,` + b64Sample + `","updated_at":"2026-12-29T00:00:00Z"}`
+	if err := os.WriteFile(legacyPath, []byte(legacyPayload), 0o600); err != nil {
+		t.Fatalf("write legacy ui_background.json: %v", err)
+	}
+	hubLegacy := NewHub(config.Default(), legacyCfgPath, nil)
+	defer hubLegacy.Close()
+	if _, err := os.Stat(legacyPath); !os.IsNotExist(err) {
+		t.Fatalf("expected legacy ui_background.json removed after migration")
+	}
+	if _, err := os.Stat(filepath.Join(legacyDir, uiBackgroundBinFileName)); err != nil {
+		t.Fatalf("expected migrated ui_background.bin: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(legacyDir, uiBackgroundMetaFileName)); err != nil {
+		t.Fatalf("expected migrated ui_background_meta.json: %v", err)
+	}
+	if got := hubLegacy.UIBackground(); got != "data:image/webp;base64,"+b64Sample {
+		t.Fatalf("unexpected migrated UIBackground: %q", got)
+	}
+	// Also confirm SetUIBackground removes a stray legacy ui_background.json.
+	if err := os.WriteFile(legacyPath, []byte(legacyPayload), 0o600); err != nil {
+		t.Fatalf("rewrite legacy file: %v", err)
+	}
+	if err := hubLegacy.SetUIBackground("data:image/png;base64," + b64Sample); err != nil {
+		t.Fatalf("SetUIBackground over stray legacy failed: %v", err)
+	}
+	if _, err := os.Stat(legacyPath); !os.IsNotExist(err) {
+		t.Fatalf("expected SetUIBackground to remove stray legacy ui_background.json")
+	}
+
+	// 4. Sprites CRUD: non-nil empty initially, accept 4, reject 5th, reject SVG, reject >512KB, clear [].
+	if initial := hub.UISprites(); initial == nil || len(initial) != 0 {
+		t.Fatalf("expected non-nil empty sprites slice, got %#v", initial)
+	}
+	four := []string{
+		"data:image/png;base64," + b64Sample,
+		"data:image/gif;base64," + b64Sample,
+		"data:image/webp;base64," + b64Sample,
+		"data:image/jpg;base64," + b64Sample,
+	}
+	savedSprites, err := hub.SetUISprites(four)
+	if err != nil {
+		t.Fatalf("SetUISprites(4) failed: %v", err)
+	}
+	if len(savedSprites) != 4 || savedSprites[3] != "data:image/jpeg;base64,"+b64Sample {
+		t.Fatalf("unexpected saved sprites: %+v", savedSprites)
+	}
+	hub.mediaMu.RLock()
+	spriteMemLen := len(hub.uiSpritesMem)
+	hub.mediaMu.RUnlock()
+	if spriteMemLen != 0 {
+		t.Fatalf("disk-backed Hub retained %d sprites in RAM", spriteMemLen)
+	}
+	spritesPath := filepath.Join(dir, uiSpritesFileName)
+	if _, err := os.Stat(spritesPath); err != nil {
+		t.Fatalf("expected ui_sprites.json created: %v", err)
+	}
+	if got := hub.UISprites(); len(got) != 4 {
+		t.Fatalf("expected 4 sprites read from disk, got %d", len(got))
+	}
+
+	// Reject 5th sprite.
+	if _, err := hub.SetUISprites(append(append([]string(nil), four...), "data:image/png;base64,"+b64Sample)); err == nil {
+		t.Fatalf("expected 5th sprite rejected")
+	}
+	// Reject SVG sprite.
+	if _, err := hub.SetUISprites([]string{"data:image/svg+xml;base64,PHN2Zy8+"}); err == nil {
+		t.Fatalf("expected SVG sprite rejected")
+	}
+	// Reject video sprite.
+	if _, err := hub.SetUISprites([]string{"data:video/mp4;base64," + b64Sample}); err == nil {
+		t.Fatalf("expected video sprite rejected")
+	}
+	// Reject sprite > 512 KiB decoded.
+	bigSprite := "data:image/png;base64," + encodeBase64(bytes.Repeat([]byte{0x11}, maxUISpriteRawBytes+1))
+	if _, err := hub.SetUISprites([]string{bigSprite}); err == nil {
+		t.Fatalf("expected oversized (>512KB) sprite rejected")
+	}
+
+	// Clear sprites with [].
+	clearedSprites, err := hub.SetUISprites([]string{})
+	if err != nil || clearedSprites == nil || len(clearedSprites) != 0 {
+		t.Fatalf("clear sprites failed: res=%#v err=%v", clearedSprites, err)
+	}
+	if _, err := os.Stat(spritesPath); !os.IsNotExist(err) {
+		t.Fatalf("expected ui_sprites.json deleted on clear")
+	}
+
+	// In-memory fallback (dataDir == "") still works for both background and sprites.
+	memHub := NewHub(config.Default(), "", nil)
+	defer memHub.Close()
+	if err := memHub.SetUIBackground("data:image/png;base64," + b64Sample); err != nil {
+		t.Fatalf("in-memory SetUIBackground failed: %v", err)
+	}
+	if got := memHub.UIBackground(); got != "data:image/png;base64,"+b64Sample {
+		t.Fatalf("in-memory UIBackground mismatch: %q", got)
+	}
+	if _, err := memHub.SetUISprites(four[:2]); err != nil {
+		t.Fatalf("in-memory SetUISprites failed: %v", err)
+	}
+	if len(memHub.UISprites()) != 2 {
+		t.Fatalf("expected 2 in-memory sprites")
+	}
+}
+
+func encodeBase64(raw []byte) string {
+	b, _ := json.Marshal(raw)
+	return string(b[1 : len(b)-1])
+}
+
+func TestBroadcastShutdownFlushesSynchronously(t *testing.T) {
+	hub := NewHub(config.Default(), "", nil)
+
+	// Fake vision client whose sendCh is never drained (simulates busy/slow writer goroutine).
+	gotShutdown := make(chan string, 1)
+	vc, _ := hub.registerVisionClient(func(payload []byte) error {
+		gotShutdown <- string(payload)
+		return nil
+	}, "test-sync-shutdown")
+
+	// Fill sendCh so an async broadcastVision would drop or delay shutdown behind queued messages.
+	for i := 0; i < cap(vc.sendCh); i++ {
+		vc.sendCh <- []byte(`{"type":"config_update"}`)
+	}
+
+	var sawShutdownBeforeCallback bool
+	hub.SetShutdownHandler(func() {
+		select {
+		case msg := <-gotShutdown:
+			if msg == `{"type":"shutdown"}` {
+				sawShutdownBeforeCallback = true
+			}
+		default:
+		}
+		hub.unregisterVisionClient(vc)
+	})
+
+	start := time.Now()
+	// Unregister asynchronously once shutdown frame is written, simulating Python worker closing WS.
+	go func() {
+		deadline := time.After(400 * time.Millisecond)
+		for {
+			if len(gotShutdown) > 0 {
+				hub.unregisterVisionClient(vc)
+				return
+			}
+			select {
+			case <-deadline:
+				return
+			case <-time.After(5 * time.Millisecond):
+			}
+		}
+	}()
+	hub.RequestShutdown()
+	elapsed := time.Since(start)
+
+	if !sawShutdownBeforeCallback {
+		t.Fatalf("expected {\"type\":\"shutdown\"} to be flushed synchronously before shutdownFn ran")
+	}
+	if elapsed >= 450*time.Millisecond {
+		t.Fatalf("expected prompt return once client unregistered, took %v", elapsed)
+	}
+}

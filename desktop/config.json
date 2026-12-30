@@ -1,7 +1,7 @@
 {
   "app": {
     "name": "Projecthoney Desktop",
-    "version": "0.8.0-alpha",
+    "version": "0.8.1-alpha",
     "credits": "ARX",
     "host": "127.0.0.1",
     "port": 8787,
@@ -282,7 +282,16 @@
   "ui": {
     "theme_preset": "obsidian_amber",
     "animated_background": "none",
-    "bg_dim_opacity": 0.85
+    "bg_dim_opacity": 0.85,
+    "custom_accent": "#f59e0b",
+    "auto_theme_accent": true,
+    "font_vibe": "clean_sans",
+    "anim_speed": 1.0,
+    "anim_intensity": 1.0,
+    "card_opacity": 0.88,
+    "translucent_cards": true,
+    "glow_effects": true,
+    "eco_pause_on_focus": true
   },
   "remote_dashboard": {
     "enabled": false,

@@ -1,6 +1,6 @@
 # Projecthoney Roadmap
 
-Projecthoney native desktop apps are currently in Alpha (`v0.8.0-alpha`). All implemented and planned items keep Projecthoney 100% open-source, external-only (zero Roblox injection, zero cookies, zero paid cloud API keys), and store any user credentials strictly locally on-device. **Credits: ARX.**
+Projecthoney native desktop apps are currently in Alpha (`v0.8.1-alpha`). All implemented and planned items keep Projecthoney 100% open-source, external-only (zero Roblox injection, zero cookies, zero paid cloud API keys), and store any user credentials strictly locally on-device. **Credits: ARX.**
 
 ---
 

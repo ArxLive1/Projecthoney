@@ -5,6 +5,7 @@ package ui
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"mime"
@@ -19,7 +20,11 @@ import (
 	"github.com/ArxLive1/Projecthoney/desktop/go/internal/ws"
 )
 
-const maxJSONBodyBytes = 1 << 20 // 1 MiB
+const (
+	maxJSONBodyBytes            = 1 << 20  // 1 MiB
+	maxUIBackgroundRequestBytes = 12 << 20 // 12 MiB
+	maxUISpritesRequestBytes    = 4 << 20  // 4 MiB
+)
 
 const fallbackIndexHTML = `<!doctype html>
 <html lang="en">
@@ -85,6 +90,9 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/wikisync/sync", s.handleWikiSyncRun)
 	s.mux.HandleFunc("GET /api/ui/background", s.handleGetUIBackground)
 	s.mux.HandleFunc("POST /api/ui/background", s.handleSetUIBackground)
+	s.mux.HandleFunc("GET /api/ui/background/raw", s.handleGetUIBackgroundRaw)
+	s.mux.HandleFunc("GET /api/ui/sprites", s.handleGetUISprites)
+	s.mux.HandleFunc("POST /api/ui/sprites", s.handleSetUISprites)
 	s.mux.HandleFunc("GET /api/remote/status", s.handleRemoteStatus)
 	s.mux.HandleFunc("POST /api/remote/toggle", s.handleRemoteToggle)
 	s.mux.HandleFunc("GET /api/diagnostics/run", s.handleDiagnosticsRun)
@@ -659,9 +667,13 @@ func (s *Server) handleWikiSyncRun(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGetUIBackground(w http.ResponseWriter, _ *http.Request) {
+	mimeType, size := s.hub.UIBackgroundMeta()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":       true,
-		"data_uri": s.hub.UIBackground(),
+		"ok":        true,
+		"has_media": size > 0,
+		"mime":      mimeType,
+		"size":      size,
+		"data_uri":  s.hub.UIBackground(),
 	})
 }
 
@@ -669,11 +681,16 @@ func (s *Server) handleSetUIBackground(w http.ResponseWriter, r *http.Request) {
 	if !s.requireUnlocked(w) {
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 512<<10)
+	r.Body = http.MaxBytesReader(w, r.Body, maxUIBackgroundRequestBytes)
 	var req struct {
 		DataURI string `json:"data_uri"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeError(w, http.StatusBadRequest, "background payload too large (max 12 MiB)")
+			return
+		}
 		writeError(w, http.StatusBadRequest, "invalid background JSON")
 		return
 	}
@@ -681,9 +698,70 @@ func (s *Server) handleSetUIBackground(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	mimeType, size := s.hub.UIBackgroundMeta()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":       true,
-		"data_uri": s.hub.UIBackground(),
+		"ok":        true,
+		"has_media": size > 0,
+		"mime":      mimeType,
+		"size":      size,
+		"data_uri":  s.hub.UIBackground(),
+	})
+}
+
+func (s *Server) handleGetUIBackgroundRaw(w http.ResponseWriter, r *http.Request) {
+	data, mimeType, err := s.hub.UIBackgroundRaw()
+	if err != nil || len(data) == 0 || mimeType == "" {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", mimeType)
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
+}
+
+func (s *Server) handleGetUISprites(w http.ResponseWriter, _ *http.Request) {
+	sprites := s.hub.UISprites()
+	if sprites == nil {
+		sprites = []string{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"count":   len(sprites),
+		"sprites": sprites,
+	})
+}
+
+func (s *Server) handleSetUISprites(w http.ResponseWriter, r *http.Request) {
+	if !s.requireUnlocked(w) {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxUISpritesRequestBytes)
+	var req struct {
+		Sprites []string `json:"sprites"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeError(w, http.StatusBadRequest, "sprites payload too large (max 4 MiB)")
+			return
+		}
+		writeError(w, http.StatusBadRequest, "invalid sprites JSON")
+		return
+	}
+	saved, err := s.hub.SetUISprites(req.Sprites)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if saved == nil {
+		saved = []string{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"count":   len(saved),
+		"sprites": saved,
 	})
 }
 

@@ -1,17 +1,21 @@
-"""Headless Chrome click-safety & WebView2 RPC tests for Projecthoney Desktop v0.8.0-alpha.
+"""Headless Chrome click-safety, Appearance Studio & WebView2 RPC tests for Projecthoney Desktop v0.8.1-alpha.
 
 Credits: ARX
 Loads the exact output of Go's `uiassets.BuildNativeHTML()` in Playwright Chrome at both
 720x500 (default compact Revolution-sized window) and 560x400 (minimum window size),
 asserting real `elementFromPoint` hit-testing and non-forced `.click()` interactions
-under live 200ms telemetry ticks and under the async WebView2 postMessage RPC wire format.
+under live 200ms telemetry ticks, all 16 animated backgrounds, motion/reduced-motion/eco-pause
+behavior, real animated GIF + custom sticker uploads, SVG rejection, and the async WebView2
+postMessage RPC wire format.
 """
 
 from __future__ import annotations
 
-import os
+import base64
 import shutil
+import struct
 import subprocess
+import zlib
 from pathlib import Path
 from typing import Any
 
@@ -25,10 +29,82 @@ EMBED_GO = GO_DIR / "uiassets" / "embed.go"
 STATIC_DIR = GO_DIR / "uiassets" / "static"
 CHROME_PATH = "/usr/bin/google-chrome"
 
+ALL_16_ANIM_PRESETS = (
+    "liquid_gold_silk",
+    "glass_bokeh",
+    "honeycomb_pulse",
+    "golden_particles",
+    "pollen_bees",
+    "hive_mind_neural",
+    "saturn_orrery",
+    "earth_horizon",
+    "nebula_star_shower",
+    "sky_lanterns",
+    "sakura_twilight",
+    "rain_on_glass",
+    "coder_stream",
+    "circuit_nodes",
+    "roblox_obby_studs",
+    "custom_sprites",
+)
+
+EXPECTED_CAT_FIRST = {
+    "studio": "liquid_gold_silk",
+    "bee": "honeycomb_pulse",
+    "galaxy": "saturn_orrery",
+    "cozy": "sky_lanterns",
+    "coding": "coder_stream",
+    "roblox": "roblox_obby_studs",
+}
+
 pytestmark = pytest.mark.skipif(
     not Path(CHROME_PATH).is_file(),
     reason=f"Chrome binary not found at {CHROME_PATH}",
 )
+
+
+def _make_minimal_2frame_gif() -> bytes:
+    """Build a valid minimal 2-frame animated GIF89a (1x1, amber & sky frames, infinite loop)."""
+    header = b"GIF89a"
+    # Logical Screen Descriptor: 1x1, GCT flag=1, color res=0, sort=0, size=0 (2 colors)
+    lsd = struct.pack("<HHBBB", 1, 1, 0x80, 0, 0)
+    # Global Color Table: index 0 = #f59e0b (amber), index 1 = #38bdf8 (sky)
+    gct = bytes([0xF5, 0x9E, 0x0B, 0x38, 0xBD, 0xF8])
+    # NETSCAPE2.0 application extension for infinite looping
+    netscape = (
+        b"\x21\xff\x0bNETSCAPE2.0"
+        b"\x03\x01\x00\x00\x00"
+    )
+    # Graphic Control Extension (delay 10 = 100ms) + 1x1 Image Descriptor + LZW min code size 2
+    # 3-bit codes LSB-first: Clear(4), idx, EOI(5)
+    frame1 = (
+        b"\x21\xf9\x04\x04\x0a\x00\x00\x00"
+        b"\x2c\x00\x00\x00\x00\x01\x00\x01\x00\x00"
+        b"\x02\x02\x44\x01\x00"
+    )
+    frame2 = (
+        b"\x21\xf9\x04\x04\x0a\x00\x00\x00"
+        b"\x2c\x00\x00\x00\x00\x01\x00\x01\x00\x00"
+        b"\x02\x02\x4c\x01\x00"
+    )
+    return header + lsd + gct + netscape + frame1 + frame2 + b"\x3b"
+
+
+def _make_minimal_png(width: int = 8, height: int = 8, rgba: tuple[int, int, int, int] = (245, 158, 11, 255)) -> bytes:
+    """Build a valid solid-color RGBA PNG without external dependencies."""
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(tag + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", crc)
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    row = b"\x00" + bytes(rgba) * width
+    raw = row * height
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", ihdr)
+        + chunk(b"IDAT", zlib.compress(raw, level=9))
+        + chunk(b"IEND", b"")
+    )
 
 
 def _build_exact_native_html(tmp_path: Path) -> str:
@@ -82,7 +158,7 @@ def _build_exact_native_html(tmp_path: Path) -> str:
 _MOCK_HANDLER_JS = r"""
 (() => {
   const defaultCfg = {
-    app: { name: "Projecthoney Desktop", version: "0.8.0-alpha", credits: "ARX", host: "127.0.0.1", port: 8787, open_gui_on_start: false, always_on_top: false, compact_mode: true, window_width: 720, window_height: 500 },
+    app: { name: "Projecthoney Desktop", version: "0.8.1-alpha", credits: "ARX", host: "127.0.0.1", port: 8787, open_gui_on_start: false, always_on_top: false, compact_mode: true, window_width: 720, window_height: 500 },
     window: { title_keywords: ["Roblox"], process_names: ["RobloxPlayerBeta.exe"], current_session_only: true },
     safety: { emergency_stop_hotkey: "F3", pause_hotkey: "F1", overlay_toggle_hotkey: "F2", pause_on_focus_loss: true, disconnect_grace_sec: 15, auto_reconnect: true, shift_lock_guard: true, close_menus_before_travel: true },
     hotkeys: { start_pause: "F1", overlay_toggle: "F2", emergency_stop: "F3", toggle_hud_cal: "F4" },
@@ -90,14 +166,27 @@ _MOCK_HANDLER_JS = r"""
     automation: { field: "Pine Tree", pattern: "ai_gather", hive_color: "blue", bee_count: 50, move_speed: 31.0, haste_compensation: true, gather_duration_sec: 480, max_bag_pct: 95, auto_convert_bag: true, auto_sprinkler: true, sprinkler_slot: 1, drift_compensation: true, field_anchor: "center", max_drift_studs: 16, mouse_hold_gather: true, seek_detected_tokens: true, eco_mode: false, loot_priority: true, duped_token_priority: true, bubble_mark_chain: true, hazard_dodge: true, token_priorities: {}, hotbar_toys: [] },
     presets: { active: "blue_pine_meta", saved: { blue_pine_meta: { name: "Blue Pine Meta", hive_color: "blue", field: "Pine Tree", pattern: "ai_gather", move_speed: 31, bee_count: 50 }, red_scorch_precise: { name: "Red Scorch", hive_color: "red", field: "Pepper", pattern: "ai_gather", move_speed: 30, bee_count: 50 }, white_gummy_vector: { name: "White Gummy", hive_color: "white", field: "Spider", pattern: "ai_gather", move_speed: 31, bee_count: 50 }, mixed_progression: { name: "Mixed", hive_color: "mixed", field: "Mountain Top", pattern: "ai_gather", move_speed: 28, bee_count: 35 } } },
     updates: { channel: "alpha", check_on_startup: true, auto_wiki_sync: false },
-    ui: { theme_preset: "obsidian_amber", animated_background: "none", bg_dim_opacity: 0.85 },
+    ui: {
+      theme_preset: "obsidian_amber",
+      animated_background: "none",
+      bg_dim_opacity: 0.85,
+      custom_accent: "#f59e0b",
+      auto_theme_accent: true,
+      font_vibe: "clean_sans",
+      anim_speed: 1.0,
+      anim_intensity: 1.0,
+      card_opacity: 0.88,
+      translucent_cards: true,
+      glow_effects: true,
+      eco_pause_on_focus: true
+    },
     remote_dashboard: { enabled: false, bind_host: "127.0.0.1", port: 8790 },
     screen_regions: { active_capture: { enabled: true, x: 0, y: 0, w: 1, h: 1 } }
   };
 
   let state = {
     app: "Projecthoney Desktop",
-    version: "0.8.0-alpha",
+    version: "0.8.1-alpha",
     credits: "ARX",
     state: "idle",
     state_reason: "Ready",
@@ -116,7 +205,7 @@ _MOCK_HANDLER_JS = r"""
     update_status: {
       ok: true,
       channel: "alpha",
-      current_version: "0.8.0-alpha",
+      current_version: "0.8.1-alpha",
       latest_version: "0.9.0-alpha",
       update_available: true,
       urgency: "game_patch",
@@ -153,7 +242,41 @@ _MOCK_HANDLER_JS = r"""
 
   let cfg = JSON.parse(JSON.stringify(defaultCfg));
   let bgUri = "";
+  let sprites = [];
   window.__calls = [];
+
+  const parseDataUriMeta = (uri) => {
+    if (typeof uri !== "string" || !uri.startsWith("data:")) {
+      return { has_media: false, mime: "", size: 0 };
+    }
+    const idx = uri.indexOf(";base64,");
+    if (idx <= 5) return { has_media: false, mime: "", size: 0 };
+    const mime = uri.slice(5, idx).trim().toLowerCase();
+    const b64 = uri.slice(idx + 8);
+    const pad = b64.endsWith("==") ? 2 : (b64.endsWith("=") ? 1 : 0);
+    const size = Math.max(0, Math.floor((b64.length * 3) / 4) - pad);
+    return { has_media: size > 0, mime, size };
+  };
+
+  window.__phSetMockStatus = (partial) => {
+    if (partial && typeof partial === "object") {
+      if (partial.window && typeof partial.window === "object") {
+        state.window = Object.assign({}, state.window, partial.window);
+      }
+      if (partial.input && typeof partial.input === "object") {
+        state.input = Object.assign({}, state.input, partial.input);
+      }
+      const rest = Object.assign({}, partial);
+      delete rest.window;
+      delete rest.input;
+      Object.assign(state, rest);
+    }
+    const snap = JSON.parse(JSON.stringify(state));
+    if (typeof window.__phReceiveStatus === "function") {
+      window.__phReceiveStatus(snap);
+    }
+    return snap;
+  };
 
   window.__phMockDispatch = (url, method, bodyStr) => {
     const body = bodyStr ? JSON.parse(bodyStr) : null;
@@ -196,8 +319,22 @@ _MOCK_HANDLER_JS = r"""
     if (url === "/api/wikisync/status" || url === "/api/wikisync/sync") {
       return JSON.parse(JSON.stringify(state.wiki_sync));
     }
-    if (url === "/api/ui/background" && method === "GET") return { ok: true, data_uri: bgUri };
-    if (url === "/api/ui/background" && method === "POST") { bgUri = body?.data_uri || ""; return { ok: true, data_uri: bgUri }; }
+    if (url === "/api/ui/background" && method === "GET") {
+      const meta = parseDataUriMeta(bgUri);
+      return { ok: true, has_media: meta.has_media, mime: meta.mime, size: meta.size, data_uri: bgUri };
+    }
+    if (url === "/api/ui/background" && method === "POST") {
+      bgUri = typeof body?.data_uri === "string" ? body.data_uri : "";
+      const meta = parseDataUriMeta(bgUri);
+      return { ok: true, has_media: meta.has_media, mime: meta.mime, size: meta.size, data_uri: bgUri };
+    }
+    if (url === "/api/ui/sprites" && method === "GET") {
+      return { ok: true, count: sprites.length, sprites: sprites.slice() };
+    }
+    if (url === "/api/ui/sprites" && method === "POST") {
+      sprites = Array.isArray(body?.sprites) ? body.sprites.slice() : [];
+      return { ok: true, count: sprites.length, sprites: sprites.slice() };
+    }
     if (url === "/api/remote/status") return Object.assign({ ok: true, remote_dash: state.remote_dash }, state.remote_dash);
     if (url === "/api/remote/toggle") {
       state.remote_dash.enabled = Boolean(body?.enabled);
@@ -280,15 +417,94 @@ def _assert_hit_and_click(page: Any, selector: str) -> None:
     locator.click()
 
 
+def _assert_bg_layer_pointer_events_none(page: Any) -> None:
+    """Assert #app-bg-layer and every media/overlay child never captures pointer events."""
+    selectors = [
+        "#app-bg-layer",
+        "#app-bg-video",
+        "#app-bg-img",
+        "#app-bg-dim",
+        "#app-bg-canvas",
+    ]
+    values = page.evaluate(
+        """(sels) => sels.map((sel) => {
+            const el = document.querySelector(sel);
+            return { sel, exists: Boolean(el), pe: el ? getComputedStyle(el).pointerEvents : null };
+        })""",
+        selectors,
+    )
+    for row in values:
+        assert row["exists"] is True, f"Missing background element {row['sel']}"
+        assert row["pe"] == "none", f"Expected pointerEvents='none' on {row['sel']}, got {row['pe']!r}"
+
+
+def _sample_canvas_stats(page: Any) -> dict[str, Any]:
+    """Sample #app-bg-canvas pixels across the entire surface to assert non-empty, non-uniform output."""
+    return page.evaluate(
+        """() => {
+            const c = document.querySelector('#app-bg-canvas');
+            if (!c) return { ok: false, reason: 'missing canvas' };
+            if (c.width <= 0 || c.height <= 0) return { ok: false, reason: 'zero size', w: c.width, h: c.height };
+            const ctx = c.getContext('2d');
+            if (!ctx) return { ok: false, reason: 'no 2d ctx' };
+            const img = ctx.getImageData(0, 0, c.width, c.height).data;
+            let nonTransparent = 0;
+            const colors = new Set();
+            const stride = Math.max(4, Math.floor((c.width * c.height) / 2500) * 4);
+            for (let i = 0; i < img.length; i += stride) {
+                const a = img[i + 3];
+                if (a > 0) {
+                    nonTransparent += 1;
+                    // Bucket RGB slightly to guard against tiny dithering noise counting as variation
+                    colors.add(`${img[i] >> 2},${img[i + 1] >> 2},${img[i + 2] >> 2},${a >> 4}`);
+                }
+            }
+            return {
+                ok: true,
+                w: c.width,
+                h: c.height,
+                nonTransparent,
+                distinctBuckets: colors.size,
+                dataUrlLen: c.toDataURL().length,
+            };
+        }"""
+    )
+
+
+def _open_mock_page(
+    browser: Any,
+    html_file: Path,
+    viewport: tuple[int, int],
+    *,
+    reduced_motion: str = "no-preference",
+) -> tuple[Any, Any, list[str], list[str]]:
+    width, height = viewport
+    console_errors: list[str] = []
+    page_errors: list[str] = []
+    context = browser.new_context(
+        viewport={"width": width, "height": height},
+        reduced_motion=reduced_motion,
+    )
+    page = context.new_page()
+    page.on(
+        "console",
+        lambda msg: console_errors.append(msg.text) if msg.type == "error" else None,
+    )
+    page.on("pageerror", lambda err: page_errors.append(str(err)))
+    page.add_init_script(_MOCK_HANDLER_JS)
+    page.add_init_script(
+        "window.__phBridgeCall = async (url, method, bodyStr) => window.__phMockDispatch(url, method, bodyStr);"
+    )
+    page.goto(html_file.as_uri(), wait_until="domcontentloaded")
+    page.wait_for_timeout(150)
+    return context, page, console_errors, page_errors
+
+
 @pytest.mark.parametrize("viewport", [(720, 500), (560, 400)])
 def test_ui_clicks_under_live_telemetry(tmp_path: Path, viewport: tuple[int, int]) -> None:
     native_html = _build_exact_native_html(tmp_path)
     html_file = tmp_path / "native.html"
     html_file.write_text(native_html, encoding="utf-8")
-
-    console_errors: list[str] = []
-    page_errors: list[str] = []
-    width, height = viewport
 
     with playwright_sync.sync_playwright() as p:
         browser = p.chromium.launch(
@@ -297,110 +513,93 @@ def test_ui_clicks_under_live_telemetry(tmp_path: Path, viewport: tuple[int, int
             args=["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"],
         )
         try:
-            context = browser.new_context(viewport={"width": width, "height": height})
-            page = context.new_page()
-            page.on(
-                "console",
-                lambda msg: console_errors.append(msg.text) if msg.type == "error" else None,
-            )
-            page.on("pageerror", lambda err: page_errors.append(str(err)))
+            context, page, console_errors, page_errors = _open_mock_page(browser, html_file, viewport)
+            try:
+                page.evaluate("window.__phStartTicks()")
+                page.wait_for_timeout(300)
 
-            page.add_init_script(_MOCK_HANDLER_JS)
-            page.add_init_script(
-                "window.__phBridgeCall = async (url, method, bodyStr) => window.__phMockDispatch(url, method, bodyStr);"
-            )
+                # Verify #app-bg-layer and its children never intercept pointer events
+                _assert_bg_layer_pointer_events_none(page)
 
-            page.goto(html_file.as_uri(), wait_until="domcontentloaded")
-            page.wait_for_timeout(150)
-            page.evaluate("window.__phStartTicks()")
-            page.wait_for_timeout(300)
+                # Smart Update bar visible on update_available:true, dismissed via button
+                assert page.locator("#smart-update-bar").is_visible()
+                _assert_hit_and_click(page, "#btn-dismiss-update-bar")
+                assert not page.locator("#smart-update-bar").is_visible()
 
-            # Verify #app-bg-layer never intercepts pointer events
-            assert (
-                page.evaluate("getComputedStyle(document.querySelector('#app-bg-layer')).pointerEvents")
-                == "none"
-            )
+                # Header controls
+                _assert_hit_and_click(page, "#hdr-always-on-top")
+                _assert_hit_and_click(page, "#btn-estop-header")
+                _assert_hit_and_click(page, "#btn-account-header")
+                page.locator("#local-auth-lock-dialog[open]").wait_for(state="visible", timeout=5000)
+                page.fill("#unlock-username", "arx_test")
+                page.fill("#unlock-password", "arx-mock-pass")
+                _assert_hit_and_click(page, "#btn-unlock-submit")
+                page.locator("#local-auth-lock-dialog[open]").wait_for(state="hidden", timeout=5000)
 
-            # Smart Update bar visible on update_available:true, dismissed via button
-            assert page.locator("#smart-update-bar").is_visible()
-            _assert_hit_and_click(page, "#btn-dismiss-update-bar")
-            assert not page.locator("#smart-update-bar").is_visible()
+                # All 6 tabs
+                for tab_sel in [
+                    "#tab-btn-dashboard",
+                    "#tab-btn-gather",
+                    "#tab-btn-timers",
+                    "#tab-btn-vision",
+                    "#tab-btn-settings",
+                    "#tab-btn-troubleshooting",
+                ]:
+                    _assert_hit_and_click(page, tab_sel)
 
-            # Header controls
-            _assert_hit_and_click(page, "#hdr-always-on-top")
-            _assert_hit_and_click(page, "#btn-estop-header")
-            _assert_hit_and_click(page, "#btn-account-header")
-            page.locator("#local-auth-lock-dialog[open]").wait_for(state="visible", timeout=5000)
-            page.fill("#unlock-username", "arx_test")
-            page.fill("#unlock-password", "arx-mock-pass")
-            _assert_hit_and_click(page, "#btn-unlock-submit")
-            page.locator("#local-auth-lock-dialog[open]").wait_for(state="hidden", timeout=5000)
+                # Dashboard controls & quick switches
+                _assert_hit_and_click(page, "#tab-btn-dashboard")
+                for sel in [
+                    "#btn-start",
+                    "#btn-pause",
+                    "#btn-resume",
+                    "#btn-estop",
+                    "#dash-sw-ai-gather",
+                    "#quick-overlay-switch",
+                ]:
+                    _assert_hit_and_click(page, sel)
 
-            # All 6 tabs
-            for tab_sel in [
-                "#tab-btn-dashboard",
-                "#tab-btn-gather",
-                "#tab-btn-timers",
-                "#tab-btn-vision",
-                "#tab-btn-settings",
-                "#tab-btn-troubleshooting",
-            ]:
-                _assert_hit_and_click(page, tab_sel)
+                # Gather tab: all 4 Hive AI cards & Save
+                _assert_hit_and_click(page, "#tab-btn-gather")
+                for hive in ("blue", "red", "white", "mixed"):
+                    _assert_hit_and_click(page, f'#hive-ai-cards .hive-card[data-hive="{hive}"]')
+                _assert_hit_and_click(page, "#btn-save-gather")
 
-            # Dashboard controls & quick switches
-            _assert_hit_and_click(page, "#tab-btn-dashboard")
-            for sel in [
-                "#btn-start",
-                "#btn-pause",
-                "#btn-resume",
-                "#btn-estop",
-                "#dash-sw-ai-gather",
-                "#quick-overlay-switch",
-            ]:
-                _assert_hit_and_click(page, sel)
+                # Settings tab: window/compact/revo, themes, animated bg, wikisync, updater, remote dash
+                _assert_hit_and_click(page, "#tab-btn-settings")
+                _assert_hit_and_click(page, "#cfg-always-on-top")
+                _assert_hit_and_click(page, "#cfg-compact-mode")
+                _assert_hit_and_click(page, "#btn-revo-size")
+                _assert_hit_and_click(page, "#cfg-ui-theme")
+                page.select_option("#cfg-ui-theme", "midnight_blue")
+                _assert_hit_and_click(page, "#cfg-ui-anim-bg")
+                page.select_option("#cfg-ui-anim-bg", "honeycomb_pulse")
+                _assert_bg_layer_pointer_events_none(page)
+                _assert_hit_and_click(page, "#btn-sync-wiki")
+                _assert_hit_and_click(page, "#btn-stage-update")
+                _assert_hit_and_click(page, "#btn-rollback-update")
+                _assert_hit_and_click(page, "#btn-remote-dash-apply")
 
-            # Gather tab: all 4 Hive AI cards & Save
-            _assert_hit_and_click(page, "#tab-btn-gather")
-            for hive in ("blue", "red", "white", "mixed"):
-                _assert_hit_and_click(page, f'#hive-ai-cards .hive-card[data-hive="{hive}"]')
-            _assert_hit_and_click(page, "#btn-save-gather")
+                # Auto-Doctor tab
+                _assert_hit_and_click(page, "#tab-btn-troubleshooting")
+                _assert_hit_and_click(page, "#btn-run-diagnostics")
+                _assert_hit_and_click(page, "#btn-autofix-all")
 
-            # Settings tab: window/compact/revo, themes, animated bg, wikisync, updater, remote dash
-            _assert_hit_and_click(page, "#tab-btn-settings")
-            _assert_hit_and_click(page, "#cfg-always-on-top")
-            _assert_hit_and_click(page, "#cfg-compact-mode")
-            _assert_hit_and_click(page, "#btn-revo-size")
-            _assert_hit_and_click(page, "#cfg-ui-theme")
-            page.select_option("#cfg-ui-theme", "midnight_blue")
-            _assert_hit_and_click(page, "#cfg-ui-anim-bg")
-            page.select_option("#cfg-ui-anim-bg", "honeycomb_pulse")
-            assert (
-                page.evaluate("getComputedStyle(document.querySelector('#app-bg-layer')).pointerEvents")
-                == "none"
-            )
-            _assert_hit_and_click(page, "#btn-sync-wiki")
-            _assert_hit_and_click(page, "#btn-stage-update")
-            _assert_hit_and_click(page, "#btn-rollback-update")
-            _assert_hit_and_click(page, "#btn-remote-dash-apply")
+                page.wait_for_timeout(150)
+                calls = page.evaluate("window.__calls.map(c => c.url + ':' + c.method)")
+                assert "/api/control:POST" in calls
+                assert "/api/emergency-stop:POST" in calls
+                assert "/api/wikisync/sync:POST" in calls
+                assert "/api/updates/stage:POST" in calls
+                assert "/api/updates/rollback:POST" in calls
+                assert "/api/remote/toggle:POST" in calls
+                assert "/api/diagnostics/run:GET" in calls
+                assert "/api/diagnostics/autofix:POST" in calls
 
-            # Auto-Doctor tab
-            _assert_hit_and_click(page, "#tab-btn-troubleshooting")
-            _assert_hit_and_click(page, "#btn-run-diagnostics")
-            _assert_hit_and_click(page, "#btn-autofix-all")
-
-            page.wait_for_timeout(150)
-            calls = page.evaluate("window.__calls.map(c => c.url + ':' + c.method)")
-            assert "/api/control:POST" in calls
-            assert "/api/emergency-stop:POST" in calls
-            assert "/api/wikisync/sync:POST" in calls
-            assert "/api/updates/stage:POST" in calls
-            assert "/api/updates/rollback:POST" in calls
-            assert "/api/remote/toggle:POST" in calls
-            assert "/api/diagnostics/run:GET" in calls
-            assert "/api/diagnostics/autofix:POST" in calls
-
-            assert console_errors == [], f"Console errors at {viewport}: {console_errors}"
-            assert page_errors == [], f"Page errors at {viewport}: {page_errors}"
+                assert console_errors == [], f"Console errors at {viewport}: {console_errors}"
+                assert page_errors == [], f"Page errors at {viewport}: {page_errors}"
+            finally:
+                context.close()
         finally:
             browser.close()
 
@@ -483,5 +682,393 @@ def test_ui_webview2_async_rpc_fallback(tmp_path: Path, viewport: tuple[int, int
             assert ("/api/control", "POST") in actions
             assert console_errors == [], f"Console errors (RPC fallback) at {viewport}: {console_errors}"
             assert page_errors == [], f"Page errors (RPC fallback) at {viewport}: {page_errors}"
+        finally:
+            browser.close()
+
+
+@pytest.mark.parametrize("viewport", [(720, 500), (560, 400)])
+def test_all_16_animated_backgrounds_render_and_click_safe(
+    tmp_path: Path, viewport: tuple[int, int]
+) -> None:
+    """Verify all 16 canvas presets render non-empty, non-uniform frames and never intercept clicks."""
+    native_html = _build_exact_native_html(tmp_path)
+    html_file = tmp_path / "native_anims.html"
+    html_file.write_text(native_html, encoding="utf-8")
+
+    with playwright_sync.sync_playwright() as p:
+        browser = p.chromium.launch(
+            executable_path=CHROME_PATH,
+            headless=True,
+            args=["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"],
+        )
+        try:
+            context, page, console_errors, page_errors = _open_mock_page(
+                browser, html_file, viewport, reduced_motion="no-preference"
+            )
+            try:
+                # Confirm version string updated in rendered DOM
+                assert page.locator("#app-version").text_content() == "0.8.1-alpha"
+
+                _assert_hit_and_click(page, "#tab-btn-settings")
+                options = page.evaluate(
+                    "Array.from(document.querySelectorAll('#cfg-ui-anim-bg option')).map(o => o.value)"
+                )
+                assert options[0] == "none"
+                assert tuple(options[1:]) == ALL_16_ANIM_PRESETS
+
+                for preset in ALL_16_ANIM_PRESETS:
+                    before_frames = page.evaluate("window.__phAnimDebug().frames")
+                    page.select_option("#cfg-ui-anim-bg", preset)
+                    page.wait_for_timeout(120)
+
+                    dbg = page.evaluate("window.__phAnimDebug()")
+                    assert dbg["anim"] == preset, f"Expected anim={preset}, got {dbg}"
+                    assert dbg["cacheSize"] <= 4, f"Stamp cache overflow for {preset}: {dbg['cacheSize']}"
+                    assert dbg["frames"] > before_frames, f"No frame rendered for {preset}: {dbg}"
+                    assert dbg["active"] is True, f"rAF loop inactive for {preset}: {dbg}"
+
+                    stats = _sample_canvas_stats(page)
+                    assert stats["ok"] is True, f"Canvas sample failed for {preset}: {stats}"
+                    assert stats["nonTransparent"] > 50, f"Canvas blank for {preset}: {stats}"
+                    assert stats["distinctBuckets"] >= 3, f"Canvas uniform/flat for {preset}: {stats}"
+                    assert stats["dataUrlLen"] > 500, f"Canvas PNG too small for {preset}: {stats}"
+
+                    _assert_bg_layer_pointer_events_none(page)
+
+                    # Verify real hit-test and click-through on primary tabs & Start button
+                    _assert_hit_and_click(page, "#tab-btn-dashboard")
+                    _assert_hit_and_click(page, "#btn-start")
+                    # Reset status back to idle so Eco-Pause doesn't mask next preset's rAF check
+                    page.evaluate('window.__phSetMockStatus({ state: "idle" })')
+                    _assert_hit_and_click(page, "#tab-btn-settings")
+
+                assert console_errors == [], f"Console errors at {viewport}: {console_errors}"
+                assert page_errors == [], f"Page errors at {viewport}: {page_errors}"
+            finally:
+                context.close()
+        finally:
+            browser.close()
+
+
+def test_motion_pause_reduced_motion_and_eco_pause(tmp_path: Path) -> None:
+    """Verify Pause/Play Motion button (no aria-pressed), reduced-motion static frame, and Eco-Pause."""
+    native_html = _build_exact_native_html(tmp_path)
+    html_file = tmp_path / "native_motion.html"
+    html_file.write_text(native_html, encoding="utf-8")
+
+    with playwright_sync.sync_playwright() as p:
+        browser = p.chromium.launch(
+            executable_path=CHROME_PATH,
+            headless=True,
+            args=["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"],
+        )
+        try:
+            # 1) Motion Pause toggle & Eco-Pause under reduced_motion="no-preference"
+            context, page, console_errors, page_errors = _open_mock_page(
+                browser, html_file, (720, 500), reduced_motion="no-preference"
+            )
+            try:
+                _assert_hit_and_click(page, "#tab-btn-settings")
+                page.select_option("#cfg-ui-anim-bg", "honeycomb_pulse")
+                page.wait_for_timeout(120)
+
+                btn = page.locator("#btn-toggle-anim-motion")
+                assert btn.text_content() == "Pause Motion"
+                assert btn.get_attribute("aria-pressed") is None
+                assert page.evaluate("document.documentElement.dataset.motionPaused") == "false"
+                assert page.evaluate("window.__phAnimDebug().active") is True
+
+                _assert_hit_and_click(page, "#btn-toggle-anim-motion")
+                assert btn.text_content() == "Play Motion"
+                assert btn.get_attribute("aria-pressed") is None
+                assert page.evaluate("document.documentElement.dataset.motionPaused") == "true"
+                dbg_paused = page.evaluate("window.__phAnimDebug()")
+                assert dbg_paused["motionPaused"] is True
+                assert dbg_paused["active"] is False
+
+                _assert_hit_and_click(page, "#btn-toggle-anim-motion")
+                assert btn.text_content() == "Pause Motion"
+                assert btn.get_attribute("aria-pressed") is None
+                assert page.evaluate("document.documentElement.dataset.motionPaused") == "false"
+                assert page.evaluate("window.__phAnimDebug().active") is True
+
+                # Eco-Pause: canonical Go field `window.is_focused`
+                assert page.locator("#cfg-ui-eco-pause").is_checked()
+                page.evaluate('window.__phSetMockStatus({ state: "running", window: { is_focused: true } })')
+                page.wait_for_timeout(80)
+                dbg_eco = page.evaluate("window.__phAnimDebug()")
+                assert dbg_eco["ecoPaused"] is True, f"Expected ecoPaused=true when running+is_focused: {dbg_eco}"
+                assert dbg_eco["active"] is False, f"Expected active=false when eco-paused: {dbg_eco}"
+
+                # Losing Roblox focus resumes loop
+                page.evaluate('window.__phSetMockStatus({ state: "running", window: { is_focused: false } })')
+                page.wait_for_timeout(80)
+                dbg_unfocused = page.evaluate("window.__phAnimDebug()")
+                assert dbg_unfocused["ecoPaused"] is False
+                assert dbg_unfocused["active"] is True
+
+                # Refocus pauses again; pausing macro resumes loop
+                page.evaluate('window.__phSetMockStatus({ state: "running", window: { is_focused: true } })')
+                page.wait_for_timeout(60)
+                assert page.evaluate("window.__phAnimDebug().ecoPaused") is True
+                assert page.evaluate("window.__phAnimDebug().active") is False
+
+                page.evaluate('window.__phSetMockStatus({ state: "paused", window: { is_focused: true } })')
+                page.wait_for_timeout(80)
+                dbg_macro_paused = page.evaluate("window.__phAnimDebug()")
+                assert dbg_macro_paused["ecoPaused"] is False
+                assert dbg_macro_paused["active"] is True
+
+                # Turning Eco-Pause toggle OFF while running + focused also resumes loop
+                page.evaluate('window.__phSetMockStatus({ state: "running", window: { is_focused: true } })')
+                page.wait_for_timeout(60)
+                assert page.evaluate("window.__phAnimDebug().ecoPaused") is True
+                _assert_hit_and_click(page, "#cfg-ui-eco-pause")
+                page.wait_for_timeout(80)
+                dbg_eco_off = page.evaluate("window.__phAnimDebug()")
+                assert dbg_eco_off["ecoPaused"] is False
+                assert dbg_eco_off["active"] is True
+
+                assert console_errors == [], f"Console errors (motion/eco): {console_errors}"
+                assert page_errors == [], f"Page errors (motion/eco): {page_errors}"
+            finally:
+                context.close()
+
+            # 2) OS prefers-reduced-motion: reduce -> static frame rendered, no continuous rAF
+            rm_ctx, rm_page, rm_console, rm_errors = _open_mock_page(
+                browser, html_file, (720, 500), reduced_motion="reduce"
+            )
+            try:
+                _assert_hit_and_click(rm_page, "#tab-btn-settings")
+                rm_page.select_option("#cfg-ui-anim-bg", "liquid_gold_silk")
+                rm_page.wait_for_timeout(120)
+
+                dbg_rm = rm_page.evaluate("window.__phAnimDebug()")
+                assert dbg_rm["reducedMotion"] is True
+                assert dbg_rm["frames"] >= 1, f"Reduced motion should still render a static frame: {dbg_rm}"
+                assert dbg_rm["active"] is False, f"Reduced motion must stop continuous rAF: {dbg_rm}"
+
+                stats_rm = _sample_canvas_stats(rm_page)
+                assert stats_rm["ok"] is True and stats_rm["nonTransparent"] > 50 and stats_rm["distinctBuckets"] >= 3
+
+                assert rm_console == [], f"Console errors (reduced motion): {rm_console}"
+                assert rm_errors == [], f"Page errors (reduced motion): {rm_errors}"
+            finally:
+                rm_ctx.close()
+        finally:
+            browser.close()
+
+
+def test_gif_background_and_custom_sprites_upload(tmp_path: Path) -> None:
+    """Verify real 2-frame GIF preserves animation, stickers activate custom_sprites, and SVG is rejected."""
+    native_html = _build_exact_native_html(tmp_path)
+    html_file = tmp_path / "native_media.html"
+    html_file.write_text(native_html, encoding="utf-8")
+
+    gif_bytes = _make_minimal_2frame_gif()
+    png_bytes = _make_minimal_png()
+    svg_bytes = b'<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="red"/></svg>'
+
+    with playwright_sync.sync_playwright() as p:
+        browser = p.chromium.launch(
+            executable_path=CHROME_PATH,
+            headless=True,
+            args=["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"],
+        )
+        try:
+            context, page, console_errors, page_errors = _open_mock_page(
+                browser, html_file, (720, 500), reduced_motion="no-preference"
+            )
+            try:
+                _assert_hit_and_click(page, "#tab-btn-settings")
+                page.evaluate("window.__calls = []")
+
+                # 1) SVG rejected cleanly for both backdrop and sticker inputs
+                page.set_input_files(
+                    "#cfg-ui-bg-upload",
+                    {"name": "blocked.svg", "mimeType": "image/svg+xml", "buffer": svg_bytes},
+                )
+                page.wait_for_timeout(100)
+                bg_fb = page.locator("#ui-bg-feedback").text_content() or ""
+                assert "svg" in bg_fb.lower() or "unsupported" in bg_fb.lower(), bg_fb
+                assert page.evaluate(
+                    "window.__calls.filter(c => c.url === '/api/ui/background' && c.method === 'POST').length"
+                ) == 0
+
+                page.set_input_files(
+                    "#cfg-ui-sprite-upload",
+                    {"name": "blocked.svg", "mimeType": "image/svg+xml", "buffer": svg_bytes},
+                )
+                page.wait_for_timeout(100)
+                sp_fb = page.locator("#ui-sprite-feedback").text_content() or ""
+                assert "svg" in sp_fb.lower() or "unsupported" in sp_fb.lower(), sp_fb
+                assert page.evaluate(
+                    "window.__calls.filter(c => c.url === '/api/ui/sprites' && c.method === 'POST').length"
+                ) == 0
+
+                # 2) Valid 2-frame animated GIF preserved as data:image/gif;base64,... (not flattened to JPEG)
+                page.set_input_files(
+                    "#cfg-ui-bg-upload",
+                    {"name": "loop.gif", "mimeType": "image/gif", "buffer": gif_bytes},
+                )
+                page.wait_for_timeout(200)
+
+                bg_posts = page.evaluate(
+                    "window.__calls.filter(c => c.url === '/api/ui/background' && c.method === 'POST')"
+                )
+                assert len(bg_posts) == 1
+                posted_uri = bg_posts[0]["body"]["data_uri"]
+                assert posted_uri.startswith("data:image/gif;base64,"), f"GIF was flattened: {posted_uri[:60]}"
+                decoded_gif = base64.b64decode(posted_uri.split(",", 1)[1])
+                assert decoded_gif == gif_bytes, "Uploaded animated GIF bytes were altered"
+
+                assert page.locator("#app-bg-layer").get_attribute("data-has-img") == "true"
+                assert page.locator("#app-bg-img").is_visible()
+                img_src = page.locator("#app-bg-img").get_attribute("src") or ""
+                assert img_src.startswith("blob:"), f"Expected blob: URL on #app-bg-img, got {img_src!r}"
+                assert page.evaluate("document.querySelector('#app-bg-img').naturalWidth") > 0
+
+                # Layering & click-safety with canvas preset enabled over animated GIF
+                page.select_option("#cfg-ui-anim-bg", "golden_particles")
+                page.wait_for_timeout(100)
+                _assert_bg_layer_pointer_events_none(page)
+                z_info = page.evaluate(
+                    """() => ({
+                        imgZ: Number(getComputedStyle(document.querySelector('#app-bg-img')).zIndex),
+                        dimZ: Number(getComputedStyle(document.querySelector('#app-bg-dim')).zIndex),
+                        canvasZ: Number(getComputedStyle(document.querySelector('#app-bg-canvas')).zIndex),
+                    })"""
+                )
+                assert z_info["imgZ"] < z_info["canvasZ"] and z_info["dimZ"] <= z_info["canvasZ"]
+
+                # Clear backdrop media
+                _assert_hit_and_click(page, "#btn-ui-bg-clear")
+                page.wait_for_timeout(150)
+                assert page.locator("#app-bg-layer").get_attribute("data-has-img") == "false"
+                assert not page.locator("#app-bg-img").is_visible()
+                assert page.locator("#app-bg-img").get_attribute("src") is None
+                last_bg_post = page.evaluate(
+                    "window.__calls.filter(c => c.url === '/api/ui/background' && c.method === 'POST').at(-1)"
+                )
+                assert last_bg_post["body"]["data_uri"] == ""
+
+                # 3) Custom PNG + GIF stickers upload auto-activates custom_sprites
+                page.set_input_files(
+                    "#cfg-ui-sprite-upload",
+                    [
+                        {"name": "bee.png", "mimeType": "image/png", "buffer": png_bytes},
+                        {"name": "sparkle.gif", "mimeType": "image/gif", "buffer": gif_bytes},
+                    ],
+                )
+                page.wait_for_timeout(200)
+
+                sp_posts = page.evaluate(
+                    "window.__calls.filter(c => c.url === '/api/ui/sprites' && c.method === 'POST')"
+                )
+                assert len(sp_posts) == 1
+                assert len(sp_posts[0]["body"]["sprites"]) == 2
+                assert sp_posts[0]["body"]["sprites"][0].startswith("data:image/png;base64,")
+                assert sp_posts[0]["body"]["sprites"][1].startswith("data:image/gif;base64,")
+
+                assert page.locator("#cfg-ui-anim-bg").input_value() == "custom_sprites"
+                dbg_sp = page.evaluate("window.__phAnimDebug()")
+                assert dbg_sp["anim"] == "custom_sprites"
+                assert dbg_sp["spriteCount"] == 2
+
+                # Clear stickers resets spriteCount to 0
+                _assert_hit_and_click(page, "#btn-ui-sprite-clear")
+                page.wait_for_timeout(150)
+                assert page.evaluate("window.__phAnimDebug().spriteCount") == 0
+                last_sp_post = page.evaluate(
+                    "window.__calls.filter(c => c.url === '/api/ui/sprites' && c.method === 'POST').at(-1)"
+                )
+                assert last_sp_post["body"]["sprites"] == []
+
+                assert console_errors == [], f"Console errors (media upload): {console_errors}"
+                assert page_errors == [], f"Page errors (media upload): {page_errors}"
+            finally:
+                context.close()
+        finally:
+            browser.close()
+
+
+def test_appearance_studio_controls(tmp_path: Path) -> None:
+    """Verify font vibes, accent swatches, category pill filtering, and Next cycle button."""
+    native_html = _build_exact_native_html(tmp_path)
+    html_file = tmp_path / "native_studio.html"
+    html_file.write_text(native_html, encoding="utf-8")
+
+    with playwright_sync.sync_playwright() as p:
+        browser = p.chromium.launch(
+            executable_path=CHROME_PATH,
+            headless=True,
+            args=["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"],
+        )
+        try:
+            context, page, console_errors, page_errors = _open_mock_page(
+                browser, html_file, (720, 500), reduced_motion="no-preference"
+            )
+            try:
+                _assert_hit_and_click(page, "#tab-btn-settings")
+
+                # Font vibe switcher
+                for vibe in ("coder_mono", "hacker_term", "cyber_display", "playful_round", "retro_arcade", "clean_sans"):
+                    page.select_option("#cfg-ui-font-vibe", vibe)
+                    assert page.evaluate("document.documentElement.dataset.fontVibe") == vibe
+
+                # Accent swatches disable auto_theme_accent and set customAccent
+                assert page.locator("#cfg-ui-auto-accent").is_checked()
+                assert page.evaluate("document.documentElement.dataset.customAccent") == "false"
+
+                _assert_hit_and_click(page, '#ui-accent-swatches .accent-swatch[data-accent="#38bdf8"]')
+                assert page.evaluate("document.documentElement.dataset.customAccent") == "true"
+                assert not page.locator("#cfg-ui-auto-accent").is_checked()
+                assert page.locator("#cfg-ui-custom-accent").input_value().lower() == "#38bdf8"
+                assert (
+                    page.locator('#ui-accent-swatches .accent-swatch[data-accent="#38bdf8"]').get_attribute("aria-pressed")
+                    == "true"
+                )
+
+                # Category pills filter dropdown options & auto-select first preset in category
+                for cat, first_preset in EXPECTED_CAT_FIRST.items():
+                    _assert_hit_and_click(page, f'#anim-cat-pills .anim-pill[data-anim-cat="{cat}"]')
+                    opt_state = page.evaluate(
+                        """() => Array.from(document.querySelectorAll('#cfg-ui-anim-bg option')).map(o => ({
+                            value: o.value,
+                            cat: o.dataset.cat || '',
+                            hidden: o.hidden,
+                            disabled: o.disabled,
+                        }))"""
+                    )
+                    visible = [o for o in opt_state if not o["hidden"] and not o["disabled"]]
+                    assert visible[0]["value"] == "none"
+                    assert all(o["cat"] == cat for o in visible[1:]), f"Unexpected options for {cat}: {visible}"
+                    assert len(visible) >= 3, f"Expected >=2 presets in {cat}: {visible}"
+                    assert page.locator("#cfg-ui-anim-bg").input_value() == first_preset
+                    assert page.evaluate("window.__phAnimDebug().anim") == first_preset
+
+                # Back to "all" shows none + all 16 presets
+                _assert_hit_and_click(page, '#anim-cat-pills .anim-pill[data-anim-cat="all"]')
+                all_visible = page.evaluate(
+                    """() => Array.from(document.querySelectorAll('#cfg-ui-anim-bg option'))
+                        .filter(o => !o.hidden && !o.disabled)
+                        .map(o => o.value)"""
+                )
+                assert all_visible[0] == "none"
+                assert tuple(all_visible[1:]) == ALL_16_ANIM_PRESETS
+
+                # Next cycle button advances preset
+                cur = page.locator("#cfg-ui-anim-bg").input_value()
+                cur_idx = ALL_16_ANIM_PRESETS.index(cur)
+                expected_next = ALL_16_ANIM_PRESETS[(cur_idx + 1) % len(ALL_16_ANIM_PRESETS)]
+                _assert_hit_and_click(page, "#btn-cycle-anim-bg")
+                assert page.locator("#cfg-ui-anim-bg").input_value() == expected_next
+                assert page.evaluate("window.__phAnimDebug().anim") == expected_next
+
+                _assert_bg_layer_pointer_events_none(page)
+                assert console_errors == [], f"Console errors (studio controls): {console_errors}"
+                assert page_errors == [], f"Page errors (studio controls): {page_errors}"
+            finally:
+                context.close()
         finally:
             browser.close()
