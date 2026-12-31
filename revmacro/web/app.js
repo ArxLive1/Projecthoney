@@ -1,6 +1,14 @@
 // Projecthoney Studio — Client Controller (Credits: ARX)
 // Uses Modern Web Guidance progressive enhancements for <dialog>, closedby, commandfor, and switch controls.
 
+import {
+  initVisualsStudio,
+  updateHudTelemetry,
+  getActiveAccent,
+  getActiveFontFamily,
+  getActiveMonoFont,
+} from './visuals.js';
+
 const PAGE_TITLES = {
   live: 'Live Field & Vision',
   curves: 'AI Gather & Utility Curves',
@@ -314,6 +322,7 @@ function connectWebSocket() {
 
 function applySnapshot(snap) {
   state.snapshot = snap;
+  updateHudTelemetry(snap);
   const chip = $('mode-chip');
   chip.dataset.state = snap.mode;
   chip.textContent = snap.mode.toUpperCase().replace('_', ' ');
@@ -493,7 +502,7 @@ function drawFieldCanvas(snap) {
     ctx.fillRect(bx - 16, by - 21, 32 * hpFrac, 4);
 
     ctx.fillStyle = 'rgba(242,255,244,0.92)';
-    ctx.font = '10px JetBrains Mono, monospace';
+    ctx.font = `10px ${getActiveMonoFont()}`;
     ctx.textAlign = 'center';
     const rarityLabel = bl.rarity ? ` ${bl.rarity}` : '';
     ctx.fillText(`L${bl.level || 1}${rarityLabel}`, bx, by - 24);
@@ -550,7 +559,7 @@ function drawFieldCanvas(snap) {
     const sc = scoreMap.get(t.track_id);
     if (sc != null) {
       ctx.fillStyle = 'rgba(255,255,255,0.88)';
-      ctx.font = '10px JetBrains Mono, monospace';
+      ctx.font = `10px ${getActiveMonoFont()}`;
       ctx.textAlign = 'center';
       ctx.fillText(Math.round(sc), tx, ty - 15);
     }
@@ -718,12 +727,12 @@ function renderCurveEditor() {
   const b = CURVE_BOUNDS[state.activeCurveKey];
   const pts = [...state.activeProfile[state.activeCurveKey].points].sort((a, c) => a.x - c.x);
 
-  const isDark = matchMedia('(prefers-color-scheme: dark)').matches;
-  ctx.fillStyle = isDark ? '#141311' : '#f6f2ea';
+  const accent = getActiveAccent();
+  ctx.fillStyle = '#090c12';
   ctx.fillRect(0, 0, W, H);
 
   // Subtle axes
-  ctx.strokeStyle = isDark ? '#3a342c' : '#cfc5b4';
+  ctx.strokeStyle = 'rgba(255,255,255,0.18)';
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(pad, pad);
@@ -731,8 +740,8 @@ function renderCurveEditor() {
   ctx.lineTo(W - pad, H - pad);
   ctx.stroke();
 
-  ctx.fillStyle = isDark ? '#a69b8a' : '#645c50';
-  ctx.font = '11px JetBrains Mono, monospace';
+  ctx.fillStyle = '#b0a99c';
+  ctx.font = `11px ${getActiveMonoFont()}`;
   ctx.fillText(b.xLabel, W / 2 - 40, H - 12);
   ctx.fillText(b.yLabel, 6, pad - 12);
   ctx.fillText(String(b.yMax), 8, pad + 4);
@@ -746,7 +755,7 @@ function renderCurveEditor() {
     if (idx === 0) ctx.moveTo(px, py);
     else ctx.lineTo(px, py);
   });
-  ctx.strokeStyle = isDark ? '#e6a937' : '#b9770e';
+  ctx.strokeStyle = accent;
   ctx.lineWidth = 2.5;
   ctx.stroke();
 
@@ -756,9 +765,9 @@ function renderCurveEditor() {
     const py = pad + ph - ((p.y - b.yMin) / (b.yMax - b.yMin)) * ph;
     ctx.beginPath();
     ctx.arc(px, py, 7, 0, Math.PI * 2);
-    ctx.fillStyle = isDark ? '#1c1a16' : '#fffdf9';
+    ctx.fillStyle = '#141923';
     ctx.fill();
-    ctx.strokeStyle = isDark ? '#e6a937' : '#b9770e';
+    ctx.strokeStyle = accent;
     ctx.lineWidth = 2.5;
     ctx.stroke();
   });
@@ -1105,13 +1114,13 @@ function drawMapCanvas() {
 
     if (n.kind === 'field' || n.kind === 'hive' || n.kind === 'cannon') {
       ctx.fillStyle = 'rgba(242,236,225,0.88)';
-      ctx.font = '10px Plus Jakarta Sans, sans-serif';
+      ctx.font = `10px ${getActiveFontFamily()}`;
       ctx.textAlign = 'center';
       ctx.fillText(n.label.replace(' Field', '').replace(' Patch', ''), px, py - r - 4);
     } else if (n.kind === 'beesmas') {
       const shortLbl = n.label.replace(/^[^']+'s\s+/, '').replace('Blue HQ ', '').replace('Honeyday ', '');
       ctx.fillStyle = 'rgba(186,242,216,0.9)';
-      ctx.font = '9px Plus Jakarta Sans, sans-serif';
+      ctx.font = `9px ${getActiveFontFamily()}`;
       ctx.textAlign = 'center';
       ctx.fillText(shortLbl, px, py + r + 10);
     }
@@ -1416,14 +1425,14 @@ function drawHoneyChart() {
   const ctx = canvas.getContext('2d');
   const W = canvas.width;
   const H = canvas.height;
-  const isDark = matchMedia('(prefers-color-scheme: dark)').matches;
-  ctx.fillStyle = isDark ? '#141311' : '#f6f2ea';
+  const accent = getActiveAccent();
+  ctx.fillStyle = '#090c12';
   ctx.fillRect(0, 0, W, H);
 
   const hist = state.snapshot?.honey_history || [];
   if (hist.length < 2) {
-    ctx.fillStyle = isDark ? '#a69b8a' : '#645c50';
-    ctx.font = '12px Plus Jakarta Sans, sans-serif';
+    ctx.fillStyle = '#b0a99c';
+    ctx.font = `12px ${getActiveFontFamily()}`;
     ctx.fillText('Run the macro for a few seconds to populate Honey/hr history.', 24, H / 2);
     return;
   }
@@ -1437,12 +1446,12 @@ function drawHoneyChart() {
     if (i === 0) ctx.moveTo(x, y);
     else ctx.lineTo(x, y);
   });
-  ctx.strokeStyle = isDark ? '#e6a937' : '#b9770e';
+  ctx.strokeStyle = accent;
   ctx.lineWidth = 2.5;
   ctx.stroke();
 
-  ctx.fillStyle = isDark ? '#a69b8a' : '#645c50';
-  ctx.font = '11px JetBrains Mono, monospace';
+  ctx.fillStyle = '#b0a99c';
+  ctx.font = `11px ${getActiveMonoFont()}`;
   ctx.fillText(`Peak ${fmtNum(maxH)}/hr`, pad, 18);
 }
 
@@ -1462,7 +1471,14 @@ function renderLogs(logs) {
 // Init
 // ---------------------------------------------------------------------------
 async function init() {
+  initVisualsStudio();
   setupSwitchFallbacks();
+  window.addEventListener('projecthoney:themechange', () => {
+    if (state.snapshot) drawFieldCanvas(state.snapshot);
+    renderCurveEditor();
+    drawMapCanvas();
+    drawHoneyChart();
+  });
   setupTabs();
   setupProfileDialog();
   setupControls();
