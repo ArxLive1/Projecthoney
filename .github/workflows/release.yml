@@ -142,7 +142,7 @@ jobs:
             }
             Write-Host "$Label --self-test: $stdout"
             $parsed = $stdout | ConvertFrom-Json
-            if ($parsed.status -ne "ok" -or $parsed.credits -ne "ARX" -or $parsed.version -ne "0.8.1-alpha") {
+            if ($parsed.status -ne "ok" -or $parsed.credits -ne "ARX" -or $parsed.version -ne "0.8.2-alpha") {
               throw "Unexpected --self-test JSON from $ExePath : $stdout"
             }
             if ($Label -eq "vision-py" -and $parsed.onnx_model_bundled -ne $true) {
@@ -200,27 +200,29 @@ jobs:
         shell: bash
         run: |
           cat <<'EOF' > release_notes.md
-          > **Work in progress — Native desktop apps are still in Alpha (`v0.8.1-alpha`).**
+          > **Work in progress — Native desktop apps are still in Alpha (`v0.8.2-alpha`).**
           > This pre-release ships the **native Windows desktop app ONLY** (`Projecthoney-Desktop-Windows-x64.zip`) plus `SHA256SUMS.txt`.
           > 100% open-source & external AI Bee Swarm Simulator macro (**zero Roblox injection, zero cookies, zero paid cloud API keys**). **Credits: ARX.**
 
-          ### What's New in `v0.8.1-alpha`
-          - **16 Multi-Niche Low-Memory Background Animations (6 Categories):**
-            - **Pro Studio:** Liquid Gold Silk, Glass Bokeh Lounge
-            - **Bee Swarm:** Honeycomb Pulse, Golden Pollen, Pollen & Busy Bees, Hive Mind Neural
-            - **Space:** Saturn Orrery, Earth Horizon Orbit, Nebula & Star Shower
-            - **Cozy:** Sky & River Lanterns, Sakura Twilight, Midnight Rain on Glass
-            - **Coder:** Monokai/Matrix Stream, PCB Circuit Pulse
-            - **Roblox & Custom:** Obby Studs & Pads, Custom Floating Sprites
-          - **Memory-Safe Animated GIF, WebP & Short Loop Video Backdrop Uploads (≤ 8 MB, disk-backed)** — Zero steady-state Go RAM bloat with Blob URL lifecycle cleanup, plus **4 Custom Floating PNG/GIF Stickers (≤ 512 KB each)** layered directly behind transparent cards (SVG/HTML/external URLs rejected).
-          - **Offline-Safe Appearance Studio** — 6 system font vibes, custom accent color picker + 6 swatches, speed/density/glass-opacity sliders, **Pause/Play Motion** button (WCAG 2.2.2) + `prefers-reduced-motion` support, and **Eco-Pause When Roblox Focused** (0% background CPU while farming).
+          ### What's New in `v0.8.2-alpha`
+          - **Send Troubleshoot Code to ARX (`PH-DIAG-v1-...`) & Local Decoder** — 1-click redacted diagnostic code copy + pre-filled GitHub Issue to `ArxLive1/Projecthoney` (with local paste-to-decode viewer, zip-bomb-safe decompression, path redaction, and zero PII leaks).
+          - **Reliable Global `F1` / `F2` / `F3` Hotkeys & F3 Relaunch** — 40 Hz `GetAsyncKeyState` + `RegisterHotKey` hybrid listener with live keybind reload, focus-armed Start (`auto_resume_on_focus` defaults to ON), `F1` clears the F3 latch and relaunches immediately, plus an in-app **Reset F3 & Relaunch (`F1`)** banner and window keydown guards (prevents `F1` from opening Edge help).
+          - **Real Win32 Left-Click & Auto-Sprinkler Detection** — Viewport cursor anchoring, **`Hold + Auto Re-Engage`** / **`Rapid Left-Click`** / **`Off`** modes, hotbar sprinkler tier (`supreme`/`diamond`/`golden`/`silver`/`basic`) + field water-mist detection, and smooth field sweep lanes replacing rapid random WASD twitching.
+          - **Screen-Aware Revolution Macro Cycle (`Hive ↔ Field ↔ Make Honey`)** — Detects `[E]` prompts, hive/field zone, and flower balance; adds **Hive Slot `1–6`**, **Return Mode** (`Reset` fastest vs `Walk` no-reset), **Max Gather Minutes**, and **Sprinkler Type** controls.
+          - **Custom Auto-Buy Treats** — Buy any custom amount of Treats (`1–10,000,000`, quick chips `1k` / `10k` / `100k`) with optional auto-walk to the Treat Shop and auto-feed after buying.
+          - **Offline Font & Typography Overhaul** — Crisp Windows system stacks (`Segoe UI Variable`, `Cascadia Code`, `Bahnschrift`, `Trebuchet MS`, `Consolas`), ClearType Win32 overlay fonts, **`Reset Font`** button, and WCAG-friendly readability fixes.
+          - **Auto-Save Picked Options** — Debounced `300ms` auto-save persists every changed setting immediately to `config.json`.
+          - **Minimize App When Macro Starts (`app.minimize_on_start`)** — Minimizes Projecthoney automatically on Start and auto-restores on **`F3`** Emergency Stop.
+          - **Idle/Paused Live Token Overlay (`F2`)** — Click-through overlay stays visible over focused Roblox even while Idle/Paused, and auto-hides on focus loss, minimize, **`F2`** off, or **`F3`**.
+          - **Automatic Screen & DPI Scaling (`screen_profile`)** — Auto-adapts vision thresholds and kernels for `1366×768` through `4K` at `100%–200%` DPI, reported in Vision Health.
+          - **Keybind Conflict Detection & 3-Step Remote Dashboard Guide** — Flags duplicate binds and Windows `RegisterHotKey` fallback notices, plus a simplified 3-step mobile Remote Dashboard guide.
 
           ### Quick Start (Windows — 3 Easy Steps, No Coding Needed)
-          1. Download **[`Projecthoney-Desktop-Windows-x64.zip`](https://github.com/ArxLive1/Projecthoney/releases/download/v0.8.1-alpha/Projecthoney-Desktop-Windows-x64.zip)** below.
+          1. Download **[`Projecthoney-Desktop-Windows-x64.zip`](https://github.com/ArxLive1/Projecthoney/releases/download/v0.8.2-alpha/Projecthoney-Desktop-Windows-x64.zip)** below.
           2. Right-click the `.zip` → **Extract All…** into a folder (keep `Projecthoney-Desktop.exe`, `projecthoney-vision.exe`, `config.json`, and `models/` together).
           3. Double-click **`Projecthoney-Desktop.exe`** (look for the 3-honeycomb icon). If Windows SmartScreen warns on unsigned open-source builds, click **More info → Run anyway**.
 
-          **Safety Hotkeys:** **`F1`** Start / Pause · **`F2`** Toggle Transparent AI Overlay (focus-gated, click-through) · **`F3`** Instant Emergency Stop *(also auto-pauses when Roblox loses focus)*.
+          **Safety Hotkeys:** **`F1`** Start / Pause *(also clears F3 latch & relaunches)* · **`F2`** Toggle Transparent AI Overlay (focus-gated, click-through) · **`F3`** Instant Emergency Stop *(also auto-pauses when Roblox loses focus)*.
 
           ### Release Assets
           | File | Description |
@@ -229,7 +231,8 @@ jobs:
           | **`SHA256SUMS.txt`** | SHA-256 checksum for verifying download integrity |
 
           ### Rollback & Backup Reference
-          - Stable `v0.8.0-alpha` source snapshot is preserved on branch **`backup/v0.8.0-alpha-stable`**.
+          - Stable `v0.8.1-alpha` source snapshot is preserved on branch **`backup/v0.8.1-alpha-stable`** (`943e4b6`).
+          - Stable `v0.8.0-alpha` source snapshot is preserved on branch **`backup/v0.8.0-alpha-stable`** (`196fe0f`).
           - Stable `v0.7.0-alpha` source snapshot is preserved on branch **`backup/v0.7.0-alpha-stable`** (`f3c3bf7`).
           - Stable `v0.6.0-alpha` source snapshot is preserved on branch **`backup/v0.6.0-alpha-stable`** (`8c6e0fd`).
           - Stable `v0.5.0-alpha` source snapshot is preserved on branch **`backup/v0.5.0-alpha-stable`** (`38c05dc`).

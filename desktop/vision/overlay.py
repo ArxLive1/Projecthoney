@@ -57,6 +57,7 @@ _WM_MOUSEACTIVATE = 0x0021
 _MA_NOACTIVATE = 3
 _WM_NCHITTEST = 0x0084
 _HTTRANSPARENT = -1
+_CLEARTYPE_QUALITY = 5
 
 _LABEL_COLORS: dict[str, str] = {
     "token_link": "#FACC15",
@@ -92,7 +93,10 @@ def should_display_overlay(
     hud_calibration: bool = False,
 ) -> bool:
     """Return True only when it is click-safe and intended to display the overlay."""
+    del hud_calibration
     if not enabled or emergency_stopped:
+        return False
+    if str(state or "").strip().lower() == "emergency_stopped":
         return False
     if not rect.found or rect.is_minimized:
         return False
@@ -100,7 +104,7 @@ def should_display_overlay(
         return False
     if not rect.is_focused:
         return False
-    return str(state or "").strip().lower() == "running" or bool(hud_calibration)
+    return True
 
 
 def compute_cutout_rects(
@@ -476,10 +480,16 @@ class _Win32GDIOverlay:  # pragma: no cover - Windows-only runtime backend
 
         # Reusable GDI fonts (cleaned up in _destroy_window())
         self._font_label = int(
-            self._gdi32.CreateFontW(-12, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 0, 0, "Segoe UI") or 0
+            self._gdi32.CreateFontW(
+                -12, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, _CLEARTYPE_QUALITY, 0, "Segoe UI"
+            )
+            or 0
         )
         self._font_badge = int(
-            self._gdi32.CreateFontW(-13, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 0, 0, "Segoe UI") or 0
+            self._gdi32.CreateFontW(
+                -13, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, _CLEARTYPE_QUALITY, 0, "Segoe UI"
+            )
+            or 0
         )
 
     def _pump_messages(self) -> None:
@@ -646,6 +656,7 @@ class _Win32GDIOverlay:  # pragma: no cover - Windows-only runtime backend
         hud_regions: Mapping[str, Mapping[str, Any]] | None,
         hud_calibration: bool,
         hive_mode: str,
+        macro_phase: str = "",
     ) -> None:
         req = {
             "rect": WindowRect(
@@ -673,6 +684,7 @@ class _Win32GDIOverlay:  # pragma: no cover - Windows-only runtime backend
             ),
             "hud_calibration": bool(hud_calibration),
             "hive_mode": str(hive_mode or "BLUE"),
+            "macro_phase": str(macro_phase or ""),
         }
         with self._lock:
             if self._closing:
@@ -691,6 +703,7 @@ class _Win32GDIOverlay:  # pragma: no cover - Windows-only runtime backend
         hud_regions: Mapping[str, Mapping[str, Any]] | None,
         hud_calibration: bool,
         hive_mode: str,
+        macro_phase: str = "",
     ) -> None:
         if not self._hwnd:
             return
@@ -828,8 +841,13 @@ class _Win32GDIOverlay:  # pragma: no cover - Windows-only runtime backend
                 self._gdi32.SelectObject(mem_dc, old_font)
 
             # Corner status badge
-            badge_text = f"PROJECTHONEY AI GATHER · {str(hive_mode or 'BLUE').upper()}"
-            badge_w = max(220, len(badge_text) * 7 + 20)
+            hive_tag = str(hive_mode or "BLUE").upper()
+            phase_tag = str(macro_phase or "").strip().replace("_", " ").upper()
+            if phase_tag:
+                badge_text = f"PROJECTHONEY · {hive_tag} · {phase_tag}"
+            else:
+                badge_text = f"PROJECTHONEY AI GATHER · {hive_tag}"
+            badge_w = max(220, len(badge_text) * 8 + 24)
             brc = _RECT(10, 10, 10 + badge_w, 32)
             badge_pen = self._gdi32.CreatePen(_PS_SOLID, 1, _hex_to_colorref("#F59E0B"))
             old_pen = self._gdi32.SelectObject(mem_dc, badge_pen)
@@ -924,6 +942,7 @@ class TransparentOverlay:
         self.target_vector: dict[str, Any] | None = None
         self.hud_calibration: bool = False
         self.hive_mode: str = "BLUE"
+        self.macro_phase: str = ""
         self.last_error: str = ""
         self.is_headless: bool = True
         self._win32: _Win32GDIOverlay | None = None
@@ -1007,6 +1026,7 @@ class TransparentOverlay:
         hud_regions: Mapping[str, Mapping[str, Any]] | None = None,
         hud_calibration: bool | None = None,
         hive_mode: str | None = None,
+        macro_phase: str | None = None,
         state: str = "idle",
         emergency_stopped: bool = False,
     ) -> list[dict[str, Any]]:
@@ -1017,6 +1037,8 @@ class TransparentOverlay:
             self.hud_calibration = bool(hud_calibration)
         if hive_mode is not None:
             self.hive_mode = str(hive_mode).strip().upper() or "BLUE"
+        if macro_phase is not None:
+            self.macro_phase = str(macro_phase).strip().lower()
 
         if self.hide_if_needed(
             self.window_rect,
@@ -1091,6 +1113,7 @@ class TransparentOverlay:
                     hud_regions=hud_regions,
                     hud_calibration=self.hud_calibration,
                     hive_mode=self.hive_mode,
+                    macro_phase=self.macro_phase,
                 )
             except Exception as exc:
                 self.last_error = str(exc)

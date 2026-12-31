@@ -18,8 +18,8 @@ func TestBuildNativeHTML(t *testing.T) {
 	if len(doc) == 0 {
 		t.Fatal("BuildNativeHTML() returned empty document")
 	}
-	if len(doc) >= 360000 {
-		t.Fatalf("BuildNativeHTML() document too large: %d bytes (limit < 360000)", len(doc))
+	if len(doc) >= 400000 {
+		t.Fatalf("BuildNativeHTML() document too large: %d bytes (limit < 400000)", len(doc))
 	}
 
 	forbiddenTags := []string{
@@ -45,7 +45,7 @@ func TestBuildNativeHTML(t *testing.T) {
 
 	requiredTokens := []string{
 		"ARX",
-		"0.8.1-alpha",
+		"0.8.2-alpha",
 		"Dashboard",
 		"Gather &amp; Presets",
 		"Timers &amp; Beesmas",

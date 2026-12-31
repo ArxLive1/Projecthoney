@@ -1,4 +1,4 @@
-"""Full multi-process E2E smoke test for Projecthoney Desktop v0.8.1-alpha.
+"""Full multi-process E2E smoke test for Projecthoney Desktop v0.8.2-alpha.
 
 Credits: ARX
 Launches the compiled Go desktop binary (`projecthoney-desktop-linux-amd64`) in
@@ -182,7 +182,7 @@ def test_e2e_full_v08_multiprocess(tmp_path: Path) -> None:
             return None
 
         st0 = _wait_until(_ready, timeout=30.0)
-        assert st0["version"] == "0.8.1-alpha"
+        assert st0["version"] == "0.8.2-alpha"
         assert st0["credits"] == "ARX"
         assert st0["always_on_top"] is False
         assert "preview_frame" not in (st0.get("gameplay") or {})
@@ -302,7 +302,7 @@ def test_e2e_full_v08_multiprocess(tmp_path: Path) -> None:
         assert any(c.name == "ph_remote_sess" for c in cj)
 
         summary = _http_json("GET", f"{remote_url}/api/remote/summary", opener=opener)
-        assert summary["version"] == "0.8.1-alpha"
+        assert summary["version"] == "0.8.2-alpha"
         assert summary["credits"] == "ARX"
         assert summary["doctor_total"] == 12
         assert "state" in summary

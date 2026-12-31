@@ -68,6 +68,50 @@ DEFAULT_FIELD_REGION: dict[str, float] = {
 }
 
 
+def compute_auto_screen_profile(
+    frame_w: int | float,
+    frame_h: int | float,
+    dpi: int | float = 96,
+) -> dict[str, Any]:
+    """Compute automatic resolution and DPI scaling metrics relative to 1920x1080@96dpi."""
+    try:
+        w = max(0, int(round(float(frame_w))))
+    except (TypeError, ValueError):
+        w = 0
+    try:
+        h = max(0, int(round(float(frame_h))))
+    except (TypeError, ValueError):
+        h = 0
+    try:
+        dpi_val = float(dpi)
+        if not np.isfinite(dpi_val) or dpi_val <= 0.0:
+            dpi_val = 96.0
+    except (TypeError, ValueError):
+        dpi_val = 96.0
+
+    scale_factor = round(dpi_val / 96.0, 2)
+    if w <= 0 or h <= 0:
+        res_scale = 1.0
+    else:
+        res_scale = max(0.45, min(2.5, min(float(w) / 1920.0, float(h) / 1080.0)))
+    area_scale = round(res_scale * res_scale, 4)
+    k = max(3, min(9, int(round(3.0 * res_scale))))
+    if k % 2 == 0:
+        k += 1
+    pct = int(round(scale_factor * 100.0))
+    label = f"{w}x{h}@{pct}% (auto-scale {res_scale:.2f}x)"
+    return {
+        "width": w,
+        "height": h,
+        "dpi": int(round(dpi_val)),
+        "scale_factor": scale_factor,
+        "res_scale": round(res_scale, 4),
+        "area_scale": area_scale,
+        "kernel_size": k,
+        "label": label,
+    }
+
+
 @dataclass(slots=True)
 class Detection:
     """Single detected object matching the Go/Python/UI IPC contract."""
@@ -690,7 +734,21 @@ class HybridCVDetector:
         self.confidence_threshold = float(confidence_threshold)
         self.iou_threshold = float(iou_threshold)
         self.profiles = tuple(profiles)
-        self._kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+        self._kernel_cache: dict[int, np.ndarray] = {
+            3: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+        }
+        self._kernel = self._kernel_cache[3]
+        self.last_screen_profile: dict[str, Any] = compute_auto_screen_profile(0, 0, 96)
+
+    def _get_kernel(self, size: int) -> np.ndarray:
+        k = max(3, int(size))
+        if k % 2 == 0:
+            k += 1
+        kern = self._kernel_cache.get(k)
+        if kern is None:
+            kern = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
+            self._kernel_cache[k] = kern
+        return kern
 
     def detect(
         self,
@@ -699,6 +757,7 @@ class HybridCVDetector:
         confidence_threshold: float | None = None,
         iou_threshold: float | None = None,
         screen_regions: Mapping[str, Mapping[str, Any]] | None = None,
+        dpi: int = 96,
     ) -> list[Detection]:
         if frame is None or frame.ndim != 3 or frame.shape[2] != 3:
             return []
@@ -706,6 +765,13 @@ class HybridCVDetector:
         h, w = frame.shape[:2]
         if h <= 0 or w <= 0:
             return []
+
+        screen_prof = compute_auto_screen_profile(w, h, dpi=dpi)
+        self.last_screen_profile = screen_prof
+        # Baseline HSV min_area values are tuned at 640x360 (area_scale=0.2025).
+        area_rel = max(1.0, float(screen_prof["area_scale"]) / 0.2025)
+        kernel = self._get_kernel(int(screen_prof["kernel_size"]))
+        min_dim = max(4, int(round(6.0 * float(screen_prof["res_scale"]))))
 
         conf_thresh = (
             self.confidence_threshold if confidence_threshold is None else float(confidence_threshold)
@@ -742,16 +808,17 @@ class HybridCVDetector:
                 mask = part if mask is None else cv2.bitwise_or(mask, part)
             if mask is None:
                 continue
-            mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, self._kernel)
-            mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, self._kernel)
+            mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
+            mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
 
+            min_area_scaled = float(max(32, int(round(profile.min_area * area_rel))))
             contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
             for contour in contours:
                 area = float(cv2.contourArea(contour))
-                if area < profile.min_area or area > roi_area * profile.max_area_frac:
+                if area < min_area_scaled or area > roi_area * profile.max_area_frac:
                     continue
                 bx, by, bw, bh = cv2.boundingRect(contour)
-                if bw < 6 or bh < 6:
+                if bw < min_dim or bh < min_dim:
                     continue
                 aspect = float(bw) / float(max(1, bh))
                 if aspect < 0.30 or aspect > 3.20:
@@ -945,6 +1012,7 @@ class VisionDetector:
         self.tracker = TemporalTokenTracker()
         self.onnx_detectors: list[ONNXDetector] = []
         self.loaded_models: list[str] = []
+        self.last_screen_profile: dict[str, Any] = compute_auto_screen_profile(0, 0, 96)
         self._load_models(model_path)
 
     def _resolve_model_path(self, model_path: str | Path | None) -> Path | None:
@@ -1039,9 +1107,13 @@ class VisionDetector:
         iou_threshold: float | None = None,
         screen_regions: Mapping[str, Mapping[str, Any]] | None = None,
         track: bool = True,
+        dpi: int = 96,
     ) -> list[Detection]:
         if frame is None:
             return []
+        if frame.ndim == 3:
+            fh, fw = frame.shape[:2]
+            self.last_screen_profile = compute_auto_screen_profile(fw, fh, dpi=dpi)
         conf = self.confidence_threshold if confidence_threshold is None else float(confidence_threshold)
         iou = self.iou_threshold if iou_threshold is None else float(iou_threshold)
 
@@ -1070,6 +1142,7 @@ class VisionDetector:
                     confidence_threshold=conf,
                     iou_threshold=iou,
                     screen_regions=screen_regions,
+                    dpi=dpi,
                 )
             )
         if len(results) > 1:

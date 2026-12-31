@@ -42,20 +42,23 @@ const (
 	swpNoActivate               = 0x0010
 	hwndTopmost                 = ^uintptr(0)
 	hwndNoTopmost               = ^uintptr(1)
+	swMinimize                  = 6
+	swRestore                   = 9
 	webView2MissingMessage      = "Projecthoney Desktop requires the Microsoft Edge WebView2 Runtime included with Windows 10/11."
 )
 
 var (
-	kernel32NativeDLL   = syscall.NewLazyDLL("kernel32.dll")
-	procGetModuleHandle = kernel32NativeDLL.NewProc("GetModuleHandleW")
-	user32NativeDLL     = syscall.NewLazyDLL("user32.dll")
-	procMessageBoxW     = user32NativeDLL.NewProc("MessageBoxW")
-	procGetSystemMetric = user32NativeDLL.NewProc("GetSystemMetrics")
-	procLoadImageW      = user32NativeDLL.NewProc("LoadImageW")
-	procSendMessageW    = user32NativeDLL.NewProc("SendMessageW")
-	procSetWindowPos    = user32NativeDLL.NewProc("SetWindowPos")
-	dwmapiDLL           = syscall.NewLazyDLL("dwmapi.dll")
-	procDwmSetAttr      = dwmapiDLL.NewProc("DwmSetWindowAttribute")
+	kernel32NativeDLL    = syscall.NewLazyDLL("kernel32.dll")
+	procGetModuleHandle  = kernel32NativeDLL.NewProc("GetModuleHandleW")
+	user32NativeDLL      = syscall.NewLazyDLL("user32.dll")
+	procMessageBoxW      = user32NativeDLL.NewProc("MessageBoxW")
+	procGetSystemMetric  = user32NativeDLL.NewProc("GetSystemMetrics")
+	procLoadImageW       = user32NativeDLL.NewProc("LoadImageW")
+	procSendMessageW     = user32NativeDLL.NewProc("SendMessageW")
+	procSetWindowPos     = user32NativeDLL.NewProc("SetWindowPos")
+	procShowWindowNative = user32NativeDLL.NewProc("ShowWindow")
+	dwmapiDLL            = syscall.NewLazyDLL("dwmapi.dll")
+	procDwmSetAttr       = dwmapiDLL.NewProc("DwmSetWindowAttribute")
 )
 
 func setWindowTopmost(hwnd uintptr, topmost bool) {
@@ -70,6 +73,20 @@ func setWindowTopmost(hwnd uintptr, topmost bool) {
 		insertAfter = hwndTopmost
 	}
 	_, _, _ = procSetWindowPos.Call(hwnd, insertAfter, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoActivate)
+}
+
+func setWindowMinimized(hwnd uintptr, minimize bool) {
+	if hwnd == 0 {
+		return
+	}
+	if err := procShowWindowNative.Find(); err != nil {
+		return
+	}
+	cmd := uintptr(swRestore)
+	if minimize {
+		cmd = uintptr(swMinimize)
+	}
+	_, _, _ = procShowWindowNative.Call(hwnd, cmd)
 }
 
 func showNativeErrorBox(title, message string) {
@@ -224,6 +241,19 @@ func RunNativeWindow(ctx context.Context, cfg config.Config, hub *ipc.Hub, srv *
 		guardMu.Unlock()
 	})
 	defer hub.SetWindowTopmostHandler(nil)
+
+	hub.SetWindowMinimizeHandler(func(minimize bool) {
+		guardMu.Lock()
+		if !closed {
+			w.Dispatch(func() {
+				if !closedState.Load() {
+					setWindowMinimized(hwnd, minimize)
+				}
+			})
+		}
+		guardMu.Unlock()
+	})
+	defer hub.SetWindowMinimizeHandler(nil)
 
 	watchDone := make(chan struct{})
 	go func() {

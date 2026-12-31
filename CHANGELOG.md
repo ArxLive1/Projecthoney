@@ -2,6 +2,28 @@
 
 **Credits: ARX** · All releases are published on **[GitHub Releases](https://github.com/ArxLive1/Projecthoney/releases)** · Upcoming plans in **[`ROADMAP.md`](ROADMAP.md)**.
 
+## `v0.8.2-alpha` — Troubleshoot Codes, Hybrid F1–F3 Hotkeys, Win32 Left-Click, Macro Cycle, Auto-Buy Treats &amp; Offline Fonts
+
+*Work in progress — Native desktop apps remain in Alpha development. Stable backups are preserved on branches [`backup/v0.8.1-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.8.1-alpha-stable), [`backup/v0.8.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.8.0-alpha-stable), [`backup/v0.7.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.7.0-alpha-stable), [`backup/v0.6.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.6.0-alpha-stable), and [`backup/v0.5.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.5.0-alpha-stable). Only `Projecthoney-Desktop-Windows-x64.zip` and `SHA256SUMS.txt` ship in Alpha releases.*
+
+### Added
+- **Send Troubleshoot Code to ARX (`PH-DIAG-v1-...`) &amp; Local Decoder:** 1-click redacted diagnostic bundle (`GET /api/diagnostics/bundle`) using zlib + base64url compression with Windows/Unix home-path redaction (`%USERPROFILE%`, `$HOME`), pre-filled GitHub Issue link to `ArxLive1/Projecthoney` (strictly allowlisted via `POST /api/ui/open-url`), and a collapsible paste-to-decode viewer (`POST /api/diagnostics/decode`, zip-bomb-safe 256 KB cap).
+- **Screen-Aware Revolution Macro Cycle (`Hive ↔ Field ↔ Make Honey`):** Added `detect_screen_location()` (`[E]` prompt banner, `in_field` / `hive_hub` / `unknown` zone, normalized flower balance), `plan_field_travel_legs()`, `plan_return_to_hive_legs()`, and the 6-stage `MacroCycleController` (`orient`, `travel_to_field`, `place_sprinkler`, `gather`, `return_to_hive`, `make_honey`, `buy_treats`) with live Dashboard phase/zone/sprinkler pills.
+- **New Automation Controls:** Added **Hive Slot (`1–6`)**, **Return Mode** (`reset` fastest vs `walk` no-reset), **Max Gather Minutes (`1–60`)**, **Sprinkler Type** (`auto`, `supreme`, `diamond`, `golden`, `silver`, `basic`), and **Left-Click Mode** (`hold_reengage`, `rapid_click`, `off`).
+- **Custom Auto-Buy Treats (`buy_treats` / `plan_auto_buy_treats`):** Buy any custom Treat amount (`1–10,000,000`, quick chips `1k` / `10k` / `100k`) with optional auto-walk to the Treat Shop and optional auto-feed after buying.
+
+### Fixed &amp; Improved
+- **Reliable Global `F1` / `F2` / `F3` Hotkeys &amp; Clean F3 Relaunch:** Added a `40 Hz` `GetAsyncKeyState` poller alongside `RegisterHotKey` (shared `220ms` debounce) with live keybind reload (`UpdateKeybinds`), focus-armed launching (`auto_resume_on_focus` defaults to `true`), `F1` / `relaunch` clearing the F3 latch to resume immediately, an in-app **Reset F3 &amp; Relaunch (`F1`)** alert banner, and window `keydown` guards preventing `F1` from opening Edge help.
+- **Real Win32 Left-Click, Auto-Sprinkler Detection &amp; Smooth Sweep Lanes:** Added viewport cursor anchoring (`SetCursorPos`), `ClickAt`, `Hold + Auto Re-Engage` (after key taps and every `2.5s`) / `Rapid Left-Click` modes, hotbar sprinkler tier + field water-mist arc detection with 45s re-check, and smooth `e_lol`-style sweep lanes replacing rapid random WASD twitching.
+- **Offline Font &amp; Typography Overhaul:** Switched all 6 offline font vibes to crisp Windows system stacks (`Segoe UI Variable`, `Cascadia Code`, `Bahnschrift`, `Trebuchet MS`, `Consolas`), upgraded Win32 overlay text to ClearType (`Segoe UI`, quality `5`), added a **`Reset Font`** button, and applied WCAG-friendly readability fixes (`line-height: 1.5`, `font-size-adjust: from-font`, no forced uppercase display headings).
+- **Auto-Save Picked Options Immediately:** Debounced (`300ms`) auto-save writes switches, selects, presets, themes, font vibes, accents, keybinds, and numeric settings straight to `config.json`.
+- **Minimize App When Macro Starts (`app.minimize_on_start`):** Automatically minimizes Projecthoney Desktop when starting so Roblox stays unobstructed, and auto-restores the window on **`F3`** Emergency Stop so the relaunch banner is immediately visible.
+- **Live Token Overlay Visible While Idle/Paused:** Click-through **`F2`** Token Overlay now renders over focused Roblox even when macro state is `idle` or `paused`, and hides immediately on focus loss, minimize, **`F2`** off, or **`F3`** stop.
+- **Automatic Screen &amp; DPI Adaptation (`screen_profile`):** Scales CV contour area thresholds and morphology kernels automatically for `1366×768`, `1080p`, `1440p`, and `4K` displays across `100%–200%` DPI, surfaced in Vision Health.
+- **Keybind Conflict Detection &amp; 3-Step Remote Dashboard Guide:** Detects duplicate internal keybinds (with Auto-Fix) and Windows `RegisterHotKey` conflicts alongside a live warning banner/pill, plus a simplified 3-step Remote Dashboard setup callout with **Copy Remote Link**.
+
+---
+
 ## `v0.8.1-alpha` — 16 Multi-Niche Animations, GIF/WebP/Video Backdrops, Floating Stickers &amp; Appearance Studio
 
 *Work in progress — Native desktop apps remain in Alpha development. Stable backups are preserved on branches [`backup/v0.8.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.8.0-alpha-stable), [`backup/v0.7.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.7.0-alpha-stable), [`backup/v0.6.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.6.0-alpha-stable), and [`backup/v0.5.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.5.0-alpha-stable). Only `Projecthoney-Desktop-Windows-x64.zip` and `SHA256SUMS.txt` ship in Alpha releases.*

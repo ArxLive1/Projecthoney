@@ -192,34 +192,42 @@ func TestCloneIsolation(t *testing.T) {
 }
 
 func TestVersionAndBuiltinPresets(t *testing.T) {
-	if DefaultVersion != "0.8.1-alpha" {
-		t.Fatalf("expected DefaultVersion 0.8.1-alpha, got %q", DefaultVersion)
+	if DefaultVersion != "0.8.2-alpha" {
+		t.Fatalf("expected DefaultVersion 0.8.2-alpha, got %q", DefaultVersion)
 	}
 	ids := BuiltinPresetIDs()
 	if len(ids) != 4 {
 		t.Fatalf("expected 4 built-in preset IDs, got %d (%v)", len(ids), ids)
 	}
 	cfg := Default()
-	if cfg.App.AlwaysOnTop || !cfg.App.CompactMode || cfg.App.WindowWidth != 720 || cfg.App.WindowHeight != 500 {
-		t.Fatalf("unexpected v0.8.1-alpha app defaults: %+v", cfg.App)
+	if cfg.App.AlwaysOnTop || !cfg.App.CompactMode || !cfg.App.MinimizeOnStart || cfg.App.WindowWidth != 720 || cfg.App.WindowHeight != 500 {
+		t.Fatalf("unexpected v0.8.2-alpha app defaults: %+v", cfg.App)
+	}
+	if !cfg.Safety.PauseOnFocusLoss || !cfg.Safety.AutoResumeOnFocus {
+		t.Fatalf("expected PauseOnFocusLoss and AutoResumeOnFocus true by default, got %+v", cfg.Safety)
 	}
 	if !cfg.Updates.CheckOnStartup || cfg.Updates.AutoWikiSync {
-		t.Fatalf("unexpected v0.8.1-alpha updates defaults: %+v", cfg.Updates)
+		t.Fatalf("unexpected v0.8.2-alpha updates defaults: %+v", cfg.Updates)
 	}
 	if cfg.UI.ThemePreset != "obsidian_amber" || cfg.UI.AnimatedBackground != "none" || cfg.UI.BgDimOpacity != 0.85 ||
 		cfg.UI.CustomAccent != "#f59e0b" || !cfg.UI.AutoThemeAccent || cfg.UI.FontVibe != "clean_sans" ||
 		cfg.UI.AnimSpeed != 1.0 || cfg.UI.AnimIntensity != 1.0 || cfg.UI.CardOpacity != 0.88 ||
 		!cfg.UI.TranslucentCards || !cfg.UI.GlowEffects || !cfg.UI.EcoPauseOnFocus {
-		t.Fatalf("unexpected v0.8.1-alpha ui defaults: %+v", cfg.UI)
+		t.Fatalf("unexpected v0.8.2-alpha ui defaults: %+v", cfg.UI)
 	}
 	if cfg.RemoteDashboard.Enabled || cfg.RemoteDashboard.BindHost != "127.0.0.1" || cfg.RemoteDashboard.Port != 8790 {
-		t.Fatalf("unexpected v0.8.1-alpha remote_dashboard defaults: %+v", cfg.RemoteDashboard)
+		t.Fatalf("unexpected v0.8.2-alpha remote_dashboard defaults: %+v", cfg.RemoteDashboard)
 	}
 	if cfg.Vision.ModelPath != "models/yolov8n_bss.onnx" || !cfg.Vision.OverlayEnabled || !cfg.Vision.LivePreviewEnabled {
 		t.Fatalf("unexpected vision defaults: %+v", cfg.Vision)
 	}
-	if cfg.Automation.Pattern != "ai_gather" || cfg.Automation.HiveColor != "blue" || !cfg.Automation.AutoSprinkler || !cfg.Automation.DriftCompensation {
+	if cfg.Automation.Pattern != "ai_gather" || cfg.Automation.HiveColor != "blue" || !cfg.Automation.AutoSprinkler || !cfg.Automation.DriftCompensation ||
+		cfg.Automation.HiveSlot != 1 || cfg.Automation.ConvertReturnMode != "reset" || cfg.Automation.GatherMins != 10 ||
+		cfg.Automation.SprinklerType != "auto" || cfg.Automation.LeftClickMode != "hold_reengage" {
 		t.Fatalf("unexpected automation defaults: %+v", cfg.Automation)
+	}
+	if cfg.Gameplay.Tools.AutoBuyTreatsEnabled || cfg.Gameplay.Tools.AutoBuyTreatsAmount != 1000 || !cfg.Gameplay.Tools.AutoBuyTreatsWalk || cfg.Gameplay.Tools.AutoBuyTreatsFeedAfter {
+		t.Fatalf("unexpected auto_buy_treats defaults: %+v", cfg.Gameplay.Tools)
 	}
 	if len(cfg.Automation.TokenCategoryToggles) != 8 || len(cfg.Automation.HotbarToys) != 5 {
 		t.Fatalf("unexpected toggle/toy counts: toggles=%d toys=%d", len(cfg.Automation.TokenCategoryToggles), len(cfg.Automation.HotbarToys))
@@ -264,6 +272,19 @@ func TestDefaultMatchesDesktopConfigJSON(t *testing.T) {
 		t.Fatalf("desktop/config.json mismatch with Default(): disk=%+v/%+v/%+v/%+v def=%+v/%+v/%+v/%+v",
 			diskCfg.App, diskCfg.UI, diskCfg.RemoteDashboard, diskCfg.Updates,
 			def.App, def.UI, def.RemoteDashboard, def.Updates)
+	}
+	if diskCfg.Safety.AutoResumeOnFocus != def.Safety.AutoResumeOnFocus || diskCfg.Safety.PauseOnFocusLoss != def.Safety.PauseOnFocusLoss {
+		t.Fatalf("desktop/config.json safety mismatch: disk=%+v default=%+v", diskCfg.Safety, def.Safety)
+	}
+	if diskCfg.Automation.HiveSlot != def.Automation.HiveSlot ||
+		diskCfg.Automation.ConvertReturnMode != def.Automation.ConvertReturnMode ||
+		diskCfg.Automation.GatherMins != def.Automation.GatherMins ||
+		diskCfg.Automation.SprinklerType != def.Automation.SprinklerType ||
+		diskCfg.Automation.LeftClickMode != def.Automation.LeftClickMode {
+		t.Fatalf("desktop/config.json automation v0.8.2 mismatch: disk=%+v default=%+v", diskCfg.Automation, def.Automation)
+	}
+	if diskCfg.Gameplay.Tools != def.Gameplay.Tools {
+		t.Fatalf("desktop/config.json gameplay.tools mismatch: disk=%+v default=%+v", diskCfg.Gameplay.Tools, def.Gameplay.Tools)
 	}
 	for id, want := range def.Presets.Saved {
 		got, ok := diskCfg.Presets.Saved[id]
@@ -500,6 +521,15 @@ func TestValidationNewFieldsBounds(t *testing.T) {
 		{"shaker_slot_high", func(c *Config) { c.Gameplay.Beesmas.ShakerSlot = 8 }},
 		{"auto_feed_low", func(c *Config) { c.Gameplay.Tools.AutoFeedAmount = 0 }},
 		{"auto_feed_high", func(c *Config) { c.Gameplay.Tools.AutoFeedAmount = 10001 }},
+		{"hive_slot_low", func(c *Config) { c.Automation.HiveSlot = 0 }},
+		{"hive_slot_high", func(c *Config) { c.Automation.HiveSlot = 7 }},
+		{"convert_return_bad", func(c *Config) { c.Automation.ConvertReturnMode = "teleport" }},
+		{"gather_mins_low", func(c *Config) { c.Automation.GatherMins = 0 }},
+		{"gather_mins_high", func(c *Config) { c.Automation.GatherMins = 61 }},
+		{"sprinkler_type_bad", func(c *Config) { c.Automation.SprinklerType = "mythic" }},
+		{"left_click_mode_bad", func(c *Config) { c.Automation.LeftClickMode = "spam" }},
+		{"auto_buy_treats_low", func(c *Config) { c.Gameplay.Tools.AutoBuyTreatsAmount = 0 }},
+		{"auto_buy_treats_high", func(c *Config) { c.Gameplay.Tools.AutoBuyTreatsAmount = 10000001 }},
 		{"update_channel_bad", func(c *Config) { c.Updates.Channel = "nightly" }},
 		{"preset_bad_speed", func(c *Config) {
 			p := c.Presets.Saved["blue_pine_meta"]
@@ -520,5 +550,46 @@ func TestValidationNewFieldsBounds(t *testing.T) {
 				t.Fatalf("expected validation error for %s", tc.name)
 			}
 		})
+	}
+}
+
+func TestV081CompatAndV082Normalize(t *testing.T) {
+	// v0.8.1 config omitting new v0.8.2 fields keeps safe defaults.
+	v081 := []byte(`{"app":{"version":"0.8.1-alpha"},"automation":{"field":"Rose","pattern":"ai_gather"},"gameplay":{"tools":{"auto_feed_amount":100}}}`)
+	cfg, err := ParseJSON(v081)
+	if err != nil {
+		t.Fatalf("ParseJSON rejected v0.8.1-alpha config: %v", err)
+	}
+	if !cfg.Safety.AutoResumeOnFocus {
+		t.Fatalf("omitted auto_resume_on_focus should default true")
+	}
+	if !cfg.App.MinimizeOnStart {
+		t.Fatalf("omitted minimize_on_start should default true")
+	}
+	if cfg.Automation.HiveSlot != 1 || cfg.Automation.ConvertReturnMode != "reset" || cfg.Automation.GatherMins != 10 ||
+		cfg.Automation.SprinklerType != "auto" || cfg.Automation.LeftClickMode != "hold_reengage" {
+		t.Fatalf("unexpected v0.8.2 automation defaults on v0.8.1 load: %+v", cfg.Automation)
+	}
+	if cfg.Gameplay.Tools.AutoBuyTreatsEnabled || cfg.Gameplay.Tools.AutoBuyTreatsAmount != 1000 ||
+		!cfg.Gameplay.Tools.AutoBuyTreatsWalk || cfg.Gameplay.Tools.AutoBuyTreatsFeedAfter {
+		t.Fatalf("unexpected v0.8.2 tools defaults on v0.8.1 load: %+v", cfg.Gameplay.Tools)
+	}
+
+	// Explicit zero/empty new fields normalize cleanly.
+	zeros := []byte(`{"app":{"minimize_on_start":false},"safety":{"auto_resume_on_focus":false},"automation":{"hive_slot":0,"convert_return_mode":"","gather_mins":0,"sprinkler_type":"","left_click_mode":""},"gameplay":{"tools":{"auto_buy_treats_amount":0}}}`)
+	cfg2, err := ParseJSON(zeros)
+	if err != nil {
+		t.Fatalf("ParseJSON failed on zero v0.8.2 fields: %v", err)
+	}
+	if cfg2.App.MinimizeOnStart {
+		t.Fatalf("explicit minimize_on_start=false must persist")
+	}
+	if cfg2.Safety.AutoResumeOnFocus {
+		t.Fatalf("explicit auto_resume_on_focus=false must persist")
+	}
+	if cfg2.Automation.HiveSlot != 1 || cfg2.Automation.ConvertReturnMode != "reset" || cfg2.Automation.GatherMins != 10 ||
+		cfg2.Automation.SprinklerType != "auto" || cfg2.Automation.LeftClickMode != "hold_reengage" ||
+		cfg2.Gameplay.Tools.AutoBuyTreatsAmount != 1000 {
+		t.Fatalf("zero/empty v0.8.2 fields did not normalize cleanly: auto=%+v tools=%+v", cfg2.Automation, cfg2.Gameplay.Tools)
 	}
 }

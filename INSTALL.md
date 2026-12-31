@@ -1,13 +1,13 @@
-# Projecthoney — Beginner Install &amp; Setup Guide (`v0.8.1-alpha`)
+# Projecthoney — Beginner Install &amp; Setup Guide (`v0.8.2-alpha`)
 
 **Credits: ARX** · **[Back to README](README.md)** · **[Roadmap](ROADMAP.md)**
 
 > [!IMPORTANT]
-> **Work in progress — Native desktop apps are still in Alpha (`v0.8.1-alpha`).** Only `Projecthoney-Desktop-Windows-x64.zip` and `SHA256SUMS.txt` ship in Alpha releases (native macOS &amp; Linux desktop builds coming later). Stable backups are preserved on branches [`backup/v0.5.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.5.0-alpha-stable), [`backup/v0.6.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.6.0-alpha-stable), [`backup/v0.7.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.7.0-alpha-stable), and [`backup/v0.8.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.8.0-alpha-stable).
+> **Work in progress — Native desktop apps are still in Alpha (`v0.8.2-alpha`).** Only `Projecthoney-Desktop-Windows-x64.zip` and `SHA256SUMS.txt` ship in Alpha releases (native macOS &amp; Linux desktop builds coming later). Stable backups are preserved on branches [`backup/v0.5.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.5.0-alpha-stable), [`backup/v0.6.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.6.0-alpha-stable), [`backup/v0.7.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.7.0-alpha-stable), [`backup/v0.8.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.8.0-alpha-stable), and [`backup/v0.8.1-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.8.1-alpha-stable).
 
 Welcome! This beginner-friendly guide walks you through downloading, verifying, running, and configuring **Projecthoney Desktop** — a 100% local, open-source AI Bee Swarm Simulator macro built as a native Windows WebView2 desktop app.
 
-> **Jump to:** [Windows Download](#1-windows-native-desktop-app-install-no-python-required) · [Source Dev Setup](#2-source-development-setup) · [Roblox Checklist](#3-in-game-bee-swarm-simulator--roblox-checklist) · [Hive AI &amp; Switches](#4-hive-ai-gathering-local-lock--auto-doctor) · [Verify Checksums](#5-verifying-sha256sumstxt----self-test) · [Updating &amp; Channels](#6-updating--release-channels) · [Troubleshooting](#7-troubleshooting-faq)
+> **Jump to:** [Windows Download](#1-windows-native-desktop-app-install-no-python-required) · [Source Dev Setup](#2-source-development-setup) · [Roblox Checklist](#3-in-game-bee-swarm-simulator--roblox-checklist) · [Hive AI &amp; Switches](#4-hive-ai-gathering-local-lock--auto-doctor) · [Verify Checksums](#5-verifying-sha256sumstxt----self-test) · [Updating &amp; Channels](#6-updating-local-staging--release-channels) · [Troubleshooting](#7-troubleshooting-faq)
 
 > **Safety note:** Projecthoney is **100% external automation** (screen capture + OS keyboard/mouse input only). It requires **zero Roblox client modification**, **zero memory injection**, **zero Roblox cookies**, and **zero paid cloud API keys**.
 
@@ -19,7 +19,7 @@ Visit the **[Latest GitHub Release](https://github.com/ArxLive1/Projecthoney/rel
 
 | Platform | File | Python Required? | Notes |
 | --- | --- | :---: | --- |
-| **Windows (x64) Native App** | `Projecthoney-Desktop-Windows-x64.zip` | **No** | Native WebView2 desktop window (Go backend + bundled `yolov8n_bss.onnx` &amp; OpenCV vision worker + live Win32 Token Overlay + 6-tab UI + 12-check Auto-Doctor + global `F3` stop, zero browser/localhost) |
+| **Windows (x64) Native App** | `Projecthoney-Desktop-Windows-x64.zip` | **No** | Native WebView2 desktop window (Go backend + bundled `yolov8n_bss.onnx` &amp; OpenCV vision worker + ClearType Win32 Token Overlay + 6-tab UI + 12-check Auto-Doctor + `PH-DIAG` troubleshoot codes + global `F1`/`F2`/`F3` hotkeys, zero browser/localhost) |
 | **Checksums** | `SHA256SUMS.txt` | — | Verify integrity before launching |
 | **Source Dev Setup** | Repository (`desktop/`) | Yes (Go 1.24 + Python 3.12) | Build/run locally on Windows, or headless CI/testing on macOS &amp; Linux |
 
@@ -32,7 +32,7 @@ Visit the **[Latest GitHub Release](https://github.com/ArxLive1/Projecthoney/rel
 1. Go to **[Releases (Latest)](https://github.com/ArxLive1/Projecthoney/releases/latest)** and download **`Projecthoney-Desktop-Windows-x64.zip`** and **`SHA256SUMS.txt`**.
 2. Right-click the `.zip` and choose **Extract All…** into a folder you want to keep (for example, `C:\Tools\Projecthoney-Desktop\`). Keep `Projecthoney-Desktop.exe`, `projecthoney-vision.exe`, `config.json`, and the `models\` folder together.
 3. Verify the download checksum (see [Section 5](#5-verifying-sha256sumstxt----self-test)).
-4. Double-click **`Projecthoney-Desktop.exe`**. It opens its own **native WebView2 desktop window** with the bundled `yolov8n_bss.onnx` + OpenCV vision worker, live Win32 click-through Token Overlay (**ON by default**), and global **`F3`** emergency stop — **no Python, no browser tab, and no localhost port**.
+4. Double-click **`Projecthoney-Desktop.exe`**. It opens its own **native WebView2 desktop window** with the bundled `yolov8n_bss.onnx` + OpenCV vision worker, live ClearType Win32 click-through Token Overlay (**ON by default**), and global **`F1`/`F2`/`F3`** hotkeys — **no Python, no browser tab, and no localhost port**.
 5. *(If Windows SmartScreen shows **"Windows protected your PC"** on an unsigned open-source build, click **More info → Run anyway** after verifying `SHA256SUMS.txt`.)*
 
 > **WebView2 Runtime:** Windows 11 and modern Windows 10 systems include Microsoft Edge WebView2 Runtime out of the box. If it is missing on an older system, Projecthoney Desktop shows a native Win32 dialog.
@@ -64,21 +64,22 @@ Before hitting **Start** in the **Dashboard** tab, confirm every item below:
 - [ ] **Camera Mode:** **Classic** (in Roblox Esc menu → *Settings*).
 - [ ] **Movement Mode:** **Default (Keyboard+Mouse)**.
 - [ ] **Shift Lock Switch:** **Off** (keep *Shift-Lock Stuck Guard* **GREEN / ON** in **Settings**).
-- [ ] **Sprinkler:** Equipped in **Hotbar Slot 1** (with *Auto-Place Sprinkler* **GREEN / ON**).
+- [ ] **Sprinkler &amp; Hive Slot:** Equip your sprinkler in **Hotbar Slot 1** (choose **Sprinkler Type** or leave on `auto`) and set your **Hive Slot (`1–6`)**, **Return Mode** (`Reset` fastest vs `Walk` no-reset), and **Max Gather Minutes** in **Gather &amp; Presets**.
 - [ ] **Hive AI Mode &amp; Stats:** Open **Gather &amp; Presets**, click your **Blue / Red / White / Mixed Hive AI** card, confirm your **`bee_count`** (so no-reset A\* respects bee gates), and confirm your base movespeed.
 - [ ] **Same Session &amp; Elevation:** Run Roblox and Projecthoney Desktop inside the same Windows/RDP session and at the same privilege level (standard user recommended).
 - [ ] **Global Safety Hotkeys:**
-  - **`F1`** — Start / Pause
+  - **`F1`** — Start / Pause *(also clears an active F3 Emergency Stop latch &amp; relaunches immediately; switching to Roblox after clicking Start auto-launches too)*
   - **`F2`** — Toggle Click-Through Token Overlay (works dynamically anytime!)
   - **`F3`** — Emergency Stop (immediately releases all held keys &amp; mouse buttons — even while locked!)
 
 ---
 
-## 4. Hive AI Gathering, Local Lock &amp; Auto-Doctor
+## 4. Hive AI Gathering, Macro Cycle, Local Lock &amp; Auto-Doctor
 
-- **Green (ON) / Red (OFF) Toggle Switches:** Every setting switch across the app shows **Emerald Green + `ON`** when active and **Crimson Red + `OFF`** when disabled, with plain-English helper descriptions. The **Dashboard** includes 8 quick master switches that save immediately.
-- **Hive AI Token Gathering (`ai_gather`):** Choose **Blue Hive AI** (Bubbles &amp; Balloons), **Red Hive AI** (Scorch &amp; Precise Sniper hold), **White Hive AI** (Triangulate &amp; Marks), or **Mixed Hive AI** (All-Round &amp; Blooms). Toggle Eco Mode, Loot Priority, Duped Tokens, Hazard Spike Dodge, Auto-Sprinkler, Drift Return to Anchor, Auto-Convert Bag, 8 Token Categories, and 5 opt-in Hotbar Auto-Use Toys.
-- **Self-Troubleshooter (12-Check Auto-Doctor):** Open **Self-Troubleshooter** and click **Run Full System Check** to verify vision worker, bundled ONNX model, Roblox window, resolution, black-screen capture health, AI Gather mode, Token Overlay, movespeed/haste, sprinkler/dipper, Shift-Lock/menu guards, focus safety, and local storage. Click **Auto-Fix All Issues** to repair safe config issues in 1 click, or **Copy Diagnostic Report** to share in a GitHub Issue.
+- **Green (ON) / Red (OFF) Toggle Switches:** Every setting switch across the app shows **Emerald Green + `ON`** when active and **Crimson Red + `OFF`** when disabled, with plain-English helper descriptions. The **Dashboard** includes 8 quick master switches, live **Phase / Screen Zone / Sprinkler** status pills, and an automatic **Reset F3 &amp; Relaunch (`F1`)** banner whenever Emergency Stop is latched.
+- **Screen-Aware Macro Cycle &amp; Hive AI Gathering (`ai_gather`):** Choose **Blue Hive AI** (Bubbles &amp; Balloons), **Red Hive AI** (Scorch &amp; Precise Sniper hold), **White Hive AI** (Triangulate &amp; Marks), or **Mixed Hive AI** (All-Round &amp; Blooms). Configures **Hive Slot `1–6`**, **Return Mode** (`Reset` vs `Walk`), **Max Gather Minutes**, **Sprinkler Type**, and **Left-Click Mode** (`Hold + Auto Re-Engage`, `Rapid Left-Click`, or `Off`), alongside Eco Mode, Loot Priority, Duped Tokens, Hazard Spike Dodge, Drift Return, Auto-Convert Bag, 8 Token Categories, and 5 opt-in Hotbar Auto-Use Toys.
+- **Custom Auto-Buy Treats:** Inside **Gather &amp; Presets**, enter any custom Treat amount (`1–10,000,000`) or tap **`1k` / `10k` / `100k`**, toggle **Auto-Walk to Treat Shop** and **Auto-Feed After Buying**, and click **Buy Custom Treats Now**.
+- **Self-Troubleshooter (12-Check Auto-Doctor) &amp; `PH-DIAG` Codes:** Open **Self-Troubleshooter** and click **Run Full System Check** → **Auto-Fix All Issues** to repair safe config issues in 1 click. Click **Copy PH-DIAG Code** or **Send to ARX via GitHub Issue** to share a redacted, PII-free `PH-DIAG-v1-...` diagnostic bundle (or paste a friend's code into **Decode Friend's Troubleshoot Code**).
 - **Optional On-Device Local Account Lock:** Open **Settings → On-Device Local Account** to set a local username &amp; password (hashed with PBKDF2-HMAC-SHA256 `210,000` iterations in `%LOCALAPPDATA%\Projecthoney\local_account.json`). Credentials never leave your PC, and **`F3` Emergency Stop always works** even when locked.
 - **Beesmas 2026, Planters+ &amp; Quests v2:** Open **Timers &amp; Beesmas** for the reorderable task priority queue, 16-planter tracker (including Paper &amp; Ticket), strict `100%` quest guard + sticker pause, Grid View / Pinned Quests HUD guard, Field Blooms + 3m Auto-Bloom Shaker, 9 Holiday Stations, 7 Dispensers, and Bug Runs.
 
@@ -108,7 +109,7 @@ Verify that both executables start cleanly and report `"status": "ok"` (and `"on
 
 Expected Go backend JSON:
 ```json
-{"app": "Projecthoney Desktop", "credits": "ARX", "status": "ok", "version": "0.8.1-alpha"}
+{"app": "Projecthoney Desktop", "credits": "ARX", "status": "ok", "version": "0.8.2-alpha"}
 ```
 
 ---
@@ -124,7 +125,7 @@ Draft and `"NOT READY"` releases are automatically skipped.
 
 - **Stage locally in-app:** Click **Download &amp; Stage Locally** (or **Stage Update** on the Smart Update notification bar) to download `Projecthoney-Desktop-Windows-x64.zip` + `SHA256SUMS.txt`, verify the SHA-256 hash before extracting, back up existing files, and generate `updates\apply-staged-update.bat` (preserving `config.json` and `%LOCALAPPDATA%\Projecthoney\local_account.json`).
 - **Rollback safely:** Click **Rollback Last Update** in **Settings** to restore the previous backup snapshot while keeping `config.json`.
-- **Appearance Studio, Remote Progress Dashboard &amp; Wiki Sync:** In **Settings**, customize your offline-safe **Appearance Studio** (16 animations across 6 categories, 6 system font vibes, custom accent + 6 swatches, speed/density/glass-opacity sliders, **Pause/Play Motion** &amp; **Eco-Pause When Roblox Focused**, disk-backed GIF/WebP/video backdrop ≤ 8 MB, and up to 4 floating PNG/GIF stickers ≤ 512 KB each), click **Sync Now** for Bee Swarm Wiki patch/Beesmas status + cross-macro tags, or opt into the password-protected **Remote Progress Dashboard** (requires setting up your on-device local account first).
+- **Appearance Studio, Offline Fonts, Remote Progress Dashboard &amp; Wiki Sync:** In **Settings**, customize your offline-safe **Appearance Studio** (16 animations across 6 categories, 6 crisp Windows system font vibes + **Reset Font**, custom accent + 6 swatches, speed/density/glass-opacity sliders, **Pause/Play Motion** &amp; **Eco-Pause When Roblox Focused**, disk-backed GIF/WebP/video backdrop ≤ 8 MB, and up to 4 floating PNG/GIF stickers ≤ 512 KB each), click **Sync Now** for Bee Swarm Wiki patch/Beesmas status + cross-macro tags, or opt into the password-protected **Remote Progress Dashboard** (requires setting up your on-device local account first).
 
 To update manually:
 1. Close any running Projecthoney Desktop window (press **`F3`** first if active).
@@ -136,7 +137,7 @@ To update manually:
 ## 7. Troubleshooting FAQ
 
 ### Start with the Built-In **Self-Troubleshooter**
-Open the **Self-Troubleshooter** tab and click **Run Full System Check** → **Auto-Fix All Issues**. It automatically diagnoses black frames, missing overlay, wrong model path, bad movespeed, disabled AI Gather, and Shift-Lock/menu guard settings.
+Open the **Self-Troubleshooter** tab and click **Run Full System Check** → **Auto-Fix All Issues**. If you still need help, click **Send to ARX via GitHub Issue** (or **Copy PH-DIAG Code**) to generate a redacted `PH-DIAG-v1-...` bundle with zero personal paths or secrets.
 
 ### Screen preview is black or no tokens are detected
 - Open **Vision &amp; AI** and click **Capture Test Frame** to inspect the live camera snapshot preview.

@@ -1,13 +1,15 @@
-# Projecthoney Upgrade Progress (`v0.8.1-alpha`)
+# Projecthoney Upgrade Progress (`v0.8.2-alpha`)
 
 - **Repository:** `ArxLive1/Projecthoney` (PUBLIC)
 - **License:** MIT
 - **Credits:** ARX
-- **Target Release:** `v0.8.1-alpha` (Pre-release — Native Windows Desktop App ONLY)
+- **Target Release:** `v0.8.2-alpha` (Pre-release — Native Windows Desktop App ONLY)
 - **Future Roadmap:** [`ROADMAP.md`](ROADMAP.md)
 
 ## Safety Backup Branches
 
+- **`backup/v0.8.1-alpha-stable`**
+  - **Source Release:** `v0.8.1-alpha` (`943e4b6` release commit / `34ba82e` tag)
 - **`backup/v0.8.0-alpha-stable`**
   - **Source Release:** `v0.8.0-alpha` (`a6e1cfe` release commit / `196fe0f` final docs)
 - **`backup/v0.7.0-alpha-stable`**
@@ -23,21 +25,49 @@
 ## Policy & Packaging Notes
 
 - **Native Desktop Packaging Only:** Only **`Projecthoney-Desktop-Windows-x64.zip`** (containing `Projecthoney-Desktop.exe`, `projecthoney-vision.exe`, `config.json`, `README.md`, and `models/`) and **`SHA256SUMS.txt`** ship.
-- **Bundled Model Verification:** Both `.github/workflows/desktop.yml` and `.github/workflows/release.yml` copy `desktop\models` into `desktop\package\models` and enforce `onnx_model_bundled == true` for `vision-py --self-test` alongside `version == "0.8.1-alpha"`.
+- **Bundled Model Verification:** Both `.github/workflows/desktop.yml` and `.github/workflows/release.yml` copy `desktop\models` into `desktop\package\models` and enforce `onnx_model_bundled == true` for `vision-py --self-test` alongside `version == "0.8.2-alpha"`.
 - **Alpha Notice:** Work in progress — Native desktop apps are still in Alpha.
 
-## `v0.8.1-alpha` Checklist
+## `v0.8.2-alpha` Checklist
 
-- [ ] **Go Backend & Disk-Backed Media Storage (`go-backend`)**
-  - [ ] Bump `DefaultVersion = "0.8.1-alpha"`, extend `UIConfig` (17 `animated_background` values, 6 `font_vibe` values, custom accent, speed/intensity/card opacity, translucency, glow, `eco_pause_on_focus`)
-  - [ ] Disk-backed custom GIF/WebP/PNG/JPEG/WebM/MP4 backdrop storage (≤ 8 MB raw, zero steady-state Go RAM bloat, `GET /api/ui/background/raw`) + 4 custom floating sprites (≤ 512 KB raw each, `GET`/`POST /api/ui/sprites`)
-- [ ] **Offline-Safe Appearance Studio UI & 16 Animations (`ui-html-css`, `ui-anim-js`)**
-  - [ ] 16 multi-niche low-memory animations across 6 categories, 6 system font vibes, accent picker + 6 swatches, speed/density/glass-opacity sliders, Pause/Play Motion (WCAG 2.2.2) + `prefers-reduced-motion`, Eco-Pause When Roblox Focused, Blob URL cleanup, 4-sticker layer
+- [ ] **Go Backend: Hotkeys, Left-Click, Troubleshoot Bundle & Config (`go-core-v082`)**
+  - [ ] Bump `DefaultVersion = "0.8.2-alpha"`, set `AutoResumeOnFocus = true`, add `HiveSlot`, `ConvertReturnMode`, `GatherMins`, `SprinklerType`, `LeftClickMode`, and `AutoBuyTreats*` config fields
+  - [ ] `BuildTroubleshootBundle` (`PH-DIAG-v1-...` with home-path redaction + GitHub Issue URL), `DecodeTroubleshootCode` (256 KB zip-bomb cap), `GET /api/diagnostics/bundle`, `POST /api/diagnostics/decode`, allowlisted `POST /api/ui/open-url`
+  - [ ] Hybrid 40 Hz `GetAsyncKeyState` + `RegisterHotKey` listener with live `UpdateKeybinds`, `FocusWindow`, `armedFocusLaunch`, `F1`/`relaunch` F3 latch clearing, `MoveCursor`/`ClickAt` Win32 left-click anchoring, `hold_reengage`/`rapid_click`, and smooth `ai_gather` sweep lanes
+- [ ] **Python Vision & Screen-Aware Macro Cycle (`py-macro-v082`)**
+  - [ ] Bump `__version__ = "0.8.2-alpha"`, add `detect_screen_location`, `detect_sprinkler_state`, `plan_field_travel_legs`, `plan_return_to_hive_legs`, `plan_auto_buy_treats`, and 6-stage `MacroCycleController`
+  - [ ] Upgrade Win32 overlay font to ClearType `Segoe UI` (quality `5`) with `macro_phase` badge, plus `desktop/tests/test_macro_cycle_v082.py`
+- [ ] **UI Typography, F3 Relaunch, Macro Controls, Auto-Buy Treats & Troubleshoot Panel (`ui-studio-v082`)**
+  - [ ] Offline Windows system font stacks + `Reset Font` button + WCAG readability fixes (`< 400,000` bytes combined)
+  - [ ] `#estop-relaunch-banner`, live Phase/Screen/Sprinkler pills, window `F1`/`F2`/`F3` `keydown` guards, Hive Slot / Return Mode / Gather Mins / Sprinkler Type / Left-Click Mode controls, Custom Auto-Buy Treats card, and Send Troubleshoot Code + Local Decoder card
+- [x] **Version Bump, Docs, Release Notes & CI Assertions (`docs-ci-v082`)**
+  - [x] Bumped active version strings/assertions to `0.8.2-alpha` across Python, Go launcher, `pyproject.toml`, `Run-Projecthoney.bat`, `run.sh`, tests, issue template, and `.github/workflows/{desktop,release}.yml`
+  - [x] Updated `release.yml` notes, `CHANGELOG.md`, `README.md`, `desktop/README.md`, `INSTALL.md`, `PROGRESS.md`, and `ROADMAP.md` (with `backup/v0.8.1-alpha-stable` reference)
+- [ ] **QA, Windows CI & Pre-Release Publish (`v0.8.2-alpha`)**
+  - [ ] Run Go race tests, Python test suites, Playwright browser tests, Windows CI green, push `backup/v0.8.1-alpha-stable`, tag & publish pre-release `v0.8.2-alpha`
+
+## Historical Milestone Checklist (`v0.8.1-alpha`)
+
+- [x] **Go Backend & Disk-Backed Media Storage (`go-backend`)**
+  - [x] Bumped `DefaultVersion = "0.8.1-alpha"`, extended `UIConfig` (17 `animated_background` values, 6 `font_vibe` values, custom accent, speed/intensity/card opacity, translucency, glow, `eco_pause_on_focus`)
+  - [x] Disk-backed custom GIF/WebP/PNG/JPEG/WebM/MP4 backdrop storage (≤ 8 MB raw, zero steady-state Go RAM bloat, `GET /api/ui/background/raw`) + 4 custom floating sprites (≤ 512 KB raw each, `GET`/`POST /api/ui/sprites`)
+- [x] **Offline-Safe Appearance Studio UI & 16 Animations (`ui-html-css`, `ui-anim-js`)**
+  - [x] 16 multi-niche low-memory animations across 6 categories, 6 system font vibes, accent picker + 6 swatches, speed/density/glass-opacity sliders, Pause/Play Motion (WCAG 2.2.2) + `prefers-reduced-motion`, Eco-Pause When Roblox Focused (`is_focused`), Blob URL cleanup, 4-sticker layer
 - [x] **Version Bump, Docs, Release Notes & CI Assertions (`version-docs-ci`)**
   - [x] Bumped active version strings/assertions to `0.8.1-alpha` across Python, Go launcher, `pyproject.toml`, `Run-Projecthoney.bat`, tests, issue template, and `.github/workflows/{desktop,release}.yml`
-  - [x] Updated `release.yml` notes, `CHANGELOG.md`, `README.md`, `desktop/README.md`, `INSTALL.md`, and `PROGRESS.md` (with `backup/v0.8.0-alpha-stable` reference)
-- [ ] **QA, Windows CI & Pre-Release Publish (`v0.8.1-alpha`)**
-  - [ ] Run Go race tests, Python test suites, Playwright browser tests, Windows CI green, tag & publish pre-release `v0.8.1-alpha`
+  - [x] Updated `release.yml` notes, `CHANGELOG.md`, `README.md`, `desktop/README.md`, `INSTALL.md`, `PROGRESS.md`, `ROADMAP.md`, and `run.sh`
+- [x] **QA, Windows CI & Pre-Release Publish (`v0.8.1-alpha`)**
+  - [x] Go `12/12` tested packages `-race`, `desktop/tests/` `80 passed`, `tests/` `38 passed`, Playwright Chrome `9 passed`, PyInstaller `135.73 MiB`, PE header verified, `--self-test` verified
+  - [x] Pushed `backup/v0.8.0-alpha-stable` (`196fe0f`), committed & pushed `943e4b6` to `main`, Windows CI green ([`desktop.yml` #52816976084](https://github.com/ArxLive1/Projecthoney/actions/runs/52816976084))
+  - [x] Tagged & published pre-release [`v0.8.1-alpha`](https://github.com/ArxLive1/Projecthoney/releases/tag/v0.8.1-alpha) (`34ba82e` -> `943e4b6`) via [`release.yml` #52817415521](https://github.com/ArxLive1/Projecthoney/actions/runs/52817415521) (`Projecthoney-Desktop-Windows-x64.zip` `100,552,701` bytes + `SHA256SUMS.txt` `103` bytes); superseded `v0.8.0-alpha` release/tag deleted
+
+## Previous Milestone Summary (`v0.8.1-alpha`)
+
+- **Release Commit:** `943e4b6` (`943e4b632309458613baa57f7567067cd81b287a`)
+- **Annotated Tag:** `v0.8.1-alpha` (`34ba82e0dbd757423b81f46ffdd50a77bc568fc4` -> `943e4b6`)
+- **Pre-Release:** [`v0.8.1-alpha`](https://github.com/ArxLive1/Projecthoney/releases/tag/v0.8.1-alpha) (`isDraft: false`, `isPrerelease: true`; `Projecthoney-Desktop-Windows-x64.zip` `100,552,701` bytes + `SHA256SUMS.txt` `103` bytes)
+- **CI Runs:** [`desktop.yml` #52816976084](https://github.com/ArxLive1/Projecthoney/actions/runs/52816976084) (`success`, `2m18s`), [`release.yml` #52817415521](https://github.com/ArxLive1/Projecthoney/actions/runs/52817415521) (`success`, `desktop-windows` `1m39s`, `release` `29s`)
+- **Local Test Totals:** Go `12/12` tested packages `-race`, `desktop/tests/` `80 passed`, Playwright Chrome `9 passed`, `tests/` `38 passed`
 
 ## Historical Milestone Checklist (`v0.8.0-alpha`)
 

@@ -22,7 +22,7 @@ from desktop.vision.capture import (
 
 
 def test_package_metadata_credits_arx() -> None:
-    assert __version__ == "0.8.1-alpha"
+    assert __version__ == "0.8.2-alpha"
     assert __credits__ == "ARX"
 
 

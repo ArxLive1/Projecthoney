@@ -100,6 +100,9 @@ var allowedBridgeRoutes = map[string]map[string]bool{
 		http.MethodGet:  true,
 		http.MethodPost: true,
 	},
+	"/api/ui/open-url": {
+		http.MethodPost: true,
+	},
 	"/api/remote/status": {
 		http.MethodGet: true,
 	},
@@ -111,6 +114,12 @@ var allowedBridgeRoutes = map[string]map[string]bool{
 		http.MethodPost: true,
 	},
 	"/api/diagnostics/autofix": {
+		http.MethodPost: true,
+	},
+	"/api/diagnostics/bundle": {
+		http.MethodGet: true,
+	},
+	"/api/diagnostics/decode": {
 		http.MethodPost: true,
 	},
 	"/api/auth/status": {

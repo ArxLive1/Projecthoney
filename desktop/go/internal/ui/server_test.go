@@ -343,3 +343,90 @@ func TestServerUIBackgroundRawAndSprites(t *testing.T) {
 		t.Fatalf("expected clear sprites 200 with [], got %d: %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestServerDiagnosticsBundleDecodeOpenURLAndRelaunch(t *testing.T) {
+	srv, hub := newTestBridgeServer(t)
+	h := srv.Handler()
+
+	// Hook browser launcher so tests never spawn a process.
+	origOpen := openBrowserFn
+	defer func() { openBrowserFn = origOpen }()
+	var openedURLs []string
+	openBrowserFn = func(u string) error {
+		openedURLs = append(openedURLs, u)
+		return nil
+	}
+
+	// 1. GET /api/diagnostics/bundle returns PH-DIAG-v1 code & GitHub URL.
+	rec := doJSONReq(t, h, http.MethodGet, "/api/diagnostics/bundle", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/diagnostics/bundle failed (%d): %s", rec.Code, rec.Body.String())
+	}
+	var bundleResp map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &bundleResp); err != nil {
+		t.Fatalf("decode bundle response: %v", err)
+	}
+	code, _ := bundleResp["code"].(string)
+	issueURL, _ := bundleResp["github_issue_url"].(string)
+	if bundleResp["ok"] != true || code == "" || issueURL == "" {
+		t.Fatalf("unexpected bundle response: %+v", bundleResp)
+	}
+
+	// 2. POST /api/diagnostics/decode round-trips valid code and rejects invalid code.
+	decBody, _ := json.Marshal(map[string]string{"code": code})
+	rec = doJSONReq(t, h, http.MethodPost, "/api/diagnostics/decode", string(decBody))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/diagnostics/decode failed (%d): %s", rec.Code, rec.Body.String())
+	}
+	var decResp map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &decResp); err != nil {
+		t.Fatalf("decode decode response: %v", err)
+	}
+	if decResp["decoded"].(map[string]any)["schema"] != "ph-diag-v1" {
+		t.Fatalf("unexpected decoded schema: %+v", decResp)
+	}
+	rec = doJSONReq(t, h, http.MethodPost, "/api/diagnostics/decode", `{"code":"bad"}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on invalid troubleshoot code, got %d", rec.Code)
+	}
+
+	// 3. POST /api/ui/open-url strictly allowlists https://github.com/ArxLive1/Projecthoney/.
+	openBody, _ := json.Marshal(map[string]string{"url": issueURL})
+	rec = doJSONReq(t, h, http.MethodPost, "/api/ui/open-url", string(openBody))
+	if rec.Code != http.StatusOK || len(openedURLs) != 1 || openedURLs[0] != issueURL {
+		t.Fatalf("expected allowlisted open-url to succeed: code=%d opened=%v body=%s", rec.Code, openedURLs, rec.Body.String())
+	}
+	for _, badURL := range []string{
+		"https://evil.example/phish",
+		"http://127.0.0.1:8787/",
+		"javascript:alert(1)",
+		"http://github.com/ArxLive1/Projecthoney/issues/new",
+		"https:github.com/ArxLive1/Projecthoney/issues/new",
+		"https://github.com/ArxLive1/Projecthoney/../other/repo",
+		"https://user:pass@github.com/ArxLive1/Projecthoney/issues/new",
+	} {
+		b, _ := json.Marshal(map[string]string{"url": badURL})
+		rec = doJSONReq(t, h, http.MethodPost, "/api/ui/open-url", string(b))
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 for disallowed URL %q, got %d: %s", badURL, rec.Code, rec.Body.String())
+		}
+	}
+
+	// 4. relaunch control action clears F3 latch and starts automation.
+	hub.EmergencyStop("test F3")
+	rec = doJSONReq(t, h, http.MethodPost, "/api/control", `{"action":"relaunch"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("relaunch action failed (%d): %s", rec.Code, rec.Body.String())
+	}
+	if hub.Status().EmergencyStopped || hub.Status().State != "running" {
+		t.Fatalf("expected relaunch to clear F3 and run, got %+v", hub.Status())
+	}
+
+	// 5. Locked app rejects /api/ui/open-url with 423 Locked.
+	_, _ = hub.AuthManager().Setup("LockUser", "", "StrongPass1!", true)
+	hub.AuthManager().Lock()
+	rec = doJSONReq(t, h, http.MethodPost, "/api/ui/open-url", string(openBody))
+	if rec.Code != http.StatusLocked {
+		t.Fatalf("expected 423 on locked /api/ui/open-url, got %d", rec.Code)
+	}
+}

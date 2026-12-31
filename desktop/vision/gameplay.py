@@ -17,6 +17,8 @@ from typing import Any, Callable, Mapping, Sequence
 import cv2
 import numpy as np
 
+from desktop.vision.detector import compute_auto_screen_profile
+
 __credits__ = "ARX"
 
 # ---------------------------------------------------------------------------
@@ -1075,22 +1077,26 @@ def detect_buff_bar(
 
     strip = frame[y1:y2, x1:x2]
     hsv = cv2.cvtColor(strip, cv2.COLOR_BGR2HSV)
+    prof = compute_auto_screen_profile(w, h)
+    area_rel = max(1.0, float(prof["area_scale"]) / 0.2025)
+    min_haste_area = max(12, int(round(24 * area_rel)))
+    min_badge_area = max(14, int(round(28 * area_rel)))
 
     # Haste: crisp silver-white badges (low saturation, high brightness)
     haste_mask = cv2.inRange(hsv, np.array((0, 0, 205), np.uint8), np.array((180, 35, 255), np.uint8))
-    haste_stacks = _count_badge_blobs(haste_mask, min_area=24, max_count=10)
+    haste_stacks = _count_badge_blobs(haste_mask, min_area=min_haste_area, max_count=10)
 
     # Bear Morph: warm tan-brown badge
     bear_mask = cv2.inRange(hsv, np.array((8, 120, 110), np.uint8), np.array((20, 255, 235), np.uint8))
-    bear_morph = _has_badge_blob(bear_mask, min_area=28)
+    bear_morph = _has_badge_blob(bear_mask, min_area=min_badge_area)
 
     # Oil: bright amber-gold badge
     oil_mask = cv2.inRange(hsv, np.array((21, 150, 150), np.uint8), np.array((34, 255, 255), np.uint8))
-    oil = _has_badge_blob(oil_mask, min_area=28)
+    oil = _has_badge_blob(oil_mask, min_area=min_badge_area)
 
     # Super Smoothie: vivid magenta/pink badge
     smoothie_mask = cv2.inRange(hsv, np.array((148, 130, 150), np.uint8), np.array((172, 255, 255), np.uint8))
-    super_smoothie = _has_badge_blob(smoothie_mask, min_area=28)
+    super_smoothie = _has_badge_blob(smoothie_mask, min_area=min_badge_area)
 
     # Star passive badge
     pop_mask = cv2.inRange(hsv, np.array((98, 150, 150), np.uint8), np.array((122, 255, 255), np.uint8))
@@ -1099,11 +1105,11 @@ def detect_buff_bar(
     scorch_mask = cv2.bitwise_or(scorch_a, scorch_b)
     gummy_mask = cv2.inRange(hsv, np.array((126, 130, 150), np.uint8), np.array((146, 255, 255), np.uint8))
 
-    if _has_badge_blob(pop_mask, min_area=28):
+    if _has_badge_blob(pop_mask, min_area=min_badge_area):
         star_passive = "pop_star"
-    elif _has_badge_blob(scorch_mask, min_area=28):
+    elif _has_badge_blob(scorch_mask, min_area=min_badge_area):
         star_passive = "scorching_star"
-    elif _has_badge_blob(gummy_mask, min_area=28):
+    elif _has_badge_blob(gummy_mask, min_area=min_badge_area):
         star_passive = "gummy_star"
     else:
         star_passive = "none"
@@ -2130,6 +2136,10 @@ def build_vision_health(
     ai_gather_active: bool = False,
     active_hive_mode: str = "blue",
     capture_hint: str = "",
+    macro_phase: str = "idle",
+    player_zone: str = "unknown",
+    sprinkler_detected: bool = False,
+    screen_profile: str = "",
 ) -> dict[str, Any]:
     """Construct the canonical vision_health dict streamed to Go Auto-Doctor & UI."""
     return {
@@ -2146,6 +2156,10 @@ def build_vision_health(
         "ai_gather_active": bool(ai_gather_active),
         "active_hive_mode": str(active_hive_mode or "blue").lower(),
         "capture_hint": str(capture_hint or ""),
+        "macro_phase": str(macro_phase or "idle").lower(),
+        "player_zone": str(player_zone or "unknown").lower(),
+        "sprinkler_detected": bool(sprinkler_detected),
+        "screen_profile": str(screen_profile or ""),
     }
 
 
@@ -2208,6 +2222,11 @@ class AIGatherController:
             "bag_fill_pct": round(bag_fill_pct, 1),
             "drift_x": round(self.drift_x, 2),
             "drift_y": round(self.drift_y, 2),
+            "macro_phase": "idle",
+            "player_zone": "unknown",
+            "sprinkler_detected": False,
+            "suppress_gather_click": False,
+            "click_actions": [],
         }
 
     def update_from_config(self, cfg: Mapping[str, Any]) -> None:
@@ -2407,6 +2426,11 @@ class AIGatherController:
                 "bag_fill_pct": round(bag_pct, 1),
                 "drift_x": round(self.drift_x, 2),
                 "drift_y": round(self.drift_y, 2),
+                "macro_phase": "gather" if norm_state == "running" else "idle",
+                "player_zone": "unknown",
+                "sprinkler_detected": self.sprinkler_placed,
+                "suppress_gather_click": False,
+                "click_actions": [],
             }
             self.last_guidance = guidance
             return guidance
@@ -2527,9 +2551,1302 @@ class AIGatherController:
             "bag_fill_pct": round(bag_pct, 1),
             "drift_x": round(self.drift_x, 2),
             "drift_y": round(self.drift_y, 2),
+            "macro_phase": "gather" if norm_state == "running" else "idle",
+            "player_zone": "unknown",
+            "sprinkler_detected": self.sprinkler_placed,
+            "suppress_gather_click": False,
+            "click_actions": [],
         }
         self.last_guidance = guidance
         return guidance
+
+
+# ---------------------------------------------------------------------------
+# v0.8.2-alpha: Screen-Aware Revolution Macro Cycle, Sprinkler Detection & Treats
+# ---------------------------------------------------------------------------
+
+_FIELD_PLAY_AREA: dict[str, float] = {"x": 0.06, "y": 0.14, "w": 0.88, "h": 0.74}
+_E_PROMPT_BANNER_ROI: dict[str, float] = {"x": 0.36, "y": 0.05, "w": 0.28, "h": 0.19}
+_HOTBAR_ROI: dict[str, float] = {"x": 0.25, "y": 0.89, "w": 0.50, "h": 0.10}
+
+_BLUE_FIELDS: frozenset[str] = frozenset(
+    {"pine tree", "blue flower", "bamboo", "stump", "coconut", "mountain top"}
+)
+_RED_FIELDS: frozenset[str] = frozenset(
+    {"pepper", "rose", "strawberry", "mushroom", "clover"}
+)
+
+_STARTER_GROUND_FIELDS: dict[str, dict[str, Any]] = {
+    "mushroom": {"dir": "a", "base_sec": 1.35, "slot_factor": 0.30, "entry": ["w"], "entry_sec": 1.15, "jump": False},
+    "blue flower": {"dir": "d", "base_sec": 1.25, "slot_factor": 0.28, "entry": ["w"], "entry_sec": 1.25, "jump": False},
+    "sunflower": {"dir": "a", "base_sec": 2.40, "slot_factor": 0.35, "entry": ["w"], "entry_sec": 1.30, "jump": False},
+    "dandelion": {"dir": "d", "base_sec": 2.25, "slot_factor": 0.32, "entry": ["w"], "entry_sec": 1.25, "jump": False},
+    "clover": {"dir": "d", "base_sec": 2.45, "slot_factor": 0.32, "entry": ["w", "d"], "entry_sec": 1.55, "jump": True},
+}
+
+_CANNON_GLIDE_FIELDS: dict[str, dict[str, Any]] = {
+    "pine tree": {"flight_wait": 1.45, "glide_keys": ["a", "w"], "glide_sec": 1.85},
+    "pepper": {"flight_wait": 1.75, "glide_keys": ["d", "w"], "glide_sec": 2.10},
+    "coconut": {"flight_wait": 1.65, "glide_keys": ["d"], "glide_sec": 2.00},
+    "mountain top": {"flight_wait": 1.95, "glide_keys": ["w"], "glide_sec": 0.65},
+    "spider": {"flight_wait": 0.90, "glide_keys": ["w"], "glide_sec": 0.95},
+    "strawberry": {"flight_wait": 1.05, "glide_keys": ["a", "s"], "glide_sec": 1.35},
+    "bamboo": {"flight_wait": 1.05, "glide_keys": ["d", "s"], "glide_sec": 1.25},
+    "pineapple": {"flight_wait": 1.35, "glide_keys": ["d", "w"], "glide_sec": 1.55},
+    "stump": {"flight_wait": 1.30, "glide_keys": ["d"], "glide_sec": 1.70},
+    "cactus": {"flight_wait": 1.30, "glide_keys": ["a", "w"], "glide_sec": 1.35},
+    "pumpkin": {"flight_wait": 1.25, "glide_keys": ["w"], "glide_sec": 1.35},
+    "rose": {"flight_wait": 1.35, "glide_keys": ["a", "w"], "glide_sec": 1.50},
+}
+
+_WEST_FIELDS: frozenset[str] = frozenset(
+    {"pine tree", "strawberry", "sunflower", "cactus", "rose", "mushroom"}
+)
+_EAST_FIELDS: frozenset[str] = frozenset(
+    {"pepper", "coconut", "blue flower", "dandelion", "clover", "bamboo", "pineapple", "stump"}
+)
+
+SPRINKLER_REQUIRED_COUNTS: dict[str, int] = {
+    "supreme": 1,
+    "diamond": 4,
+    "golden": 3,
+    "silver": 2,
+    "basic": 1,
+}
+
+_SPRINKLER_SHIFT_SEQUENCE: tuple[list[str], ...] = (["d"], ["s"], ["a"])
+_SUPPRESS_CLICK_PHASES: frozenset[str] = frozenset(
+    {"travel_to_field", "return_to_hive", "make_honey", "buy_treats"}
+)
+
+
+def _is_valid_color_frame(frame: Any) -> bool:
+    if frame is None or not isinstance(frame, np.ndarray):
+        return False
+    if frame.ndim != 3 or frame.shape[2] != 3:
+        return False
+    h, w = frame.shape[:2]
+    if h < 40 or w < 80:
+        return False
+    return float(np.mean(frame)) >= 2.5
+
+
+def detect_screen_location(
+    frame: np.ndarray | None,
+    primary_field: str = "Pine Tree",
+) -> dict[str, Any]:
+    """Classify player zone, top-center [E] prompt banner, turf score, and flower balance."""
+    default: dict[str, Any] = {
+        "zone": "unknown",
+        "e_prompt_kind": "none",
+        "e_prompt_visible": False,
+        "field_turf_score": 0.0,
+        "flower_balance": {"left": 0.0, "right": 0.0, "top": 0.0, "bottom": 0.0},
+    }
+    if not _is_valid_color_frame(frame):
+        return default
+
+    assert frame is not None
+    h, w = frame.shape[:2]
+
+    # 1. Top-center [E] prompt banner (x: 0.36..0.64, y: 0.05..0.24)
+    bx1 = max(0, int(round(w * _E_PROMPT_BANNER_ROI["x"])))
+    bx2 = min(w, int(round(w * (_E_PROMPT_BANNER_ROI["x"] + _E_PROMPT_BANNER_ROI["w"]))))
+    by1 = max(0, int(round(h * _E_PROMPT_BANNER_ROI["y"])))
+    by2 = min(h, int(round(h * (_E_PROMPT_BANNER_ROI["y"] + _E_PROMPT_BANNER_ROI["h"]))))
+    e_prompt_kind = "none"
+    e_prompt_visible = False
+    if bx2 > bx1 + 4 and by2 > by1 + 4:
+        banner = frame[by1:by2, bx1:bx2]
+        bhsv = cv2.cvtColor(banner, cv2.COLOR_BGR2HSV)
+        b_size = float(max(1, bhsv.shape[0] * bhsv.shape[1]))
+        lower_y = max(0, int(round(h * 0.09)) - by1)
+        lower_hsv = bhsv[lower_y:, :] if lower_y < bhsv.shape[0] else bhsv
+        lower_size = float(max(1, lower_hsv.shape[0] * lower_hsv.shape[1]))
+
+        keycap_mask = cv2.inRange(
+            bhsv, np.array((0, 0, 220), np.uint8), np.array((180, 45, 255), np.uint8)
+        )
+        keycap_frac = float(np.count_nonzero(keycap_mask)) / b_size
+
+        prompt_masks: dict[str, tuple[np.ndarray, np.ndarray]] = {
+            "make_honey": (
+                cv2.inRange(bhsv, np.array((15, 110, 165), np.uint8), np.array((38, 255, 255), np.uint8)),
+                cv2.inRange(lower_hsv, np.array((15, 110, 165), np.uint8), np.array((38, 255, 255), np.uint8)),
+            ),
+            "claim_hive": (
+                cv2.inRange(bhsv, np.array((40, 100, 145), np.uint8), np.array((82, 255, 255), np.uint8)),
+                cv2.inRange(lower_hsv, np.array((40, 100, 145), np.uint8), np.array((82, 255, 255), np.uint8)),
+            ),
+            "cannon": (
+                cv2.bitwise_or(
+                    cv2.inRange(bhsv, np.array((0, 120, 150), np.uint8), np.array((12, 255, 255), np.uint8)),
+                    cv2.inRange(bhsv, np.array((168, 120, 150), np.uint8), np.array((180, 255, 255), np.uint8)),
+                ),
+                cv2.bitwise_or(
+                    cv2.inRange(lower_hsv, np.array((0, 120, 150), np.uint8), np.array((12, 255, 255), np.uint8)),
+                    cv2.inRange(lower_hsv, np.array((168, 120, 150), np.uint8), np.array((180, 255, 255), np.uint8)),
+                ),
+            ),
+            "shop": (
+                cv2.inRange(bhsv, np.array((95, 110, 150), np.uint8), np.array((130, 255, 255), np.uint8)),
+                cv2.inRange(lower_hsv, np.array((95, 110, 150), np.uint8), np.array((130, 255, 255), np.uint8)),
+            ),
+        }
+
+        best_kind = "none"
+        best_frac = 0.0
+        best_lower_frac = 0.0
+        for kind, (mask, lmask) in prompt_masks.items():
+            frac = float(np.count_nonzero(mask)) / b_size
+            lfrac = float(np.count_nonzero(lmask)) / lower_size
+            if frac > best_frac:
+                best_frac = frac
+                best_lower_frac = lfrac
+                best_kind = kind
+
+        if (
+            best_kind != "none"
+            and 0.12 <= best_frac <= 0.85
+            and 0.015 <= keycap_frac <= 0.45
+            and best_lower_frac >= 0.05
+        ):
+            e_prompt_kind = best_kind
+            e_prompt_visible = True
+
+    # 2. Field turf & flower color density inside field_play_area
+    fx1 = max(0, int(round(w * _FIELD_PLAY_AREA["x"])))
+    fx2 = min(w, int(round(w * (_FIELD_PLAY_AREA["x"] + _FIELD_PLAY_AREA["w"]))))
+    fy1 = max(0, int(round(h * _FIELD_PLAY_AREA["y"])))
+    fy2 = min(h, int(round(h * (_FIELD_PLAY_AREA["y"] + _FIELD_PLAY_AREA["h"]))))
+    if fx2 <= fx1 + 4 or fy2 <= fy1 + 4:
+        return {
+            "zone": "hive_hub" if e_prompt_visible else "unknown",
+            "e_prompt_kind": e_prompt_kind,
+            "e_prompt_visible": e_prompt_visible,
+            "field_turf_score": 0.0,
+            "flower_balance": {"left": 0.0, "right": 0.0, "top": 0.0, "bottom": 0.0},
+        }
+
+    field_roi = frame[fy1:fy2, fx1:fx2]
+    fhsv = cv2.cvtColor(field_roi, cv2.COLOR_BGR2HSV)
+    f_area = float(max(1, fhsv.shape[0] * fhsv.shape[1]))
+
+    turf_mask = cv2.inRange(fhsv, np.array((34, 45, 50), np.uint8), np.array((88, 255, 255), np.uint8))
+    blue_flw = cv2.inRange(fhsv, np.array((95, 70, 75), np.uint8), np.array((132, 255, 255), np.uint8))
+    red_flw = cv2.bitwise_or(
+        cv2.inRange(fhsv, np.array((0, 80, 80), np.uint8), np.array((12, 255, 255), np.uint8)),
+        cv2.inRange(fhsv, np.array((168, 80, 80), np.uint8), np.array((180, 255, 255), np.uint8)),
+    )
+    yellow_flw = cv2.inRange(fhsv, np.array((18, 90, 110), np.uint8), np.array((34, 255, 255), np.uint8))
+    white_flw = cv2.inRange(fhsv, np.array((0, 0, 195), np.uint8), np.array((180, 42, 255), np.uint8))
+    flower_mask = cv2.bitwise_or(cv2.bitwise_or(blue_flw, red_flw), cv2.bitwise_or(yellow_flw, white_flw))
+
+    turf_frac = float(np.count_nonzero(turf_mask)) / f_area
+    flower_frac = float(np.count_nonzero(flower_mask)) / f_area
+
+    pf_key = str(primary_field or "Pine Tree").strip().lower()
+    if pf_key in _BLUE_FIELDS:
+        primary_bonus = float(np.count_nonzero(blue_flw)) / f_area
+    elif pf_key in _RED_FIELDS:
+        primary_bonus = float(np.count_nonzero(red_flw)) / f_area
+    else:
+        primary_bonus = float(np.count_nonzero(cv2.bitwise_or(yellow_flw, white_flw))) / f_area
+
+    field_turf_score = round(max(0.0, min(1.0, turf_frac * 2.0 + flower_frac * 1.5 + primary_bonus * 0.4)), 3)
+
+    hub_wood = cv2.inRange(fhsv, np.array((10, 30, 80), np.uint8), np.array((26, 135, 215), np.uint8))
+    hub_slate = cv2.inRange(fhsv, np.array((0, 0, 45), np.uint8), np.array((180, 42, 185), np.uint8))
+    hub_frac = float(np.count_nonzero(cv2.bitwise_or(hub_wood, hub_slate))) / f_area
+
+    if e_prompt_visible:
+        zone = "hive_hub"
+    elif field_turf_score >= 0.28:
+        zone = "in_field"
+    elif hub_frac >= 0.35:
+        zone = "hive_hub"
+    else:
+        zone = "unknown"
+
+    active_mask: np.ndarray | None
+    if flower_frac >= 0.012:
+        active_mask = flower_mask
+    elif turf_frac >= 0.02:
+        active_mask = turf_mask
+    else:
+        active_mask = None
+
+    if active_mask is None:
+        balance = {"left": 0.0, "right": 0.0, "top": 0.0, "bottom": 0.0}
+    else:
+        mh, mw = active_mask.shape[:2]
+        mid_x = max(1, mw // 2)
+        mid_y = max(1, mh // 2)
+        left_raw = float(np.mean(active_mask[:, :mid_x] > 0))
+        right_raw = float(np.mean(active_mask[:, mid_x:] > 0))
+        top_raw = float(np.mean(active_mask[:mid_y, :] > 0))
+        bottom_raw = float(np.mean(active_mask[mid_y:, :] > 0))
+        lr_sum = left_raw + right_raw
+        tb_sum = top_raw + bottom_raw
+        balance = {
+            "left": round(left_raw / lr_sum, 3) if lr_sum >= 0.005 else 0.0,
+            "right": round(right_raw / lr_sum, 3) if lr_sum >= 0.005 else 0.0,
+            "top": round(top_raw / tb_sum, 3) if tb_sum >= 0.005 else 0.0,
+            "bottom": round(bottom_raw / tb_sum, 3) if tb_sum >= 0.005 else 0.0,
+        }
+
+    return {
+        "zone": zone,
+        "e_prompt_kind": e_prompt_kind,
+        "e_prompt_visible": e_prompt_visible,
+        "field_turf_score": field_turf_score,
+        "flower_balance": balance,
+        "screen_profile": compute_auto_screen_profile(w, h)["label"],
+    }
+
+
+def detect_sprinkler_state(
+    frame: np.ndarray | None,
+    sprinkler_slot: int = 1,
+    configured_type: str = "auto",
+) -> dict[str, Any]:
+    """Detect hotbar sprinkler tier and active cyan/white water-mist droplet arc in field."""
+    slot = max(1, min(7, int(sprinkler_slot)))
+    cfg_type = str(configured_type or "auto").strip().lower()
+    explicit_type = cfg_type if cfg_type in SPRINKLER_REQUIRED_COUNTS else ""
+
+    if not _is_valid_color_frame(frame):
+        resolved_type = explicit_type or "unknown"
+        return {
+            "detected_in_hotbar": False,
+            "sprinkler_type": resolved_type,
+            "required_count": SPRINKLER_REQUIRED_COUNTS.get(resolved_type, 1),
+            "sprinkler_active_in_field": False,
+            "slot": slot,
+        }
+
+    assert frame is not None
+    h, w = frame.shape[:2]
+    screen_prof = compute_auto_screen_profile(w, h)
+    area_rel = max(1.0, float(screen_prof["area_scale"]) / 0.2025)
+    min_mist_contour = max(8.0, 16.0 * area_rel)
+
+    # 1. Inspect hotbar slot inside 0.25..0.75 x 0.89..0.99
+    hx1 = max(0, int(round(w * _HOTBAR_ROI["x"])))
+    hx2 = min(w, int(round(w * (_HOTBAR_ROI["x"] + _HOTBAR_ROI["w"]))))
+    hy1 = max(0, int(round(h * _HOTBAR_ROI["y"])))
+    hy2 = min(h, int(round(h * (_HOTBAR_ROI["y"] + _HOTBAR_ROI["h"]))))
+    slot_count = 6 if slot <= 6 else 7
+    detected_type = "unknown"
+    if hx2 > hx1 + 14 and hy2 > hy1 + 6:
+        slot_w = max(4, (hx2 - hx1 - 14) // slot_count)
+        sx1 = min(hx2 - 2, hx1 + 7 + (slot - 1) * slot_w + 3)
+        sx2 = min(hx2, hx1 + 7 + slot * slot_w - 4)
+        sy1 = min(hy2 - 2, hy1 + 5)
+        sy2 = max(sy1 + 1, hy2 - 5)
+        if sx2 > sx1 + 2 and sy2 > sy1 + 2:
+            tile = frame[sy1:sy2, sx1:sx2]
+            thsv = cv2.cvtColor(tile, cv2.COLOR_BGR2HSV)
+            t_area = float(max(1, thsv.shape[0] * thsv.shape[1]))
+            tier_masks: dict[str, np.ndarray] = {
+                "supreme": cv2.inRange(thsv, np.array((82, 95, 180), np.uint8), np.array((102, 255, 255), np.uint8)),
+                "diamond": cv2.inRange(thsv, np.array((103, 110, 165), np.uint8), np.array((130, 255, 255), np.uint8)),
+                "golden": cv2.inRange(thsv, np.array((18, 120, 165), np.uint8), np.array((36, 255, 255), np.uint8)),
+                "silver": cv2.inRange(thsv, np.array((0, 0, 175), np.uint8), np.array((180, 38, 255), np.uint8)),
+                "basic": cv2.inRange(thsv, np.array((5, 90, 120), np.uint8), np.array((17, 255, 240), np.uint8)),
+            }
+            best_tier = "unknown"
+            best_frac = 0.0
+            for tier_name, tmask in tier_masks.items():
+                frac = float(np.count_nonzero(tmask)) / t_area
+                if frac > best_frac:
+                    best_frac = frac
+                    best_tier = tier_name
+            if best_frac >= 0.08:
+                detected_type = best_tier
+
+    detected_in_hotbar = detected_type != "unknown"
+    resolved_type = explicit_type if explicit_type else detected_type
+    required_count = SPRINKLER_REQUIRED_COUNTS.get(resolved_type, 1)
+
+    # 2. Detect cyan/white water-mist droplet arc or bright sprinkler head in lower-middle play area
+    fx1 = max(0, int(round(w * _FIELD_PLAY_AREA["x"])))
+    fx2 = min(w, int(round(w * (_FIELD_PLAY_AREA["x"] + _FIELD_PLAY_AREA["w"]))))
+    fy1_full = max(0, int(round(h * _FIELD_PLAY_AREA["y"])))
+    fy2 = min(h, int(round(h * (_FIELD_PLAY_AREA["y"] + _FIELD_PLAY_AREA["h"]))))
+    fy1 = min(fy2 - 1, fy1_full + int(round((fy2 - fy1_full) * 0.30)))
+    sprinkler_active = False
+    if fx2 > fx1 + 4 and fy2 > fy1 + 4:
+        sub_hsv = cv2.cvtColor(frame[fy1:fy2, fx1:fx2], cv2.COLOR_BGR2HSV)
+        s_area = float(max(1, sub_hsv.shape[0] * sub_hsv.shape[1]))
+        # Restrict cyan hue to 82..99 (aqua water mist) so cobalt blue flowers/bubbles (~105..125) do not false-trigger.
+        mist_cyan = cv2.inRange(
+            sub_hsv, np.array((82, 35, 195), np.uint8), np.array((99, 205, 255), np.uint8)
+        )
+        mist_white = cv2.inRange(
+            sub_hsv, np.array((0, 0, 225), np.uint8), np.array((180, 32, 255), np.uint8)
+        )
+        cyan_frac = float(np.count_nonzero(mist_cyan)) / s_area
+        white_frac = float(np.count_nonzero(mist_white)) / s_area
+        if cyan_frac >= 0.004 or (cyan_frac >= 0.0015 and white_frac >= 0.004):
+            sprinkler_active = True
+        else:
+            contours, _ = cv2.findContours(mist_cyan, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            big_cyan = sum(1 for c in contours if float(cv2.contourArea(c)) >= min_mist_contour)
+            if big_cyan >= 2:
+                sprinkler_active = True
+
+    return {
+        "detected_in_hotbar": detected_in_hotbar,
+        "sprinkler_type": resolved_type,
+        "required_count": required_count,
+        "sprinkler_active_in_field": sprinkler_active,
+        "slot": slot,
+    }
+
+
+def plan_field_travel_legs(
+    hive_slot: int,
+    target_field: str,
+    effective_movespeed: float = 28.0,
+) -> list[dict[str, Any]]:
+    """Build structured timed movement legs from hive_slot (1..6) to target_field."""
+    slot = max(1, min(6, int(hive_slot)))
+    eff_spd = max(10.0, float(effective_movespeed))
+    scale = 28.0 / eff_spd
+    field_key = str(target_field or "Pine Tree").strip().lower()
+    slug = field_key.replace(" ", "_")
+
+    if field_key in _STARTER_GROUND_FIELDS:
+        meta = _STARTER_GROUND_FIELDS[field_key]
+        lateral_dir = str(meta["dir"])
+        if lateral_dir == "d":
+            lateral_sec = (float(meta["base_sec"]) + (slot - 1) * float(meta["slot_factor"])) * scale
+        else:
+            lateral_sec = (float(meta["base_sec"]) + (6 - slot) * float(meta["slot_factor"])) * scale
+        entry_taps = [{"key": "Space", "ms": 75}] if meta["jump"] else []
+        return [
+            {
+                "move_keys": ["w"],
+                "duration_sec": round(0.65 * scale, 3),
+                "tap_keys": [],
+                "label": "step_off_hive_pad",
+                "mode": "walk",
+            },
+            {
+                "move_keys": [lateral_dir],
+                "duration_sec": round(max(0.35, lateral_sec), 3),
+                "tap_keys": [],
+                "label": f"walk_to_{slug}_ramp",
+                "mode": "walk",
+            },
+            {
+                "move_keys": list(meta["entry"]),
+                "duration_sec": round(float(meta["entry_sec"]) * scale, 3),
+                "tap_keys": entry_taps,
+                "label": f"enter_{slug}",
+                "mode": "walk",
+            },
+        ]
+
+    glide = _CANNON_GLIDE_FIELDS.get(field_key, _CANNON_GLIDE_FIELDS["pine tree"])
+    cannon_walk_sec = (slot * 0.52 + 1.1) * scale
+    return [
+        {
+            "move_keys": ["w"],
+            "duration_sec": round(0.55 * scale, 3),
+            "tap_keys": [],
+            "label": "step_off_hive_pad",
+            "mode": "walk",
+        },
+        {
+            "move_keys": ["d"],
+            "duration_sec": round(cannon_walk_sec, 3),
+            "tap_keys": [{"key": "Space", "ms": 80}],
+            "label": "walk_to_red_cannon",
+            "mode": "walk",
+        },
+        {
+            "move_keys": [],
+            "duration_sec": round(float(glide["flight_wait"]), 3),
+            "tap_keys": [{"key": "e", "ms": 90}],
+            "label": f"fire_red_cannon_{slug}",
+            "mode": "cannon",
+        },
+        {
+            "move_keys": list(glide["glide_keys"]),
+            "duration_sec": round(float(glide["glide_sec"]) * scale, 3),
+            "tap_keys": [{"key": "Space", "ms": 70}, {"key": "Space", "ms": 70}],
+            "label": f"glide_to_{slug}",
+            "mode": "glide",
+        },
+        {
+            "move_keys": [],
+            "duration_sec": 0.45,
+            "tap_keys": [{"key": "Space", "ms": 60}],
+            "label": f"land_in_{slug}",
+            "mode": "settle",
+        },
+    ]
+
+
+def plan_return_to_hive_legs(
+    target_field: str,
+    hive_slot: int,
+    mode: str = "reset",
+    effective_movespeed: float = 28.0,
+) -> list[dict[str, Any]]:
+    """Build timed return-to-hive legs for either 'reset' (fastest) or 'walk' (no-reset)."""
+    slot = max(1, min(6, int(hive_slot)))
+    eff_spd = max(10.0, float(effective_movespeed))
+    scale = 28.0 / eff_spd
+    mode_norm = "walk" if str(mode or "reset").strip().lower() == "walk" else "reset"
+    field_key = str(target_field or "Pine Tree").strip().lower()
+    slug = field_key.replace(" ", "_")
+
+    if mode_norm == "reset":
+        return [
+            {
+                "move_keys": [],
+                "duration_sec": 0.8,
+                "tap_keys": [
+                    {"key": "Escape", "ms": 60},
+                    {"key": "r", "ms": 60},
+                    {"key": "Return", "ms": 60},
+                ],
+                "label": "reset_character",
+                "mode": "reset",
+            },
+            {
+                "move_keys": [],
+                "duration_sec": 4.2,
+                "tap_keys": [],
+                "label": "respawn_wait",
+                "mode": "reset",
+            },
+            {
+                "move_keys": ["s"],
+                "duration_sec": round(0.45 * scale, 3),
+                "tap_keys": [],
+                "label": "nudge_to_hive_pad",
+                "mode": "walk",
+            },
+        ]
+
+    base_south = 2.0 if field_key in _STARTER_GROUND_FIELDS else 3.4
+    legs: list[dict[str, Any]] = [
+        {
+            "move_keys": ["s"],
+            "duration_sec": round(base_south * scale, 3),
+            "tap_keys": [],
+            "label": f"walk_south_from_{slug}",
+            "mode": "walk",
+        }
+    ]
+    if field_key in _WEST_FIELDS:
+        legs.append(
+            {
+                "move_keys": ["d"],
+                "duration_sec": round(2.2 * scale, 3),
+                "tap_keys": [],
+                "label": "return_east_to_hive_row",
+                "mode": "walk",
+            }
+        )
+    elif field_key in _EAST_FIELDS:
+        legs.append(
+            {
+                "move_keys": ["a"],
+                "duration_sec": round(2.2 * scale, 3),
+                "tap_keys": [],
+                "label": "return_west_to_hive_row",
+                "mode": "walk",
+            }
+        )
+
+    slot_shift = (3 - slot) * 0.45
+    if slot_shift != 0.0:
+        legs.append(
+            {
+                "move_keys": ["d" if slot_shift > 0 else "a"],
+                "duration_sec": round(abs(slot_shift) * scale, 3),
+                "tap_keys": [],
+                "label": f"align_hive_slot_{slot}",
+                "mode": "walk",
+            }
+        )
+    legs.append(
+        {
+            "move_keys": ["a"],
+            "duration_sec": round(0.55 * scale, 3),
+            "tap_keys": [],
+            "label": "scan_hive_pad_left",
+            "mode": "walk",
+        }
+    )
+    legs.append(
+        {
+            "move_keys": ["d"],
+            "duration_sec": round(1.1 * scale, 3),
+            "tap_keys": [],
+            "label": "scan_hive_pad_right",
+            "mode": "walk",
+        }
+    )
+    return legs
+
+
+def plan_auto_buy_treats(
+    amount: int,
+    walk_from_hive: bool = True,
+    feed_after: bool = False,
+    treat_name: str = "Treat",
+    hive_slot: int = 1,
+    effective_movespeed: float = 28.0,
+) -> dict[str, Any]:
+    """Build a custom Auto-Buy Treats plan supporting any amount 1..10,000,000."""
+    treat_clean = str(treat_name or "Treat").strip() or "Treat"
+    slot = max(1, min(6, int(hive_slot)))
+    eff_spd = max(10.0, float(effective_movespeed))
+    scale = 28.0 / eff_spd
+
+    try:
+        qty = int(amount)
+    except (TypeError, ValueError):
+        qty = 0
+
+    if qty < 1 or qty > 10_000_000:
+        return {
+            "ok": False,
+            "error": f"Treat amount must be between 1 and 10,000,000 (got {amount}).",
+            "treat_name": treat_clean,
+            "amount": max(0, min(10_000_000, qty)),
+            "walk_from_hive": bool(walk_from_hive),
+            "feed_after": bool(feed_after),
+            "total_honey_cost": 0,
+            "travel_legs": [],
+            "click_actions": [],
+            "tap_keys": [],
+            "feed_plan": None,
+            "steps": [],
+        }
+
+    unit_cost = 10_000 if treat_clean.lower() == "treat" else 0
+    total_honey_cost = qty * unit_cost
+
+    travel_legs: list[dict[str, Any]] = []
+    if walk_from_hive:
+        travel_legs = [
+            {
+                "move_keys": ["w"],
+                "duration_sec": round(0.65 * scale, 3),
+                "tap_keys": [],
+                "label": "step_off_hive_for_treats",
+                "mode": "walk",
+            },
+            {
+                "move_keys": ["d"],
+                "duration_sec": round((slot * 0.45 + 1.8) * scale, 3),
+                "tap_keys": [],
+                "label": "walk_to_treat_dispenser",
+                "mode": "walk",
+            },
+            {
+                "move_keys": ["w"],
+                "duration_sec": round(1.25 * scale, 3),
+                "tap_keys": [{"key": "e", "ms": 80}],
+                "label": "open_treat_dispenser",
+                "mode": "walk",
+            },
+        ]
+
+    qty_box_click = {"nx": 0.50, "ny": 0.52, "button": "left", "count": 1}
+    buy_btn_click = {"nx": 0.50, "ny": 0.62, "button": "left", "count": 1}
+    click_actions = [qty_box_click, buy_btn_click]
+
+    digit_taps = [{"key": ch, "ms": 50} for ch in str(qty)]
+    tap_keys = list(digit_taps) + [{"key": "Escape", "ms": 60}]
+
+    feed_plan = plan_auto_feed(treat_clean, qty, grid_view=True) if feed_after else None
+
+    steps: list[dict[str, Any]] = []
+    if walk_from_hive:
+        steps.append(
+            {
+                "step": "travel_to_treat_shop",
+                "legs": travel_legs,
+                "description": f"Walk from hive slot {slot} to Treat Dispenser and press E.",
+            }
+        )
+    else:
+        steps.append(
+            {
+                "step": "open_treat_menu",
+                "tap_keys": [{"key": "e", "ms": 80}],
+                "description": "Interact with Treat Dispenser already in front of player.",
+            }
+        )
+    steps.extend(
+        [
+            {
+                "step": "focus_quantity_input",
+                "click": dict(qty_box_click),
+                "description": "Click Treat quantity input field.",
+            },
+            {
+                "step": "type_amount",
+                "amount": qty,
+                "tap_keys": digit_taps,
+                "description": f"Type custom quantity '{qty}'.",
+            },
+            {
+                "step": "click_buy",
+                "click": dict(buy_btn_click),
+                "total_honey_cost": total_honey_cost,
+                "description": f"Click Buy ({total_honey_cost:,} honey).",
+            },
+            {
+                "step": "close_shop",
+                "tap_keys": [{"key": "Escape", "ms": 60}],
+                "description": "Close Treat Dispenser menu via Escape.",
+            },
+        ]
+    )
+    if feed_plan is not None:
+        steps.append(
+            {
+                "step": "feed_after_buy",
+                "feed_plan": feed_plan,
+                "description": f"Feed purchased {treat_clean} via Auto Feed Bee plan.",
+            }
+        )
+
+    return {
+        "ok": True,
+        "treat_name": treat_clean,
+        "amount": qty,
+        "walk_from_hive": bool(walk_from_hive),
+        "feed_after": bool(feed_after),
+        "total_honey_cost": total_honey_cost,
+        "travel_legs": travel_legs,
+        "click_actions": click_actions,
+        "tap_keys": tap_keys,
+        "feed_plan": feed_plan,
+        "steps": steps,
+    }
+
+
+class MacroCycleController:
+    """6-stage screen-aware Revolution Macro loop: orient -> travel -> sprinkler -> gather -> return -> make_honey."""
+
+    def __init__(self, ai_gather: AIGatherController) -> None:
+        self.ai_gather = ai_gather
+        self.hive_slot: int = 1
+        self.convert_return_mode: str = "reset"
+        self.gather_mins: int = 10
+        self.sprinkler_type: str = "auto"
+        self.left_click_mode: str = "hold_reengage"
+
+        self.auto_buy_treats_enabled: bool = False
+        self.auto_buy_treats_amount: int = 1000
+        self.auto_buy_treats_walk: bool = True
+        self.auto_buy_treats_feed_after: bool = False
+
+        self.phase: str = "idle"
+        self._prev_state: str = "idle"
+        self.last_location: dict[str, Any] = detect_screen_location(None)
+        self.last_sprinkler_state: dict[str, Any] = detect_sprinkler_state(None)
+        self.last_buy_treats_plan: dict[str, Any] | None = None
+
+        self._active_legs: list[dict[str, Any]] = []
+        self._leg_index: int = 0
+        self._leg_started_at: float = 0.0
+        self._leg_taps_sent: bool = False
+        self._travel_started_at: float = 0.0
+        self._in_field_confirm: int = 0
+
+        self._sprinkler_target_count: int = 1
+        self._sprinkler_placed_count: int = 0
+        self._sprinkler_last_tap_at: float = -1e9
+        self._sprinkler_last_check_at: float = 0.0
+
+        self._gather_started_at: float = 0.0
+        self._gather_elapsed_sec: float = 0.0
+        self._make_honey_started_at: float = 0.0
+        self._empty_bag_at: float | None = None
+        self._make_honey_e_sent: bool = False
+
+        self._queued_buy_treats: dict[str, Any] | None = None
+        self._active_buy_plan: dict[str, Any] | None = None
+        self._buy_stage: str = "idle"
+        self._buy_interact_at: float = 0.0
+        self._last_auto_buy_at: float = -1e9
+
+    def update_from_config(self, cfg: Mapping[str, Any]) -> None:
+        if not isinstance(cfg, Mapping):
+            return
+        automation = cfg.get("automation") if isinstance(cfg.get("automation"), Mapping) else {}
+        gp = cfg.get("gameplay") if isinstance(cfg.get("gameplay"), Mapping) else {}
+        tools = gp.get("tools") if isinstance(gp.get("tools"), Mapping) else {}
+
+        if "hive_slot" in automation:
+            try:
+                self.hive_slot = max(1, min(6, int(automation["hive_slot"])))
+            except (TypeError, ValueError):
+                self.hive_slot = 1
+        if "convert_return_mode" in automation:
+            rm = str(automation["convert_return_mode"] or "reset").strip().lower()
+            self.convert_return_mode = rm if rm in ("reset", "walk") else "reset"
+        if "gather_mins" in automation:
+            try:
+                self.gather_mins = max(1, min(60, int(automation["gather_mins"])))
+            except (TypeError, ValueError):
+                self.gather_mins = 10
+        if "sprinkler_type" in automation:
+            st = str(automation["sprinkler_type"] or "auto").strip().lower()
+            self.sprinkler_type = st if st in ("auto", *SPRINKLER_REQUIRED_COUNTS) else "auto"
+        if "left_click_mode" in automation:
+            lm = str(automation["left_click_mode"] or "hold_reengage").strip().lower()
+            self.left_click_mode = lm if lm in ("hold_reengage", "rapid_click", "off") else "hold_reengage"
+
+        if "auto_buy_treats_enabled" in tools:
+            self.auto_buy_treats_enabled = bool(tools["auto_buy_treats_enabled"])
+        if "auto_buy_treats_amount" in tools:
+            try:
+                self.auto_buy_treats_amount = max(1, min(10_000_000, int(tools["auto_buy_treats_amount"])))
+            except (TypeError, ValueError):
+                self.auto_buy_treats_amount = 1000
+        if "auto_buy_treats_walk" in tools:
+            self.auto_buy_treats_walk = bool(tools["auto_buy_treats_walk"])
+        if "auto_buy_treats_feed_after" in tools:
+            self.auto_buy_treats_feed_after = bool(tools["auto_buy_treats_feed_after"])
+
+    def notify_state(self, state: str) -> None:
+        norm = str(state or "idle").strip().lower()
+        if norm != "running":
+            self.phase = "idle"
+            self._active_legs = []
+            self._leg_index = 0
+            self._leg_taps_sent = False
+            self._in_field_confirm = 0
+            self._gather_elapsed_sec = 0.0
+            self._empty_bag_at = None
+            self._make_honey_e_sent = False
+            self._active_buy_plan = None
+            self._buy_stage = "idle"
+        elif self._prev_state != "running":
+            self.phase = "orient"
+        self._prev_state = norm
+
+    def queue_buy_treats(self, plan: dict[str, Any]) -> None:
+        self._queued_buy_treats = copy.deepcopy(plan)
+        self.last_buy_treats_plan = copy.deepcopy(plan)
+
+    def _enter_travel(self, primary_field: str, effective_movespeed: float, ts: float) -> None:
+        self.phase = "travel_to_field"
+        self._active_legs = plan_field_travel_legs(self.hive_slot, primary_field, effective_movespeed)
+        self._leg_index = 0
+        self._leg_started_at = ts
+        self._travel_started_at = ts
+        self._leg_taps_sent = False
+        self._in_field_confirm = 0
+
+    def _enter_place_sprinkler(self, spr: Mapping[str, Any], ts: float) -> None:
+        self.phase = "place_sprinkler"
+        self._sprinkler_target_count = max(1, min(4, int(spr.get("required_count", 1))))
+        self._sprinkler_placed_count = 0
+        self._sprinkler_last_tap_at = -1e9
+        self._sprinkler_last_check_at = ts
+        self.ai_gather.reset_drift()
+
+    def _enter_gather(self, ts: float) -> None:
+        self.phase = "gather"
+        self._gather_started_at = ts
+        self._gather_elapsed_sec = 0.0
+        self._sprinkler_last_check_at = ts
+        self.ai_gather.sprinkler_placed = True
+
+    def _enter_return(self, primary_field: str, effective_movespeed: float, ts: float) -> None:
+        self.phase = "return_to_hive"
+        self._active_legs = plan_return_to_hive_legs(
+            primary_field, self.hive_slot, mode=self.convert_return_mode, effective_movespeed=effective_movespeed
+        )
+        self._leg_index = 0
+        self._leg_started_at = ts
+        self._leg_taps_sent = False
+
+    def _enter_make_honey(self, ts: float) -> None:
+        self.phase = "make_honey"
+        self._make_honey_started_at = ts
+        self._empty_bag_at = None
+        self._make_honey_e_sent = False
+
+    def _enter_buy_treats(self, effective_movespeed: float, ts: float) -> None:
+        if self._queued_buy_treats is not None:
+            plan = self._queued_buy_treats
+            self._queued_buy_treats = None
+        else:
+            plan = plan_auto_buy_treats(
+                self.auto_buy_treats_amount,
+                walk_from_hive=self.auto_buy_treats_walk,
+                feed_after=self.auto_buy_treats_feed_after,
+                hive_slot=self.hive_slot,
+                effective_movespeed=effective_movespeed,
+            )
+        self._active_buy_plan = plan
+        self.last_buy_treats_plan = copy.deepcopy(plan)
+        self.phase = "buy_treats"
+        legs = list(plan.get("travel_legs") or ())
+        if legs:
+            self._active_legs = legs
+            self._leg_index = 0
+            self._leg_started_at = ts
+            self._leg_taps_sent = False
+            self._buy_stage = "travel"
+        else:
+            self._active_legs = []
+            self._buy_stage = "interact"
+
+    def _advance_leg(self, ts: float) -> tuple[list[str], list[dict[str, Any]], str, bool]:
+        if self._leg_index >= len(self._active_legs):
+            return [], [], "", True
+        leg = self._active_legs[self._leg_index]
+        tap_keys: list[dict[str, Any]] = []
+        if not self._leg_taps_sent:
+            tap_keys = [dict(t) for t in (leg.get("tap_keys") or ())]
+            self._leg_taps_sent = True
+        move_keys = list(leg.get("move_keys") or ())
+        label = str(leg.get("label", "leg"))
+        if (ts - self._leg_started_at) >= float(leg.get("duration_sec", 0.0)):
+            self._leg_index += 1
+            self._leg_started_at = ts
+            self._leg_taps_sent = False
+        done = self._leg_index >= len(self._active_legs)
+        return move_keys, tap_keys, label, done
+
+    def _base_guidance(
+        self,
+        *,
+        action_step: str,
+        move_keys: list[str],
+        tap_keys: list[dict[str, Any]],
+        bag_fill_pct: float,
+        base_movespeed: float,
+        effective_movespeed: float,
+        click_actions: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        spd_scale = max(0.35, min(2.0, float(base_movespeed) / max(10.0, float(effective_movespeed))))
+        if self.ai_gather.eco_mode:
+            spd_scale = round(min(2.0, spd_scale * 1.15), 4)
+        return {
+            "mode": self.ai_gather.mode,
+            "hive_color": self.ai_gather.hive_color,
+            "locked_label": "",
+            "locked_target": None,
+            "action_step": action_step,
+            "move_keys": move_keys,
+            "tap_keys": tap_keys,
+            "speed_scale": round(spd_scale, 4),
+            "bag_fill_pct": round(max(0.0, min(100.0, float(bag_fill_pct))), 1),
+            "drift_x": round(self.ai_gather.drift_x, 2),
+            "drift_y": round(self.ai_gather.drift_y, 2),
+            "macro_phase": self.phase,
+            "player_zone": str(self.last_location.get("zone", "unknown")),
+            "sprinkler_detected": bool(self.last_sprinkler_state.get("detected_in_hotbar", False)),
+            "suppress_gather_click": self.phase in _SUPPRESS_CLICK_PHASES,
+            "click_actions": list(click_actions or ()),
+        }
+
+    def step(
+        self,
+        frame: np.ndarray | None,
+        detections: Sequence[Any],
+        *,
+        state: str = "idle",
+        bag_fill_pct: float = 0.0,
+        base_movespeed: float = 28.0,
+        effective_movespeed: float = 28.0,
+        primary_field: str = "Pine Tree",
+        now: float | None = None,
+        precomputed_location: dict[str, Any] | None = None,
+        precomputed_sprinkler: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        ts = time.monotonic() if now is None else float(now)
+        norm_state = str(state or "idle").strip().lower()
+        bag_pct = max(0.0, min(100.0, float(bag_fill_pct)))
+
+        self.last_location = (
+            dict(precomputed_location)
+            if precomputed_location is not None
+            else detect_screen_location(frame, primary_field=primary_field)
+        )
+        self.last_sprinkler_state = (
+            dict(precomputed_sprinkler)
+            if precomputed_sprinkler is not None
+            else detect_sprinkler_state(frame, self.ai_gather.sprinkler_slot, self.sprinkler_type)
+        )
+        zone = str(self.last_location.get("zone", "unknown"))
+        e_kind = str(self.last_location.get("e_prompt_kind", "none"))
+
+        self.notify_state(norm_state)
+        self.ai_gather.notify_state(norm_state)
+
+        if norm_state != "running":
+            guidance = self.ai_gather.step(
+                detections,
+                state=norm_state,
+                bag_fill_pct=bag_pct,
+                base_movespeed=base_movespeed,
+                effective_movespeed=effective_movespeed,
+                now=ts,
+            )
+            guidance["macro_phase"] = "idle"
+            guidance["player_zone"] = zone
+            guidance["sprinkler_detected"] = bool(self.last_sprinkler_state.get("detected_in_hotbar", False))
+            guidance["suppress_gather_click"] = False
+            guidance["click_actions"] = []
+            self.ai_gather.last_guidance = guidance
+            return guidance
+
+        # Stage 1: Orient immediately on running start
+        if self.phase == "orient":
+            if self._queued_buy_treats is not None:
+                self._enter_buy_treats(effective_movespeed, ts)
+            elif zone == "in_field" and bag_pct < float(self.ai_gather.backpack_convert_pct):
+                if self.ai_gather.auto_sprinkler:
+                    self._enter_place_sprinkler(self.last_sprinkler_state, ts)
+                else:
+                    self._enter_gather(ts)
+            elif bag_pct >= float(self.ai_gather.backpack_convert_pct) and zone == "hive_hub":
+                self._enter_make_honey(ts)
+            elif zone == "hive_hub":
+                self._enter_travel(primary_field, effective_movespeed, ts)
+            else:
+                # Unknown/synthetic frame fallback so headless tests gather without stalling in travel.
+                if self.ai_gather.auto_sprinkler:
+                    self._enter_place_sprinkler(self.last_sprinkler_state, ts)
+                else:
+                    self._enter_gather(ts)
+        elif self._queued_buy_treats is not None and self.phase != "buy_treats":
+            self._enter_buy_treats(effective_movespeed, ts)
+
+        # Stage 2: Travel to field
+        if self.phase == "travel_to_field":
+            move_keys, tap_keys, leg_label, done = self._advance_leg(ts)
+            field_key = str(primary_field or "Pine Tree").strip().lower()
+            min_launch = 0.8 if field_key in _STARTER_GROUND_FIELDS else 2.0
+            if (ts - self._travel_started_at) >= min_launch and zone == "in_field":
+                self._in_field_confirm += 1
+            else:
+                self._in_field_confirm = 0
+            guidance = self._base_guidance(
+                action_step=f"macro_travel:{leg_label or 'complete'}",
+                move_keys=move_keys,
+                tap_keys=tap_keys,
+                bag_fill_pct=bag_pct,
+                base_movespeed=base_movespeed,
+                effective_movespeed=effective_movespeed,
+            )
+            if done or self._in_field_confirm >= 2:
+                self.ai_gather.reset_drift()
+                if self.ai_gather.auto_sprinkler:
+                    self._enter_place_sprinkler(self.last_sprinkler_state, ts)
+                else:
+                    self._enter_gather(ts)
+            self.ai_gather.last_guidance = guidance
+            return guidance
+
+        # Stage 3: Place sprinkler (1..4 spaced placements)
+        if self.phase == "place_sprinkler":
+            if not self.ai_gather.auto_sprinkler:
+                self._enter_gather(ts)
+            else:
+                move_keys: list[str] = []
+                tap_keys: list[dict[str, Any]] = []
+                emit_phase = "place_sprinkler"
+                if self._sprinkler_placed_count < self._sprinkler_target_count:
+                    if self._sprinkler_placed_count == 0 or (ts - self._sprinkler_last_tap_at) >= 0.55:
+                        tap_keys = [
+                            {"key": "Space", "ms": 70},
+                            {"key": str(self.ai_gather.sprinkler_slot), "ms": 60},
+                        ]
+                        self._sprinkler_placed_count += 1
+                        self._sprinkler_last_tap_at = ts
+                        action_step = (
+                            f"macro_place_sprinkler:{self._sprinkler_placed_count}/{self._sprinkler_target_count}"
+                        )
+                    else:
+                        shift_idx = (self._sprinkler_placed_count - 1) % len(_SPRINKLER_SHIFT_SEQUENCE)
+                        move_keys = list(_SPRINKLER_SHIFT_SEQUENCE[shift_idx])
+                        action_step = f"macro_place_sprinkler:shift_{self._sprinkler_placed_count}"
+                else:
+                    action_step = "macro_place_sprinkler:done"
+
+                self.ai_gather.sprinkler_placed = True
+                guidance = self._base_guidance(
+                    action_step=action_step,
+                    move_keys=move_keys,
+                    tap_keys=tap_keys,
+                    bag_fill_pct=bag_pct,
+                    base_movespeed=base_movespeed,
+                    effective_movespeed=effective_movespeed,
+                )
+                guidance["macro_phase"] = emit_phase
+                if self._sprinkler_placed_count >= self._sprinkler_target_count:
+                    self._enter_gather(ts)
+                self.ai_gather.last_guidance = guidance
+                return guidance
+
+        # Stage 4: Gather (AI token seeking + border balance + 45s sprinkler check + convert trigger)
+        if self.phase == "gather":
+            self._gather_elapsed_sec = max(0.0, ts - self._gather_started_at)
+            bag_trigger = self.ai_gather.auto_convert_bag and bag_pct >= float(self.ai_gather.backpack_convert_pct)
+            time_trigger = self.ai_gather.auto_convert_bag and self._gather_elapsed_sec >= float(self.gather_mins) * 60.0
+
+            if bag_trigger or time_trigger:
+                mc = self.ai_gather.hotbar_toys.get("micro_converter", {})
+                mc_enabled = bool(mc.get("enabled", False))
+                mc_cd = max(5.0, float(mc.get("interval_sec", 60)))
+                mc_last = self.ai_gather._toy_last_used.get("micro_converter", -1e9)
+                if mc_enabled and (ts - mc_last) >= mc_cd:
+                    self.ai_gather._toy_last_used["micro_converter"] = ts
+                    guidance = self._base_guidance(
+                        action_step="macro_micro_convert",
+                        move_keys=[],
+                        tap_keys=[{"key": str(mc.get("slot", 3)), "ms": 60}],
+                        bag_fill_pct=bag_pct,
+                        base_movespeed=base_movespeed,
+                        effective_movespeed=effective_movespeed,
+                    )
+                    if time_trigger and not bag_trigger:
+                        self._gather_started_at = ts
+                        self._gather_elapsed_sec = 0.0
+                    self.ai_gather.last_guidance = guidance
+                    return guidance
+
+                self._enter_return(primary_field, effective_movespeed, ts)
+                guidance = self._base_guidance(
+                    action_step="macro_return:start",
+                    move_keys=[],
+                    tap_keys=[],
+                    bag_fill_pct=bag_pct,
+                    base_movespeed=base_movespeed,
+                    effective_movespeed=effective_movespeed,
+                )
+                self.ai_gather.last_guidance = guidance
+                return guidance
+
+            # Periodic 45s live-frame sprinkler check
+            if self.ai_gather.auto_sprinkler and (ts - self._sprinkler_last_check_at) >= 45.0:
+                self._sprinkler_last_check_at = ts
+                if _is_valid_color_frame(frame) and not bool(
+                    self.last_sprinkler_state.get("sprinkler_active_in_field", False)
+                ):
+                    self._enter_place_sprinkler(self.last_sprinkler_state, ts)
+                    guidance = self._base_guidance(
+                        action_step="macro_place_sprinkler:replace",
+                        move_keys=[],
+                        tap_keys=[],
+                        bag_fill_pct=bag_pct,
+                        base_movespeed=base_movespeed,
+                        effective_movespeed=effective_movespeed,
+                    )
+                    self.ai_gather.last_guidance = guidance
+                    return guidance
+
+            # Keep sprinkler_placed=True so AIGatherController does not double-place
+            prev_sp = self.ai_gather.sprinkler_placed
+            self.ai_gather.sprinkler_placed = True
+            guidance = self.ai_gather.step(
+                detections,
+                state="running",
+                bag_fill_pct=bag_pct,
+                base_movespeed=base_movespeed,
+                effective_movespeed=effective_movespeed,
+                now=ts,
+            )
+            self.ai_gather.sprinkler_placed = prev_sp or self.ai_gather.auto_sprinkler
+
+            # Field-border flower containment nudge when unbalanced
+            bal = self.last_location.get("flower_balance") or {}
+            left_v = float(bal.get("left", 0.0))
+            right_v = float(bal.get("right", 0.0))
+            top_v = float(bal.get("top", 0.0))
+            bottom_v = float(bal.get("bottom", 0.0))
+            action_step = str(guidance.get("action_step", "ai_sweep"))
+            if (
+                zone == "in_field"
+                and (left_v + right_v > 0.01 or top_v + bottom_v > 0.01)
+                and not action_step.startswith("ai_dodge:")
+            ):
+                imb_x = right_v - left_v
+                imb_y = bottom_v - top_v
+                nudge_keys: list[str] = []
+                if abs(imb_x) >= 0.30:
+                    nudge_keys.append("d" if imb_x > 0 else "a")
+                if abs(imb_y) >= 0.30:
+                    nudge_keys.append("s" if imb_y > 0 else "w")
+                if nudge_keys:
+                    cur_keys = list(guidance.get("move_keys") or ())
+                    pushing_barren = (
+                        (imb_x >= 0.30 and "a" in cur_keys)
+                        or (imb_x <= -0.30 and "d" in cur_keys)
+                        or (imb_y >= 0.30 and "w" in cur_keys)
+                        or (imb_y <= -0.30 and "s" in cur_keys)
+                    )
+                    if action_step in ("ai_sweep", "ai_ready") or not cur_keys or pushing_barren:
+                        guidance["move_keys"] = nudge_keys
+                        guidance["action_step"] = "macro_border_nudge"
+
+            guidance["macro_phase"] = "gather"
+            guidance["player_zone"] = zone
+            guidance["sprinkler_detected"] = bool(self.last_sprinkler_state.get("detected_in_hotbar", False))
+            guidance["suppress_gather_click"] = False
+            guidance["click_actions"] = []
+            self.ai_gather.last_guidance = guidance
+            return guidance
+
+        # Stage 5: Return to hive
+        if self.phase == "return_to_hive":
+            if e_kind == "make_honey":
+                self._enter_make_honey(ts)
+                guidance = self._base_guidance(
+                    action_step="macro_make_honey:prompt_detected",
+                    move_keys=[],
+                    tap_keys=[],
+                    bag_fill_pct=bag_pct,
+                    base_movespeed=base_movespeed,
+                    effective_movespeed=effective_movespeed,
+                )
+                self.ai_gather.last_guidance = guidance
+                return guidance
+            move_keys, tap_keys, leg_label, done = self._advance_leg(ts)
+            guidance = self._base_guidance(
+                action_step=f"macro_return:{leg_label or 'complete'}",
+                move_keys=move_keys,
+                tap_keys=tap_keys,
+                bag_fill_pct=bag_pct,
+                base_movespeed=base_movespeed,
+                effective_movespeed=effective_movespeed,
+            )
+            if done:
+                self._enter_make_honey(ts)
+            self.ai_gather.last_guidance = guidance
+            return guidance
+
+        # Stage 6: Make Honey
+        if self.phase == "make_honey":
+            tap_keys = []
+            if not self._make_honey_e_sent:
+                tap_keys = [{"key": "e", "ms": 80}]
+                self._make_honey_e_sent = True
+            elapsed = max(0.0, ts - self._make_honey_started_at)
+            action_step = "macro_make_honey:converting"
+            if (bag_pct <= 2.0 and elapsed >= 6.0) or elapsed >= 90.0:
+                if self._empty_bag_at is None:
+                    self._empty_bag_at = ts
+                linger = ts - self._empty_bag_at
+                action_step = "macro_make_honey:linger"
+                if linger >= 4.0:
+                    should_buy = self._queued_buy_treats is not None or (
+                        self.auto_buy_treats_enabled and (ts - self._last_auto_buy_at) >= 300.0
+                    )
+                    if should_buy:
+                        self._enter_buy_treats(effective_movespeed, ts)
+                    else:
+                        self._enter_travel(primary_field, effective_movespeed, ts)
+            guidance = self._base_guidance(
+                action_step=action_step,
+                move_keys=[],
+                tap_keys=tap_keys,
+                bag_fill_pct=bag_pct,
+                base_movespeed=base_movespeed,
+                effective_movespeed=effective_movespeed,
+            )
+            # Keep emitted phase as make_honey on the linger completion tick
+            if action_step == "macro_make_honey:linger" and self.phase != "make_honey":
+                guidance["macro_phase"] = "make_honey"
+                guidance["suppress_gather_click"] = True
+            self.ai_gather.last_guidance = guidance
+            return guidance
+
+        # Optional Stage 7: Buy Treats (custom amount 1..10M, one-shot clicks & digits)
+        if self.phase == "buy_treats":
+            plan = self._active_buy_plan or {}
+            if self._buy_stage == "travel":
+                move_keys, tap_keys, leg_label, done = self._advance_leg(ts)
+                if done:
+                    self._buy_stage = "interact"
+                guidance = self._base_guidance(
+                    action_step=f"macro_buy_treats:{leg_label or 'arrived'}",
+                    move_keys=move_keys,
+                    tap_keys=tap_keys,
+                    bag_fill_pct=bag_pct,
+                    base_movespeed=base_movespeed,
+                    effective_movespeed=effective_movespeed,
+                )
+                self.ai_gather.last_guidance = guidance
+                return guidance
+            if self._buy_stage == "interact":
+                self._last_auto_buy_at = ts
+                self._buy_stage = "done"
+                self._buy_interact_at = ts
+                clicks = [dict(c) for c in (plan.get("click_actions") or ())]
+                taps = [dict(t) for t in (plan.get("tap_keys") or ())]
+                guidance = self._base_guidance(
+                    action_step=f"macro_buy_treats:buy_{plan.get('amount', 0)}",
+                    move_keys=[],
+                    tap_keys=taps,
+                    bag_fill_pct=bag_pct,
+                    base_movespeed=base_movespeed,
+                    effective_movespeed=effective_movespeed,
+                    click_actions=clicks,
+                )
+                self.ai_gather.last_guidance = guidance
+                return guidance
+
+            guidance = self._base_guidance(
+                action_step="macro_buy_treats:done",
+                move_keys=[],
+                tap_keys=[],
+                bag_fill_pct=bag_pct,
+                base_movespeed=base_movespeed,
+                effective_movespeed=effective_movespeed,
+            )
+            if (ts - self._buy_interact_at) >= 0.5:
+                self._active_buy_plan = None
+                self._buy_stage = "idle"
+                self._enter_travel(primary_field, effective_movespeed, ts)
+            self.ai_gather.last_guidance = guidance
+            return guidance
+
+        self._enter_gather(ts)
+        guidance = self._base_guidance(
+            action_step="macro_orient",
+            move_keys=[],
+            tap_keys=[],
+            bag_fill_pct=bag_pct,
+            base_movespeed=base_movespeed,
+            effective_movespeed=effective_movespeed,
+        )
+        self.ai_gather.last_guidance = guidance
+        return guidance
+
+    def export_state(self) -> dict[str, Any]:
+        return {
+            "phase": self.phase,
+            "player_zone": str(self.last_location.get("zone", "unknown")),
+            "e_prompt_kind": str(self.last_location.get("e_prompt_kind", "none")),
+            "sprinkler_state": copy.deepcopy(self.last_sprinkler_state),
+            "travel_leg_index": self._leg_index,
+            "gather_elapsed_sec": round(self._gather_elapsed_sec, 2),
+            "buy_treats_plan": copy.deepcopy(self.last_buy_treats_plan),
+            "hive_slot": self.hive_slot,
+            "convert_return_mode": self.convert_return_mode,
+            "gather_mins": self.gather_mins,
+            "sprinkler_type": self.sprinkler_type,
+            "left_click_mode": self.left_click_mode,
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -2575,9 +3892,14 @@ class GameplayEngine:
         self.quests = QuestTracker()
         self.beesmas = BeesmasTracker()
         self.ai_gather = AIGatherController()
+        self.macro_cycle = MacroCycleController(self.ai_gather)
 
         self.last_buffs: dict[str, Any] = detect_buff_bar(None, self.base_movespeed)
         self.last_ui_guards: dict[str, Any] = inspect_ui_guards(None, 0.0, self.disconnect_grace_sec)
+        self._last_location: dict[str, Any] = detect_screen_location(None, self.primary_field)
+        self._last_sprinkler: dict[str, Any] = detect_sprinkler_state(
+            None, self.ai_gather.sprinkler_slot, self.macro_cycle.sprinkler_type
+        )
         self.last_ai_guidance: dict[str, Any] = copy.deepcopy(self.ai_gather.last_guidance)
         self.last_vision_health: dict[str, Any] = build_vision_health()
         self.route_preview: dict[str, Any] = plan_field_route("Hive", self.primary_field, self.bee_count)
@@ -2587,6 +3909,13 @@ class GameplayEngine:
         self.tools_state: dict[str, Any] = {
             "auto_jelly": {"enabled": False, "target": "Mythic", "pause_on_hive_combo": True, "last_result": None},
             "auto_feed": {"enabled": False, "treat_name": "Treat", "amount": 50, "grid_view": True, "last_plan": None},
+            "auto_buy_treats": {
+                "enabled": False,
+                "amount": 1000,
+                "walk_from_hive": True,
+                "feed_after": False,
+                "last_plan": None,
+            },
             "memory_match": {"enabled": True, "last_solution": None},
         }
         if config:
@@ -2594,6 +3923,7 @@ class GameplayEngine:
 
     def set_state(self, state: str) -> None:
         self.ai_gather.notify_state(state)
+        self.macro_cycle.notify_state(state)
 
     def set_vision_health(self, health: Mapping[str, Any]) -> None:
         if isinstance(health, Mapping):
@@ -2634,6 +3964,7 @@ class GameplayEngine:
         self.disconnect_grace_sec = max(60, int(safety.get("disconnect_grace_sec", self.disconnect_grace_sec)))
 
         self.ai_gather.update_from_config(cfg)
+        self.macro_cycle.update_from_config(cfg)
         self.task_priority = sanitize_task_priority(gp.get("task_priority"))
         if self.task_priority and self.active_task not in self.task_priority:
             self.active_task = self.task_priority[0]
@@ -2682,6 +4013,14 @@ class GameplayEngine:
             self.tools_state["auto_feed"]["treat_name"] = str(t_cfg.get("auto_feed_treat", "Treat"))
             self.tools_state["auto_feed"]["amount"] = max(1, min(10000, int(t_cfg.get("auto_feed_amount", 50))))
             self.tools_state["auto_feed"]["grid_view"] = bool(t_cfg.get("auto_feed_grid_view", True))
+            self.tools_state["auto_buy_treats"]["enabled"] = bool(t_cfg.get("auto_buy_treats_enabled", False))
+            try:
+                buy_amt = int(t_cfg.get("auto_buy_treats_amount", 1000))
+            except (TypeError, ValueError):
+                buy_amt = 1000
+            self.tools_state["auto_buy_treats"]["amount"] = max(1, min(10_000_000, buy_amt))
+            self.tools_state["auto_buy_treats"]["walk_from_hive"] = bool(t_cfg.get("auto_buy_treats_walk", True))
+            self.tools_state["auto_buy_treats"]["feed_after"] = bool(t_cfg.get("auto_buy_treats_feed_after", False))
             self.tools_state["memory_match"]["enabled"] = bool(t_cfg.get("memory_match_enabled", True))
 
         self.effective_movespeed = float(self.last_buffs.get("effective_movespeed", self.base_movespeed))
@@ -2723,15 +4062,25 @@ class GameplayEngine:
                 frame, loading_sec=loading_sec, disconnect_grace_sec=self.disconnect_grace_sec
             )
             self.last_bag_fill_pct = estimate_bag_fill_pct(frame)
+            self._last_location = detect_screen_location(frame, primary_field=self.primary_field)
+            self._last_sprinkler = detect_sprinkler_state(
+                frame, self.ai_gather.sprinkler_slot, self.macro_cycle.sprinkler_type
+            )
+            self.macro_cycle.last_location = dict(self._last_location)
+            self.macro_cycle.last_sprinkler_state = dict(self._last_sprinkler)
 
         if detections is not None:
-            self.last_ai_guidance = self.ai_gather.step(
+            self.last_ai_guidance = self.macro_cycle.step(
+                frame,
                 detections,
                 state=state,
                 bag_fill_pct=self.last_bag_fill_pct,
                 base_movespeed=self.base_movespeed,
                 effective_movespeed=self.effective_movespeed,
+                primary_field=self.primary_field,
                 now=ts,
+                precomputed_location=self._last_location,
+                precomputed_sprinkler=self._last_sprinkler,
             )
 
     def handle_action(self, action: str, payload: Mapping[str, Any] | None = None) -> dict[str, Any]:
@@ -2853,6 +4202,31 @@ class GameplayEngine:
             self.tools_state["auto_feed"]["last_plan"] = res
             return {"ok": True, "action": act, "result": res}
 
+        if act in ("buy_treats", "plan_auto_buy_treats"):
+            bt_state = self.tools_state["auto_buy_treats"]
+            raw_amount = data.get("amount", bt_state["amount"])
+            walk = bool(data.get("walk_from_hive", bt_state["walk_from_hive"]))
+            feed_after = bool(data.get("feed_after", bt_state["feed_after"]))
+            treat_name = str(data.get("treat_name", "Treat"))
+            run_now = bool(data.get("run_now", False))
+            res = plan_auto_buy_treats(
+                raw_amount,
+                walk_from_hive=walk,
+                feed_after=feed_after,
+                treat_name=treat_name,
+                hive_slot=self.macro_cycle.hive_slot,
+                effective_movespeed=self.effective_movespeed,
+            )
+            bt_state["last_plan"] = copy.deepcopy(res)
+            self.macro_cycle.last_buy_treats_plan = copy.deepcopy(res)
+            queued = False
+            if res.get("ok") and run_now:
+                self.macro_cycle.queue_buy_treats(res)
+                queued = True
+            out = dict(res)
+            out["queued"] = queued
+            return {"ok": bool(res.get("ok")), "action": act, "result": out}
+
         return {"ok": False, "action": act, "error": f"Unknown gameplay action '{action}'"}
 
     def snapshot(self, now: float | None = None) -> dict[str, Any]:
@@ -2871,6 +4245,7 @@ class GameplayEngine:
             "pattern_preview": copy.deepcopy(self.pattern_preview),
             "tools": copy.deepcopy(self.tools_state),
             "ai_guidance": copy.deepcopy(self.last_ai_guidance),
+            "macro_cycle": self.macro_cycle.export_state(),
             "vision_health": copy.deepcopy(self.last_vision_health),
         }
         return snap

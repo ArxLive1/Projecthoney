@@ -15,22 +15,23 @@ import (
 
 const (
 	DefaultAppName = "Projecthoney Desktop"
-	DefaultVersion = "0.8.1-alpha"
+	DefaultVersion = "0.8.2-alpha"
 	DefaultCredits = "ARX"
 )
 
 // AppConfig defines server and application metadata settings.
 type AppConfig struct {
-	Name           string `json:"name"`
-	Version        string `json:"version"`
-	Credits        string `json:"credits"`
-	Host           string `json:"host"`
-	Port           int    `json:"port"`
-	OpenGUIOnStart bool   `json:"open_gui_on_start"`
-	AlwaysOnTop    bool   `json:"always_on_top"`
-	CompactMode    bool   `json:"compact_mode"`
-	WindowWidth    int    `json:"window_width"`
-	WindowHeight   int    `json:"window_height"`
+	Name            string `json:"name"`
+	Version         string `json:"version"`
+	Credits         string `json:"credits"`
+	Host            string `json:"host"`
+	Port            int    `json:"port"`
+	OpenGUIOnStart  bool   `json:"open_gui_on_start"`
+	MinimizeOnStart bool   `json:"minimize_on_start"`
+	AlwaysOnTop     bool   `json:"always_on_top"`
+	CompactMode     bool   `json:"compact_mode"`
+	WindowWidth     int    `json:"window_width"`
+	WindowHeight    int    `json:"window_height"`
 }
 
 // KeybindsConfig defines global safety and movement key bindings.
@@ -106,8 +107,13 @@ type AutomationConfig struct {
 	SeekDetectedTokens   bool                       `json:"seek_detected_tokens"`
 	TargetPriority       []string                   `json:"target_priority"`
 	HiveColor            string                     `json:"hive_color"`
+	HiveSlot             int                        `json:"hive_slot"`
+	ConvertReturnMode    string                     `json:"convert_return_mode"`
+	GatherMins           int                        `json:"gather_mins"`
 	AutoSprinkler        bool                       `json:"auto_sprinkler"`
 	SprinklerSlot        int                        `json:"sprinkler_slot"`
+	SprinklerType        string                     `json:"sprinkler_type"`
+	LeftClickMode        string                     `json:"left_click_mode"`
 	DriftCompensation    bool                       `json:"drift_compensation"`
 	FieldAnchor          string                     `json:"field_anchor"`
 	MaxDriftStuds        int                        `json:"max_drift_studs"`
@@ -179,14 +185,18 @@ type DispensersConfig struct {
 
 // ToolsConfig defines Auto-Jelly, Auto Feed Bee, and Memory Match options.
 type ToolsConfig struct {
-	AutoJellyEnabled      bool   `json:"auto_jelly_enabled"`
-	AutoJellyTarget       string `json:"auto_jelly_target"`
-	AutoJellyPauseOnCombo bool   `json:"auto_jelly_pause_on_combo"`
-	AutoFeedEnabled       bool   `json:"auto_feed_enabled"`
-	AutoFeedTreat         string `json:"auto_feed_treat"`
-	AutoFeedAmount        int    `json:"auto_feed_amount"`
-	AutoFeedGridView      bool   `json:"auto_feed_grid_view"`
-	MemoryMatchEnabled    bool   `json:"memory_match_enabled"`
+	AutoJellyEnabled       bool   `json:"auto_jelly_enabled"`
+	AutoJellyTarget        string `json:"auto_jelly_target"`
+	AutoJellyPauseOnCombo  bool   `json:"auto_jelly_pause_on_combo"`
+	AutoFeedEnabled        bool   `json:"auto_feed_enabled"`
+	AutoFeedTreat          string `json:"auto_feed_treat"`
+	AutoFeedAmount         int    `json:"auto_feed_amount"`
+	AutoFeedGridView       bool   `json:"auto_feed_grid_view"`
+	AutoBuyTreatsEnabled   bool   `json:"auto_buy_treats_enabled"`
+	AutoBuyTreatsAmount    int    `json:"auto_buy_treats_amount"`
+	AutoBuyTreatsWalk      bool   `json:"auto_buy_treats_walk"`
+	AutoBuyTreatsFeedAfter bool   `json:"auto_buy_treats_feed_after"`
+	MemoryMatchEnabled     bool   `json:"memory_match_enabled"`
 }
 
 // GameplayConfig groups Phases 1-3 BSS gameplay scheduling and feature options.
@@ -362,16 +372,17 @@ func defaultPresets() map[string]PresetEntry {
 func Default() Config {
 	return Config{
 		App: AppConfig{
-			Name:           DefaultAppName,
-			Version:        DefaultVersion,
-			Credits:        DefaultCredits,
-			Host:           "127.0.0.1",
-			Port:           8787,
-			OpenGUIOnStart: true,
-			AlwaysOnTop:    false,
-			CompactMode:    true,
-			WindowWidth:    720,
-			WindowHeight:   500,
+			Name:            DefaultAppName,
+			Version:         DefaultVersion,
+			Credits:         DefaultCredits,
+			Host:            "127.0.0.1",
+			Port:            8787,
+			OpenGUIOnStart:  true,
+			MinimizeOnStart: true,
+			AlwaysOnTop:     false,
+			CompactMode:     true,
+			WindowWidth:     720,
+			WindowHeight:    500,
 		},
 		Keybinds: KeybindsConfig{
 			EmergencyStop: "F3",
@@ -388,7 +399,7 @@ func Default() Config {
 		},
 		Safety: SafetyConfig{
 			PauseOnFocusLoss:       true,
-			AutoResumeOnFocus:      false,
+			AutoResumeOnFocus:      true,
 			ReleaseInputsOnPause:   true,
 			CurrentSessionOnly:     true,
 			ShiftLockGuard:         true,
@@ -463,8 +474,13 @@ func Default() Config {
 				"hazard",
 			},
 			HiveColor:            "blue",
+			HiveSlot:             1,
+			ConvertReturnMode:    "reset",
+			GatherMins:           10,
 			AutoSprinkler:        true,
 			SprinklerSlot:        1,
+			SprinklerType:        "auto",
+			LeftClickMode:        "hold_reengage",
 			DriftCompensation:    true,
 			FieldAnchor:          "center",
 			MaxDriftStuds:        18,
@@ -514,14 +530,18 @@ func Default() Config {
 				Items:   defaultDispenserItems(),
 			},
 			Tools: ToolsConfig{
-				AutoJellyEnabled:      false,
-				AutoJellyTarget:       "Mythic",
-				AutoJellyPauseOnCombo: true,
-				AutoFeedEnabled:       false,
-				AutoFeedTreat:         "Treat",
-				AutoFeedAmount:        50,
-				AutoFeedGridView:      true,
-				MemoryMatchEnabled:    true,
+				AutoJellyEnabled:       false,
+				AutoJellyTarget:        "Mythic",
+				AutoJellyPauseOnCombo:  true,
+				AutoFeedEnabled:        false,
+				AutoFeedTreat:          "Treat",
+				AutoFeedAmount:         50,
+				AutoFeedGridView:       true,
+				AutoBuyTreatsEnabled:   false,
+				AutoBuyTreatsAmount:    1000,
+				AutoBuyTreatsWalk:      true,
+				AutoBuyTreatsFeedAfter: false,
+				MemoryMatchEnabled:     true,
 			},
 		},
 		Updates: UpdatesConfig{
@@ -692,6 +712,27 @@ func (c *Config) Normalize() {
 	} else {
 		c.Automation.HiveColor = strings.ToLower(strings.TrimSpace(c.Automation.HiveColor))
 	}
+	if c.Automation.HiveSlot == 0 {
+		c.Automation.HiveSlot = 1
+	}
+	if strings.TrimSpace(c.Automation.ConvertReturnMode) == "" {
+		c.Automation.ConvertReturnMode = "reset"
+	} else {
+		c.Automation.ConvertReturnMode = strings.ToLower(strings.TrimSpace(c.Automation.ConvertReturnMode))
+	}
+	if c.Automation.GatherMins == 0 {
+		c.Automation.GatherMins = 10
+	}
+	if strings.TrimSpace(c.Automation.SprinklerType) == "" {
+		c.Automation.SprinklerType = "auto"
+	} else {
+		c.Automation.SprinklerType = strings.ToLower(strings.TrimSpace(c.Automation.SprinklerType))
+	}
+	if strings.TrimSpace(c.Automation.LeftClickMode) == "" {
+		c.Automation.LeftClickMode = "hold_reengage"
+	} else {
+		c.Automation.LeftClickMode = strings.ToLower(strings.TrimSpace(c.Automation.LeftClickMode))
+	}
 	if strings.TrimSpace(c.Automation.FieldAnchor) == "" {
 		c.Automation.FieldAnchor = "center"
 	} else {
@@ -772,6 +813,9 @@ func (c *Config) Normalize() {
 	}
 	if strings.TrimSpace(c.Gameplay.Tools.AutoFeedTreat) == "" {
 		c.Gameplay.Tools.AutoFeedTreat = "Treat"
+	}
+	if c.Gameplay.Tools.AutoBuyTreatsAmount == 0 {
+		c.Gameplay.Tools.AutoBuyTreatsAmount = 1000
 	}
 	if strings.TrimSpace(c.Updates.Channel) == "" {
 		c.Updates.Channel = "alpha"
@@ -911,8 +955,29 @@ func (c Config) Validate() error {
 	default:
 		return fmt.Errorf("automation.hive_color must be one of blue, red, white, mixed; got %q", c.Automation.HiveColor)
 	}
+	if c.Automation.HiveSlot < 1 || c.Automation.HiveSlot > 6 {
+		return fmt.Errorf("automation.hive_slot must be in [1, 6], got %d", c.Automation.HiveSlot)
+	}
+	switch strings.ToLower(strings.TrimSpace(c.Automation.ConvertReturnMode)) {
+	case "reset", "walk":
+	default:
+		return fmt.Errorf("automation.convert_return_mode must be one of reset, walk; got %q", c.Automation.ConvertReturnMode)
+	}
+	if c.Automation.GatherMins < 1 || c.Automation.GatherMins > 60 {
+		return fmt.Errorf("automation.gather_mins must be in [1, 60], got %d", c.Automation.GatherMins)
+	}
 	if c.Automation.SprinklerSlot < 1 || c.Automation.SprinklerSlot > 7 {
 		return fmt.Errorf("automation.sprinkler_slot must be in [1, 7], got %d", c.Automation.SprinklerSlot)
+	}
+	switch strings.ToLower(strings.TrimSpace(c.Automation.SprinklerType)) {
+	case "auto", "supreme", "diamond", "golden", "silver", "basic":
+	default:
+		return fmt.Errorf("automation.sprinkler_type must be one of auto, supreme, diamond, golden, silver, basic; got %q", c.Automation.SprinklerType)
+	}
+	switch strings.ToLower(strings.TrimSpace(c.Automation.LeftClickMode)) {
+	case "hold_reengage", "rapid_click", "off":
+	default:
+		return fmt.Errorf("automation.left_click_mode must be one of hold_reengage, rapid_click, off; got %q", c.Automation.LeftClickMode)
 	}
 	switch strings.ToLower(strings.TrimSpace(c.Automation.FieldAnchor)) {
 	case "center", "top_left", "top_right", "bottom_left", "bottom_right":
@@ -973,6 +1038,9 @@ func (c Config) Validate() error {
 	}
 	if c.Gameplay.Tools.AutoFeedAmount < 1 || c.Gameplay.Tools.AutoFeedAmount > 10000 {
 		return fmt.Errorf("gameplay.tools.auto_feed_amount must be in [1, 10000], got %d", c.Gameplay.Tools.AutoFeedAmount)
+	}
+	if c.Gameplay.Tools.AutoBuyTreatsAmount < 1 || c.Gameplay.Tools.AutoBuyTreatsAmount > 10000000 {
+		return fmt.Errorf("gameplay.tools.auto_buy_treats_amount must be in [1, 10000000], got %d", c.Gameplay.Tools.AutoBuyTreatsAmount)
 	}
 	switch strings.ToLower(strings.TrimSpace(c.Updates.Channel)) {
 	case "alpha", "beta", "stable":

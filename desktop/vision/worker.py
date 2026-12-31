@@ -48,7 +48,7 @@ from desktop.vision.capture import (
     encode_preview_data_uri,
     mss_available,
 )
-from desktop.vision.detector import VisionDetector, inspect_onnx_models
+from desktop.vision.detector import VisionDetector, compute_auto_screen_profile, inspect_onnx_models
 from desktop.vision.gameplay import GameplayEngine, build_vision_health
 from desktop.vision.overlay import TransparentOverlay, should_display_overlay
 
@@ -463,6 +463,11 @@ class VisionWorker:
                 "active_capture_backend": "unavailable",
                 "capture_hint": "Capture backend not initialized.",
             }
+        pw = int(self._last_rect.client_w)
+        ph = int(self._last_rect.client_h)
+        if (pw <= 0 or ph <= 0) and self._last_frame is not None and getattr(self._last_frame, "ndim", 0) == 3:
+            ph, pw = int(self._last_frame.shape[0]), int(self._last_frame.shape[1])
+        screen_prof = compute_auto_screen_profile(pw, ph, self._last_rect.dpi)
         health = build_vision_health(
             onnx_loaded=self.detector.onnx_loaded,
             loaded_models=self.detector.loaded_models,
@@ -477,6 +482,10 @@ class VisionWorker:
             ai_gather_active=(self.gameplay.pattern_name == "ai_gather"),
             active_hive_mode=self.gameplay.ai_gather.hive_color,
             capture_hint=str(diag.get("capture_hint", "")),
+            macro_phase=str(self.gameplay.last_ai_guidance.get("macro_phase", "idle")),
+            player_zone=str(self.gameplay.last_ai_guidance.get("player_zone", "unknown")),
+            sprinkler_detected=bool(self.gameplay.last_ai_guidance.get("sprinkler_detected", False)),
+            screen_profile=str(screen_prof["label"]),
         )
         self.gameplay.set_vision_health(health)
         return health
@@ -579,6 +588,10 @@ class VisionWorker:
     ) -> dict[str, Any]:
         self.seq += 1
         health = self._collect_vision_health(len(objects))
+        ai_guidance = dict(self.gameplay.last_ai_guidance)
+        if ai_guidance.get("click_actions"):
+            ai_guidance["click_actions"] = list(ai_guidance["click_actions"])
+            self.gameplay.last_ai_guidance["click_actions"] = []
         payload: dict[str, Any] = {
             "type": "detections",
             "seq": self.seq,
@@ -589,7 +602,7 @@ class VisionWorker:
             "overlay_active": bool(self.overlay.enabled),
             "window": rect.to_dict(),
             "objects": objects,
-            "ai_guidance": dict(self.gameplay.last_ai_guidance),
+            "ai_guidance": ai_guidance,
             "vision_health": health,
             "gameplay": self.gameplay.snapshot(),
         }
@@ -626,11 +639,11 @@ class VisionWorker:
                 if "state" in msg:
                     self.state = str(msg["state"])
                     self.gameplay.set_state(self.state)
-                    hud_cal = bool(self._vision_cfg().get("hud_calibration_overlay", False))
                     if (
                         self.emergency_stopped
-                        or self.state in ("emergency_stopped", "paused_focus_loss")
-                        or (str(self.state or "").strip().lower() != "running" and not hud_cal)
+                        or str(self.state or "").strip().lower() in ("emergency_stopped", "paused_focus_loss")
+                        or not self.overlay.enabled
+                        or not self._last_rect.is_focused
                     ):
                         self.overlay.clear()
             elif mtype == "gameplay_action":
@@ -660,11 +673,11 @@ class VisionWorker:
                 self.state = str(msg.get("state", self.state))
                 self.emergency_stopped = bool(msg.get("emergency_stopped", self.emergency_stopped))
                 self.gameplay.set_state(self.state)
-                hud_cal = bool(self._vision_cfg().get("hud_calibration_overlay", False))
                 if (
                     self.emergency_stopped
-                    or self.state in ("emergency_stopped", "paused_focus_loss")
-                    or (str(self.state or "").strip().lower() != "running" and not hud_cal)
+                    or str(self.state or "").strip().lower() in ("emergency_stopped", "paused_focus_loss")
+                    or not self.overlay.enabled
+                    or not self._last_rect.is_focused
                 ):
                     self.overlay.clear()
             elif mtype == "emergency_stop":
@@ -697,6 +710,7 @@ class VisionWorker:
                 detections = self.detector.detect(
                     frame,
                     screen_regions=self._screen_regions(),
+                    dpi=rect.dpi,
                 )
                 det_dicts = [d.to_dict() for d in detections]
                 self.gameplay.process_frame(
@@ -725,6 +739,7 @@ class VisionWorker:
                     hud_regions=self._screen_regions(),
                     hud_calibration=hud_cal,
                     hive_mode=self.gameplay.ai_gather.hive_color,
+                    macro_phase=str(self.gameplay.last_ai_guidance.get("macro_phase", "")),
                     state=self.state,
                     emergency_stopped=self.emergency_stopped,
                 )

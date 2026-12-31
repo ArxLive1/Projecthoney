@@ -28,7 +28,7 @@ func TestRemoteDashboardAuthCookieControlRateLimitAndShutdown(t *testing.T) {
 		GetSummary: func() Summary {
 			return Summary{
 				App:            "Projecthoney Desktop",
-				Version:        "0.8.1-alpha",
+				Version:        "0.8.2-alpha",
 				Credits:        "ARX",
 				State:          "running",
 				HiveMode:       "blue",

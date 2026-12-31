@@ -600,7 +600,7 @@ def test_worker_hello_models_and_gameplay_action_roundtrip(tmp_path: Path) -> No
     )
     try:
         hello = worker._hello_payload()
-        assert hello["version"] == "0.8.1-alpha"
+        assert hello["version"] == "0.8.2-alpha"
         assert isinstance(hello["models"], list)
         assert hello["models"][0]["name"] == "missing.onnx"
         assert hello["models"][0]["exists"] is False

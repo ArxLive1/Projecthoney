@@ -15,6 +15,7 @@ type Callbacks struct {
 	OnEmergencyStop func()
 	OnTogglePause   func()
 	OnToggleOverlay func()
+	OnConflicts     func([]string)
 	OnLog           func(level, msg string)
 }
 

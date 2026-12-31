@@ -1,11 +1,11 @@
-// Projecthoney Desktop — Frontend Control Logic (v0.8.1-alpha)
+// Projecthoney Desktop — Frontend Control Logic (v0.8.2-alpha)
 // Created & Credited to ARX
 // SPDX-License-Identifier: MIT
 
 (() => {
   'use strict';
 
-  const APP_VERSION = '0.8.1-alpha';
+  const APP_VERSION = '0.8.2-alpha';
 
   const KEYBIND_DEFS = [
     { key: 'emergency_stop', label: 'Emergency Stop' },
@@ -183,6 +183,7 @@
       open_gui_on_start: true,
       always_on_top: false,
       compact_mode: true,
+      minimize_on_start: true,
       window_width: 720,
       window_height: 500,
     },
@@ -201,7 +202,7 @@
     },
     safety: {
       pause_on_focus_loss: true,
-      auto_resume_on_focus: false,
+      auto_resume_on_focus: true,
       release_inputs_on_pause: true,
       current_session_only: true,
       shift_lock_guard: true,
@@ -231,6 +232,9 @@
     },
     automation: {
       field: 'Pine Tree',
+      hive_slot: 1,
+      convert_return_mode: 'reset',
+      gather_mins: 10,
       bee_count: 45,
       pattern: 'ai_gather',
       hive_color: 'blue',
@@ -239,9 +243,11 @@
       haste_compensation: true,
       custom_pattern_dsl: '',
       mouse_hold_gather: true,
+      left_click_mode: 'hold_reengage',
       seek_detected_tokens: true,
       auto_sprinkler: true,
       sprinkler_slot: 1,
+      sprinkler_type: 'auto',
       drift_compensation: true,
       field_anchor: 'center',
       max_drift_studs: 18,
@@ -347,6 +353,10 @@
         auto_feed_treat: 'Treat',
         auto_feed_amount: 50,
         auto_feed_grid_view: true,
+        auto_buy_treats_enabled: false,
+        auto_buy_treats_amount: 1000,
+        auto_buy_treats_walk: true,
+        auto_buy_treats_feed_after: false,
         memory_match_enabled: true,
       },
     },
@@ -380,6 +390,10 @@
   let latestStatus = null;
   let latestAuthStatus = { configured: false, unlocked: true, username: '', lock_on_startup: true, storage_path: '' };
   let latestDiagnostics = null;
+  let latestDiagBundle = null;
+  let autoSaveTimer = null;
+  let autoSaveInFlight = false;
+  let autoSavePendingSource = null;
   let latestUpdateInfo = null;
   let latestWikiSync = null;
   let latestRemoteDash = null;
@@ -970,7 +984,90 @@
     }
   }
 
+  function isAuthLocked() {
+    return Boolean(latestAuthStatus && latestAuthStatus.configured && !latestAuthStatus.unlocked);
+  }
+
+  function hasInvalidNumberInForms() {
+    const inputs = document.querySelectorAll('#panel-gather input[type="number"], #panel-timers input[type="number"], #panel-vision input[type="number"], #settings-form input[type="number"]');
+    for (const el of inputs) {
+      if (el.disabled) continue;
+      if (el.value === '' || !Number.isFinite(Number(el.value)) || !el.checkValidity()) return true;
+    }
+    return false;
+  }
+
+  function scheduleAutoSaveConfig(source = 'settings') {
+    if (isAuthLocked() || capturingKey) return;
+    if (autoSaveTimer) clearTimeout(autoSaveTimer);
+    autoSavePendingSource = source;
+    autoSaveTimer = setTimeout(async () => {
+      autoSaveTimer = null;
+      if (isAuthLocked() || capturingKey || hasInvalidNumberInForms()) return;
+      if (autoSaveInFlight) {
+        scheduleAutoSaveConfig(autoSavePendingSource || source);
+        return;
+      }
+      const src = autoSavePendingSource || source;
+      autoSavePendingSource = null;
+      autoSaveInFlight = true;
+      try {
+        await saveConfigObject(collectFullConfig(), src);
+      } catch (err) {
+        appendLocalLog('warn', `Auto-save failed: ${err.message}`);
+      } finally {
+        autoSaveInFlight = false;
+      }
+    }, 300);
+  }
+
+  function detectInternalKeybindConflicts(kb) {
+    const map = new Map();
+    const binds = kb && typeof kb === 'object' ? kb : {};
+    KEYBIND_DEFS.forEach(({ key, label }) => {
+      const raw = String(binds[key] || '').trim();
+      if (!raw) return;
+      const norm = raw.toLowerCase();
+      if (!map.has(norm)) map.set(norm, { display: raw, labels: [] });
+      map.get(norm).labels.push(label);
+    });
+    const out = [];
+    map.forEach(({ display, labels }) => {
+      if (labels.length > 1) out.push(`Duplicate ${display}: ${labels.join(' & ')}`);
+    });
+    return out;
+  }
+
+  function renderKeybindConflicts(externalConflicts) {
+    const ext = Array.isArray(externalConflicts)
+      ? externalConflicts
+      : (Array.isArray(latestStatus?.hotkey_conflicts) ? latestStatus.hotkey_conflicts : []);
+    const all = [...detectInternalKeybindConflicts(currentConfig.keybinds), ...ext.filter(Boolean).map(String)];
+    const banner = byId('keybind-conflict-banner');
+    if (banner) {
+      if (all.length === 0) {
+        banner.hidden = true;
+        banner.textContent = '';
+      } else {
+        banner.dataset.kind = 'warn';
+        banner.textContent = `Keybind notice: ${all.join(' · ')}`;
+        banner.hidden = false;
+      }
+    }
+    const pill = byId('hdr-keybind-warn');
+    if (pill) {
+      if (all.length === 0) {
+        pill.hidden = true;
+      } else {
+        pill.hidden = false;
+        pill.textContent = all.length === 1 ? '1 Keybind Conflict' : `${all.length} Keybind Conflicts`;
+        pill.title = all.join(' · ');
+      }
+    }
+  }
+
   async function saveConfigObject(cfg, source = 'settings') {
+    if (autoSaveTimer) { clearTimeout(autoSaveTimer); autoSaveTimer = null; }
     const res = await apiFetch('/api/config', { method: 'POST', body: JSON.stringify(cfg) });
     currentConfig = mergeConfig(res && res.config ? res.config : cfg);
     setDirtyFlag('settings', false);
@@ -1065,6 +1162,7 @@
       if (!capturingKey) return;
       event.preventDefault();
       event.stopPropagation();
+      event.stopImmediatePropagation();
       if (event.key === 'Escape') {
         const canceledKey = capturingKey.key;
         stopKeyCapture();
@@ -1080,7 +1178,9 @@
       capturingKey = null;
       setDirtyFlag('settings', true);
       syncHotkeyBadges();
-      showBanner('settings-feedback', `Updated "${key}" to ${mapped}. Save to persist to config.json.`, 'ok');
+      renderKeybindConflicts();
+      scheduleAutoSaveConfig('settings');
+      showBanner('settings-feedback', `Updated "${key}" to ${mapped}. Auto-saving to config.json…`, 'ok');
     },
     { capture: true }
   );
@@ -2068,7 +2168,7 @@
     });
     if (autoSelectFirst && activeAnimCat !== 'all') {
       const first = ANIM_LIST.find((a) => a.cat === activeAnimCat);
-      if (first) { if (sel) sel.value = first.id; applyAppearance(readAppearanceFromDOM()); setDirtyFlag('settings', true); }
+      if (first) { if (sel) sel.value = first.id; applyAppearance(readAppearanceFromDOM()); setDirtyFlag('settings', true); scheduleAutoSaveConfig('settings'); }
     }
   }
 
@@ -2295,6 +2395,12 @@
       if (pwEl) pwEl.value = String(auto.pattern_width ?? 5);
       const msEl = byId('gather-move-speed');
       if (msEl) msEl.value = String(auto.move_speed ?? 28.0);
+      const hsEl = byId('gather-hive-slot');
+      if (hsEl) hsEl.value = String(clamp(auto.hive_slot ?? 1, 1, 6));
+      const rmEl = byId('gather-return-mode');
+      if (rmEl) rmEl.value = auto.convert_return_mode === 'walk' ? 'walk' : 'reset';
+      const gmEl = byId('gather-mins');
+      if (gmEl) gmEl.value = String(clamp(auto.gather_mins ?? 10, 1, 60));
       setSwitchChecked(byId('gather-haste-comp'), auto.haste_compensation);
       setSwitchChecked(byId('cfg-mouse-gather'), auto.mouse_hold_gather);
       setSwitchChecked(byId('cfg-seek-tokens'), auto.seek_detected_tokens);
@@ -2311,6 +2417,10 @@
 
       const spEl = byId('ai-sprinkler-slot');
       if (spEl) spEl.value = String(clamp(auto.sprinkler_slot ?? 1, 1, 7));
+      const stEl = byId('ai-sprinkler-type');
+      if (stEl) stEl.value = ['auto', 'supreme', 'diamond', 'golden', 'silver', 'basic'].includes(auto.sprinkler_type) ? auto.sprinkler_type : 'auto';
+      const lcmEl = byId('cfg-left-click-mode');
+      if (lcmEl) lcmEl.value = ['hold_reengage', 'rapid_click', 'off'].includes(auto.left_click_mode) ? auto.left_click_mode : 'hold_reengage';
       const ancEl = byId('ai-field-anchor');
       if (ancEl) ancEl.value = auto.field_anchor || 'center';
       const drEl = byId('ai-max-drift');
@@ -2337,6 +2447,11 @@
       const fAmt = byId('tool-feed-amount');
       if (fAmt) fAmt.value = String(tools.auto_feed_amount ?? 50);
       setSwitchChecked(byId('tool-feed-grid-view'), tools.auto_feed_grid_view);
+      setSwitchChecked(byId('tool-buy-treats-enabled'), Boolean(tools.auto_buy_treats_enabled));
+      const btAmt = byId('tool-buy-treats-amount');
+      if (btAmt) btAmt.value = String(Math.round(clamp(tools.auto_buy_treats_amount ?? 1000, 1, 10000000)));
+      setSwitchChecked(byId('tool-buy-treats-walk'), tools.auto_buy_treats_walk !== false);
+      setSwitchChecked(byId('tool-buy-treats-feed'), Boolean(tools.auto_buy_treats_feed_after));
       setSwitchChecked(byId('tool-mm-enabled'), tools.memory_match_enabled);
       setText('route-cost-readout', `Hive → ${auto.field || 'Pine Tree'}`);
     }
@@ -2386,7 +2501,9 @@
       setSwitchChecked(byId('hdr-always-on-top'), Boolean(cfg.app.always_on_top));
       setSwitchChecked(byId('cfg-always-on-top'), Boolean(cfg.app.always_on_top));
       setSwitchChecked(byId('cfg-compact-mode'), cfg.app.compact_mode !== false);
+      setSwitchChecked(byId('cfg-minimize-on-start'), cfg.app.minimize_on_start !== false);
       setSwitchChecked(byId('cfg-pause-focus'), cfg.safety.pause_on_focus_loss);
+      renderKeybindConflicts();
       setSwitchChecked(byId('cfg-auto-resume'), cfg.safety.auto_resume_on_focus);
       setSwitchChecked(byId('cfg-release-pause'), cfg.safety.release_inputs_on_pause);
       setSwitchChecked(byId('cfg-current-session-only'), cfg.safety.current_session_only);
@@ -2499,8 +2616,12 @@
     cfg.automation.pattern = byId('gather-pattern')?.value || 'ai_gather';
     cfg.automation.pattern_width = Math.round(clamp(byId('gather-pattern-width')?.value ?? 5, 1, 20));
     cfg.automation.move_speed = clamp(byId('gather-move-speed')?.value ?? 28.0, 1, 100);
+    cfg.automation.hive_slot = Math.round(clamp(byId('gather-hive-slot')?.value ?? 1, 1, 6));
+    cfg.automation.convert_return_mode = byId('gather-return-mode')?.value === 'walk' ? 'walk' : 'reset';
+    cfg.automation.gather_mins = Math.round(clamp(byId('gather-mins')?.value ?? 10, 1, 60));
     cfg.automation.haste_compensation = Boolean(byId('gather-haste-comp')?.checked);
     cfg.automation.mouse_hold_gather = Boolean(byId('cfg-mouse-gather')?.checked);
+    cfg.automation.left_click_mode = byId('cfg-left-click-mode')?.value || 'hold_reengage';
     cfg.automation.seek_detected_tokens = Boolean(byId('cfg-seek-tokens')?.checked);
     cfg.automation.eco_mode = Boolean(byId('ai-eco-mode')?.checked);
     cfg.automation.loot_mode = Boolean(byId('ai-loot-mode')?.checked);
@@ -2510,6 +2631,7 @@
     cfg.automation.hazard_dodge = Boolean(byId('ai-hazard-dodge')?.checked);
     cfg.automation.auto_sprinkler = Boolean(byId('ai-auto-sprinkler')?.checked);
     cfg.automation.sprinkler_slot = Math.round(clamp(byId('ai-sprinkler-slot')?.value ?? 1, 1, 7));
+    cfg.automation.sprinkler_type = byId('ai-sprinkler-type')?.value || 'auto';
     cfg.automation.drift_compensation = Boolean(byId('ai-drift-comp')?.checked);
     cfg.automation.field_anchor = byId('ai-field-anchor')?.value || 'center';
     cfg.automation.max_drift_studs = Math.round(clamp(byId('ai-max-drift')?.value ?? 18, 4, 60));
@@ -2543,6 +2665,10 @@
       auto_feed_treat: byId('tool-feed-treat')?.value || 'Treat',
       auto_feed_amount: Math.round(clamp(byId('tool-feed-amount')?.value ?? 50, 1, 10000)),
       auto_feed_grid_view: Boolean(byId('tool-feed-grid-view')?.checked),
+      auto_buy_treats_enabled: Boolean(byId('tool-buy-treats-enabled')?.checked),
+      auto_buy_treats_amount: Math.round(clamp(byId('tool-buy-treats-amount')?.value ?? 1000, 1, 10000000)),
+      auto_buy_treats_walk: Boolean(byId('tool-buy-treats-walk')?.checked),
+      auto_buy_treats_feed_after: Boolean(byId('tool-buy-treats-feed')?.checked),
       memory_match_enabled: Boolean(byId('tool-mm-enabled')?.checked),
     };
 
@@ -2596,6 +2722,7 @@
     cfg.app.open_gui_on_start = Boolean(byId('cfg-open-gui')?.checked);
     cfg.app.always_on_top = Boolean(byId('cfg-always-on-top')?.checked);
     cfg.app.compact_mode = byId('cfg-compact-mode') ? Boolean(byId('cfg-compact-mode').checked) : true;
+    cfg.app.minimize_on_start = byId('cfg-minimize-on-start') ? Boolean(byId('cfg-minimize-on-start').checked) : true;
     cfg.app.window_width = Math.round(clamp(byId('cfg-win-width')?.value ?? 720, 520, 2560));
     cfg.app.window_height = Math.round(clamp(byId('cfg-win-height')?.value ?? 500, 380, 1600));
     cfg.app.port = Math.round(clamp(byId('cfg-app-port')?.value ?? 8787, 1024, 65535));
@@ -2994,6 +3121,7 @@
     const tools = gp.tools || {};
     if (tools.auto_jelly_result) setText('tool-jelly-result', String(tools.auto_jelly_result));
     if (tools.auto_feed_result) setText('tool-feed-result', String(tools.auto_feed_result));
+    if (tools.auto_buy_treats_result) setText('tool-buy-treats-result', String(tools.auto_buy_treats_result));
     if (tools.memory_match_pairs) {
       const pairs = tools.memory_match_pairs;
       setText('tool-mm-result', Array.isArray(pairs) ? `${pairs.length} pairs matched.` : String(pairs));
@@ -3248,6 +3376,43 @@
       ovPill.dataset.ok = ovOn ? 'true' : 'warn';
       ovPill.textContent = ovOn ? 'Overlay: Active' : 'Overlay: Off';
     }
+
+    const phasePill = byId('dash-macro-phase');
+    if (phasePill) {
+      const rawPhase = String(input.macro_phase || ag.macro_phase || 'idle').toLowerCase();
+      const fieldName = currentConfig.automation.field || 'Field';
+      const phaseMap = {
+        idle: 'Idle',
+        orient: 'Orienting',
+        travel_to_field: `Travel to ${fieldName}`,
+        place_sprinkler: 'Place Sprinkler',
+        gather: 'Gather',
+        return_to_hive: 'Return to Hive',
+        make_honey: 'Make Honey',
+        buy_treats: 'Buy Treats',
+      };
+      const label = phaseMap[rawPhase] || rawPhase.replace(/_/g, ' ');
+      phasePill.textContent = `Phase: ${label}`;
+      phasePill.dataset.ok =
+        rawPhase === 'gather' || rawPhase === 'place_sprinkler' || rawPhase === 'travel_to_field'
+          ? 'true'
+          : rawPhase === 'idle'
+            ? 'false'
+            : 'warn';
+    }
+    const zonePill = byId('dash-player-zone');
+    if (zonePill) {
+      const rawZone = String(input.player_zone || ag.player_zone || 'unknown').toLowerCase();
+      const zoneLabel = rawZone === 'in_field' ? 'In Field' : rawZone === 'hive_hub' ? 'Hive Hub' : 'Unknown';
+      zonePill.textContent = `Screen: ${zoneLabel}`;
+      zonePill.dataset.ok = rawZone === 'in_field' ? 'true' : rawZone === 'hive_hub' ? 'warn' : 'false';
+    }
+    const spStatusPill = byId('dash-sprinkler-status');
+    if (spStatusPill) {
+      const spActive = Boolean(input.sprinkler_detected || ag.sprinkler_detected || input.sprinkler_placed);
+      spStatusPill.textContent = spActive ? 'Sprinkler: Active' : 'Sprinkler: Ready';
+      spStatusPill.dataset.ok = spActive ? 'true' : 'false';
+    }
   }
 
   function renderVisionHealth(vh, snap) {
@@ -3281,6 +3446,7 @@
       ovPill.dataset.ok = h.overlay_active ? 'true' : 'false';
       ovPill.textContent = `Overlay: ${h.overlay_backend || 'auto'}`;
     }
+    setText('vis-screen-profile', String(h.screen_profile || h.resolution_label || '—'));
   }
 
   function renderPreviewFrame(dataUri) {
@@ -3401,9 +3567,79 @@
     }
   }
 
+  async function fetchDiagBundle() {
+    const res = await apiFetch('/api/diagnostics/bundle', { method: 'GET' });
+    if (!res || !res.code) throw new Error('No diagnostic bundle returned.');
+    latestDiagBundle = res;
+    const box = byId('troubleshoot-code-box');
+    if (box) box.value = res.code;
+    return res;
+  }
+
+  async function copyTroubleshootCode() {
+    try {
+      const res = await fetchDiagBundle();
+      try {
+        await navigator.clipboard.writeText(res.code);
+        showBanner('doctor-feedback', 'Copied redacted PH-DIAG code to clipboard. Share it with ARX or paste into a GitHub Issue.', 'ok');
+      } catch {
+        const box = byId('troubleshoot-code-box');
+        if (box) { box.focus(); box.select(); }
+        showBanner('doctor-feedback', 'PH-DIAG code generated and selected — press Ctrl+C to copy.', 'warn');
+      }
+    } catch (err) {
+      showBanner('doctor-feedback', `Could not generate PH-DIAG code: ${err.message}`, 'error');
+    }
+  }
+
+  async function sendGithubIssueWithDiag() {
+    try {
+      const res = latestDiagBundle && latestDiagBundle.github_issue_url
+        ? latestDiagBundle
+        : await fetchDiagBundle();
+      const box = byId('troubleshoot-code-box');
+      if (box && res.code) box.value = res.code;
+      if (!res.github_issue_url) throw new Error('No GitHub Issue URL returned.');
+      await apiFetch('/api/ui/open-url', {
+        method: 'POST',
+        body: JSON.stringify({ url: res.github_issue_url }),
+      });
+      showBanner('doctor-feedback', 'Opened pre-filled GitHub Issue to ARX with your redacted PH-DIAG code.', 'ok');
+    } catch (err) {
+      showBanner('doctor-feedback', `Could not open GitHub Issue: ${err.message}`, 'error');
+    }
+  }
+
+  async function decodeTroubleshootCode() {
+    const input = byId('troubleshoot-decode-input');
+    const out = byId('troubleshoot-decode-output');
+    const code = (input?.value || '').trim();
+    if (!code) {
+      showBanner('doctor-feedback', 'Paste a PH-DIAG-v1-... code first.', 'warn');
+      return;
+    }
+    try {
+      const res = await apiFetch('/api/diagnostics/decode', {
+        method: 'POST',
+        body: JSON.stringify({ code }),
+      });
+      if (out) {
+        out.textContent = JSON.stringify(res && res.decoded !== undefined ? res.decoded : res, null, 2);
+        out.hidden = false;
+      }
+      showBanner('doctor-feedback', 'Decoded troubleshoot code locally (read-only).', 'ok');
+    } catch (err) {
+      if (out) { out.textContent = ''; out.hidden = true; }
+      showBanner('doctor-feedback', `Decode failed: ${err.message}`, 'error');
+    }
+  }
+
   function renderStatus(snap) {
     if (!snap || typeof snap !== 'object') return;
     latestStatus = snap;
+
+    const estopBanner = byId('estop-relaunch-banner');
+    if (estopBanner) estopBanner.hidden = snap.emergency_stopped !== true;
 
     const stateKey = snap.state || 'idle';
     const meta = STATE_META[stateKey] || { label: stateKey, symbol: '●' };
@@ -3483,6 +3719,7 @@
     setText('vis-det-count', String(detections.length));
 
     if (snap.auth_status) renderAuthStatus(snap.auth_status);
+    renderKeybindConflicts(snap.hotkey_conflicts);
     renderAITelemetry(snap);
     renderVisionHealth(snap.vision_health, snap);
     renderPreviewFrame(snap.preview_frame || snap.gameplay?.preview_frame);
@@ -3679,6 +3916,12 @@
     byId('btn-start')?.addEventListener('click', () => sendControl({ action: 'start' }));
     byId('btn-pause')?.addEventListener('click', () => sendControl({ action: 'pause' }));
     byId('btn-resume')?.addEventListener('click', () => sendControl({ action: 'resume' }));
+    byId('btn-relaunch-after-estop')?.addEventListener('click', () => sendControl({ action: 'relaunch' }));
+    byId('hdr-keybind-warn')?.addEventListener('click', () => {
+      const settingsTab = byId('tab-btn-settings');
+      if (settingsTab) selectTab(settingsTab, { focus: false, scroll: true });
+      byId('keybinds-heading')?.scrollIntoView({ behavior: prefersReducedMotion ? 'auto' : 'smooth', block: 'start' });
+    });
     byId('btn-estop')?.addEventListener('click', triggerEmergencyStop);
     byId('btn-estop-header')?.addEventListener('click', triggerEmergencyStop);
     byId('btn-locate-window')?.addEventListener('click', locateWindowNow);
@@ -3858,6 +4101,33 @@
         setText('tool-feed-result', `Error: ${err.message}`);
       }
     });
+    byId('buy-treats-chips')?.addEventListener('click', (e) => {
+      const chip = e.target instanceof Element ? e.target.closest('button[data-treat-qty]') : null;
+      if (!chip) return;
+      const amtEl = byId('tool-buy-treats-amount');
+      if (amtEl) {
+        amtEl.value = String(Math.round(clamp(chip.dataset.treatQty ?? 1000, 1, 10000000)));
+        setDirtyFlag('gather', true);
+        scheduleAutoSaveConfig('gather');
+      }
+    });
+    byId('btn-buy-treats-now')?.addEventListener('click', async () => {
+      const amount = Math.round(clamp(byId('tool-buy-treats-amount')?.value ?? 1000, 1, 10000000));
+      const walk_from_hive = Boolean(byId('tool-buy-treats-walk')?.checked);
+      const feed_after = Boolean(byId('tool-buy-treats-feed')?.checked);
+      try {
+        await sendGameplayAction('buy_treats', {
+          amount,
+          walk_from_hive,
+          feed_after,
+          treat_name: 'Treat',
+          run_now: true,
+        });
+        setText('tool-buy-treats-result', `Queued buy_treats: ${amount.toLocaleString()} Treats${feed_after ? ' + feed after' : ''}.`);
+      } catch (err) {
+        setText('tool-buy-treats-result', `Error: ${err.message}`);
+      }
+    });
     byId('btn-solve-mm')?.addEventListener('click', async () => {
       try {
         await sendGameplayAction('solve_memory_match', { grid_shape: [4, 4] });
@@ -3870,8 +4140,9 @@
     const gatherPanel = byId('panel-gather');
     if (gatherPanel) {
       gatherPanel.addEventListener('change', (e) => {
-        if (e.target && e.target.id !== 'preset-select' && e.target.id !== 'preset-name-input') {
+        if (e.target && e.target.id !== 'preset-select' && e.target.id !== 'preset-name-input' && e.target.type !== 'file') {
           setDirtyFlag('gather', true);
+          scheduleAutoSaveConfig('gather');
         }
       });
     }
@@ -3885,7 +4156,10 @@
     const timersPanel = byId('panel-timers');
     if (timersPanel) {
       timersPanel.addEventListener('change', (e) => {
-        if (e.target && !e.target.dataset.role) setDirtyFlag('timers', true);
+        if (e.target && !e.target.dataset.role) {
+          setDirtyFlag('timers', true);
+          scheduleAutoSaveConfig('timers');
+        }
       });
     }
     byId('btn-save-timers')?.addEventListener('click', async () => {
@@ -3911,13 +4185,20 @@
         setText(labelId, Number(slider.value).toFixed(2));
         setRangeProgress(slider);
       });
+      slider.addEventListener('change', () => {
+        setDirtyFlag('vision', true);
+        scheduleAutoSaveConfig('vision');
+      });
     };
     wireRange('vis-conf-slider', 'vis-conf-val');
     wireRange('vis-iou-slider', 'vis-iou-val');
     wireRange('vis-opacity-slider', 'vis-opacity-val');
 
-    ['vis-target-fps', 'vis-capture-source', 'vis-capture-mode', 'vis-model-path', 'vis-hybrid-switch', 'vis-hud-cal-switch', 'vis-live-preview-switch'].forEach((id) => {
-      byId(id)?.addEventListener('change', () => setDirtyFlag('vision', true));
+    ['vis-target-fps', 'vis-capture-source', 'vis-capture-mode', 'vis-model-path', 'vis-hybrid-switch', 'vis-hud-cal-switch'].forEach((id) => {
+      byId(id)?.addEventListener('change', () => {
+        setDirtyFlag('vision', true);
+        scheduleAutoSaveConfig('vision');
+      });
     });
     byId('vis-live-preview-switch')?.addEventListener('change', async (e) => {
       const cfg = deepClone(currentConfig);
@@ -3938,6 +4219,7 @@
       currentConfig.vision.overlay_enabled = enabled;
       setSwitchChecked(byId('quick-overlay-switch'), enabled);
       sendControl({ action: 'set_overlay', overlay_enabled: enabled });
+      scheduleAutoSaveConfig('vision');
     });
     byId('vision-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -3957,6 +4239,9 @@
     byId('btn-run-diagnostics')?.addEventListener('click', runDiagnosticsCheck);
     byId('btn-autofix-all')?.addEventListener('click', () => applyDiagnosticFix('fix_all', 'All Fixable Issues'));
     byId('btn-copy-diagnostics')?.addEventListener('click', copyDiagnosticReport);
+    byId('btn-copy-troubleshoot-code')?.addEventListener('click', copyTroubleshootCode);
+    byId('btn-send-github-issue')?.addEventListener('click', sendGithubIssueWithDiag);
+    byId('btn-decode-troubleshoot')?.addEventListener('click', decodeTroubleshootCode);
 
     // Header Account Chip & Password Visibility Toggles
     byId('btn-account-header')?.addEventListener('click', async () => {
@@ -4076,7 +4361,12 @@
     const settingsForm = byId('settings-form');
     if (settingsForm) {
       settingsForm.addEventListener('input', () => setDirtyFlag('settings', true));
-      settingsForm.addEventListener('change', () => setDirtyFlag('settings', true));
+      settingsForm.addEventListener('change', (e) => {
+        const t = e.target;
+        if (t instanceof Element && (t.getAttribute('type') === 'file' || t.closest('#local-account-section'))) return;
+        setDirtyFlag('settings', true);
+        scheduleAutoSaveConfig('settings');
+      });
     }
     byId('btn-save-config')?.addEventListener('click', async () => {
       hideBanner('settings-feedback');
@@ -4102,6 +4392,7 @@
       currentConfig.app.always_on_top = enabled;
       setSwitchChecked(byId(otherId), enabled);
       sendControl({ action: 'set_always_on_top', always_on_top: enabled });
+      scheduleAutoSaveConfig('settings');
     };
     byId('hdr-always-on-top')?.addEventListener('change', (e) => toggleAlwaysOnTop(e.target.checked, 'cfg-always-on-top'));
     byId('cfg-always-on-top')?.addEventListener('change', (e) => toggleAlwaysOnTop(e.target.checked, 'hdr-always-on-top'));
@@ -4117,7 +4408,8 @@
       setSwitchChecked(byId('cfg-compact-mode'), true);
       document.documentElement.dataset.compact = 'true';
       setDirtyFlag('settings', true);
-      showBanner('settings-feedback', 'Preset set to Revo Size (720×500, compact). Click Save to config.json to persist.', 'ok');
+      scheduleAutoSaveConfig('settings');
+      showBanner('settings-feedback', 'Preset set to Revo Size (720×500, compact). Auto-saving to config.json…', 'ok');
     });
 
     byId('btn-sync-wiki')?.addEventListener('click', syncWikiNow);
@@ -4127,15 +4419,25 @@
       setDirtyFlag('settings', true);
     };
     const bindSliderUI = (id, valId, lo, hi, fmt) => {
-      byId(id)?.addEventListener('input', (e) => {
+      const el = byId(id);
+      if (!el) return;
+      el.addEventListener('input', (e) => {
         setText(valId, fmt(clamp(e.target.value, lo, hi)));
         setRangeProgress(e.target);
         previewUI();
       });
+      el.addEventListener('change', () => scheduleAutoSaveConfig('settings'));
     };
 
     byId('cfg-ui-theme')?.addEventListener('change', previewUI);
     byId('cfg-ui-font-vibe')?.addEventListener('change', previewUI);
+    byId('btn-reset-font-vibe')?.addEventListener('click', () => {
+      const fvEl = byId('cfg-ui-font-vibe');
+      if (fvEl) fvEl.value = 'clean_sans';
+      document.documentElement.dataset.fontVibe = 'clean_sans';
+      previewUI();
+      scheduleAutoSaveConfig('settings');
+    });
     byId('cfg-ui-anim-bg')?.addEventListener('change', previewUI);
     byId('cfg-ui-auto-accent')?.addEventListener('change', previewUI);
     byId('cfg-ui-translucent-cards')?.addEventListener('change', previewUI);
@@ -4159,6 +4461,7 @@
       if (ca) ca.value = normalizeHex(btn.dataset.accent, '#f59e0b');
       setSwitchChecked(byId('cfg-ui-auto-accent'), false);
       previewUI();
+      scheduleAutoSaveConfig('settings');
     });
 
     byId('anim-cat-pills')?.addEventListener('click', (e) => {
@@ -4176,6 +4479,7 @@
       const next = pool[(pool.indexOf(cur) + 1) % pool.length];
       if (sel) sel.value = next;
       previewUI();
+      scheduleAutoSaveConfig('settings');
     });
     byId('btn-toggle-anim-motion')?.addEventListener('click', () => {
       motionPaused = !motionPaused;
@@ -4230,7 +4534,53 @@
       else if (typeof reducedMotionMq.addListener === 'function') reducedMotionMq.addListener(onRmChange);
     }
 
+    window.addEventListener('keydown', (e) => {
+      if (capturingKey || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target;
+      if (target instanceof Element && target.closest('input, textarea, select, [contenteditable]')) return;
+      const pressed = formatCapturedKey(e).toLowerCase();
+      if (!pressed) return;
+      const kb = currentConfig.keybinds || {};
+      const pauseKey = String(kb.toggle_pause || 'F1').toLowerCase();
+      const overlayKey = String(kb.toggle_overlay || 'F2').toLowerCase();
+      const stopKey = String(kb.emergency_stop || 'F3').toLowerCase();
+      if (pressed === stopKey) {
+        e.preventDefault();
+        triggerEmergencyStop();
+      } else if (pressed === pauseKey) {
+        e.preventDefault();
+        if (latestStatus?.emergency_stopped === true || latestStatus?.state === 'emergency_stopped') {
+          sendControl({ action: 'relaunch' });
+        } else {
+          sendControl({ action: 'toggle_pause' });
+        }
+      } else if (pressed === overlayKey) {
+        e.preventDefault();
+        const cur = typeof latestStatus?.overlay_active === 'boolean'
+          ? latestStatus.overlay_active
+          : Boolean(currentConfig.vision.overlay_enabled);
+        const next = !cur;
+        currentConfig.vision.overlay_enabled = next;
+        setSwitchChecked(byId('quick-overlay-switch'), next);
+        setSwitchChecked(byId('vis-overlay-switch'), next);
+        sendControl({ action: 'set_overlay', overlay_enabled: next });
+      }
+    });
+
     byId('btn-remote-dash-apply')?.addEventListener('click', applyRemoteDash);
+    byId('btn-copy-remote-url')?.addEventListener('click', async () => {
+      const url = ((latestRemoteDash && latestRemoteDash.url) || byId('remote-dash-url')?.textContent || '').trim();
+      if (!url || url === '—' || !/^https?:\/\//i.test(url)) {
+        showBanner('remote-dash-feedback', 'Remote Dashboard is not running yet — turn it ON and click Apply & Save first.', 'warn');
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(url);
+        showBanner('remote-dash-feedback', `Copied Remote Dashboard link: ${url}`, 'ok');
+      } catch {
+        showBanner('remote-dash-feedback', `Open this link in your phone/tablet browser: ${url}`, 'warn');
+      }
+    });
   }
 
   function disableBrowserisms() {

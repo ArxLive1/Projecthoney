@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -45,6 +46,7 @@ var (
 	user32DLL         = syscall.NewLazyDLL("user32.dll")
 	procSendInput     = user32DLL.NewProc("SendInput")
 	procMapVirtualKey = user32DLL.NewProc("MapVirtualKeyW")
+	procSetCursorPos  = user32DLL.NewProc("SetCursorPos")
 )
 
 type keyTrack struct {
@@ -205,6 +207,27 @@ func (b *Win32Backend) MouseUp(button string) error {
 	delete(b.mouseDown, btn)
 	b.mu.Unlock()
 	return sendInputs([]rawInput{makeMouseInput(flag)})
+}
+
+func (b *Win32Backend) MoveCursor(x, y int) error {
+	r1, _, err := procSetCursorPos.Call(uintptr(int32(x)), uintptr(int32(y)))
+	if r1 == 0 {
+		return fmt.Errorf("SetCursorPos failed: %w", err)
+	}
+	return nil
+}
+
+func (b *Win32Backend) ClickAt(x, y int, button string, holdMS int) error {
+	if x >= 0 && y >= 0 {
+		if err := b.MoveCursor(x, y); err != nil {
+			return err
+		}
+	}
+	if err := b.MouseDown(button); err != nil {
+		return err
+	}
+	time.Sleep(time.Duration(clampInt(holdMS, 15, 120)) * time.Millisecond)
+	return b.MouseUp(button)
 }
 
 func (b *Win32Backend) ReleaseAll() error {

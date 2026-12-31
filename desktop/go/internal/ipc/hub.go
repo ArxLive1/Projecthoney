@@ -107,6 +107,7 @@ type StatusSnapshot struct {
 	RemoteDash       map[string]any      `json:"remote_dash,omitempty"`
 	AuthStatus       localauth.Status    `json:"auth_status"`
 	Diagnostics      diagnostics.Report  `json:"diagnostics"`
+	HotkeyConflicts  []string            `json:"hotkey_conflicts"`
 	Window           window.WindowInfo   `json:"window"`
 	Input            input.StatsSnapshot `json:"input"`
 	Detections       []Detection         `json:"detections"`
@@ -146,6 +147,7 @@ type Hub struct {
 	inputCtrl   *input.Controller
 	shutdownFn  func()
 	locateFn    func(titles, procs []string) window.WindowInfo
+	focusFn     func(titles, procs []string) bool
 
 	authMu sync.RWMutex
 	auth   *localauth.Manager
@@ -167,8 +169,12 @@ type Hub struct {
 	state            string
 	stateReason      string
 	emergencyStopped bool
+	armedFocusLaunch bool
 	focusOverride    *bool
 	topmostFn        func(bool)
+	minimizeFn       func(bool)
+	keybindsFn       func(config.KeybindsConfig)
+	hotkeyConflicts  []string
 	lastDetUIPush    time.Time
 
 	visionConnected  bool
@@ -247,28 +253,30 @@ func NewHub(cfg config.Config, configPath string, inputCtrl *input.Controller) *
 	cachedWiki := wikiClient.LoadCached()
 
 	h := &Hub{
-		configPath:    configPath,
-		bgPath:        bgPath,
-		bgBinPath:     bgBinPath,
-		bgMetaPath:    bgMetaPath,
-		spritesPath:   spritesPath,
-		inputCtrl:     inputCtrl,
-		locateFn:      window.LocateRobloxWindow,
-		auth:          newDefaultAuthManager(configPath),
-		wikiSync:      wikiClient,
-		cfg:           cfg.Clone(),
-		state:         StateIdle,
-		stateReason:   "Ready",
-		overlayActive: cfg.Vision.OverlayEnabled,
-		loadedModels:  []string{},
-		models:        []map[string]any{},
-		wikiReport:    &cachedWiki,
-		lastWindow:    window.EmptyWindowInfo(),
-		detections:    []Detection{},
-		logs:          make([]LogEntry, 0, 32),
-		visionClients: make(map[*visionClient]struct{}),
-		uiClients:     make(map[*uiClient]struct{}),
-		nativeUISubs:  make(map[*nativeUISub]struct{}),
+		configPath:      configPath,
+		bgPath:          bgPath,
+		bgBinPath:       bgBinPath,
+		bgMetaPath:      bgMetaPath,
+		spritesPath:     spritesPath,
+		inputCtrl:       inputCtrl,
+		locateFn:        window.LocateRobloxWindow,
+		focusFn:         window.FocusWindow,
+		auth:            newDefaultAuthManager(configPath),
+		wikiSync:        wikiClient,
+		cfg:             cfg.Clone(),
+		state:           StateIdle,
+		stateReason:     "Ready",
+		overlayActive:   cfg.Vision.OverlayEnabled,
+		loadedModels:    []string{},
+		models:          []map[string]any{},
+		wikiReport:      &cachedWiki,
+		lastWindow:      window.EmptyWindowInfo(),
+		detections:      []Detection{},
+		hotkeyConflicts: []string{},
+		logs:            make([]LogEntry, 0, 32),
+		visionClients:   make(map[*visionClient]struct{}),
+		uiClients:       make(map[*uiClient]struct{}),
+		nativeUISubs:    make(map[*nativeUISub]struct{}),
 	}
 	h.loadUIBackground()
 	h.remoteDash = remotedash.NewServer(remotedash.Options{
@@ -314,6 +322,37 @@ func (h *Hub) SetWindowTopmostHandler(fn func(bool)) {
 	h.mu.Unlock()
 }
 
+// SetWindowMinimizeHandler registers the native window callback to minimize/restore on macro start/E-Stop.
+func (h *Hub) SetWindowMinimizeHandler(fn func(minimize bool)) {
+	h.mu.Lock()
+	h.minimizeFn = fn
+	h.mu.Unlock()
+}
+
+// SetKeybindsHandler registers the callback invoked whenever keybinds change in UpdateConfig.
+func (h *Hub) SetKeybindsHandler(fn func(config.KeybindsConfig)) {
+	h.mu.Lock()
+	h.keybindsFn = fn
+	h.mu.Unlock()
+}
+
+// SetHotkeyConflicts stores OS global hotkey registration conflict notices and pushes UI status.
+func (h *Hub) SetHotkeyConflicts(conflicts []string) {
+	clean := make([]string, 0, len(conflicts))
+	for _, c := range conflicts {
+		if trimmed := strings.TrimSpace(c); trimmed != "" {
+			clean = append(clean, trimmed)
+		}
+	}
+	h.mu.Lock()
+	h.hotkeyConflicts = clean
+	h.mu.Unlock()
+	if len(clean) > 0 {
+		h.AddLog("warn", "Hotkey conflicts: "+strings.Join(clean, "; "))
+	}
+	h.pushUIStatus()
+}
+
 // SetAlwaysOnTop persists app.always_on_top, notifies the native window handler, and pushes UI status.
 func (h *Hub) SetAlwaysOnTop(enabled bool) StatusSnapshot {
 	h.mu.Lock()
@@ -338,6 +377,15 @@ func (h *Hub) SetWindowLocator(fn func(titles, procs []string) window.WindowInfo
 	h.mu.Lock()
 	if fn != nil {
 		h.locateFn = fn
+	}
+	h.mu.Unlock()
+}
+
+// SetFocusWindowFunc overrides the window focus helper (used by unit tests).
+func (h *Hub) SetFocusWindowFunc(fn func(titles, procs []string) bool) {
+	h.mu.Lock()
+	if fn != nil {
+		h.focusFn = fn
 	}
 	h.mu.Unlock()
 }
@@ -1032,6 +1080,31 @@ func (h *Hub) Diagnostics() diagnostics.Report {
 	return diagnostics.Evaluate(h.diagnosticInput(h.AuthStatus()))
 }
 
+// TroubleshootBundle builds a sanitized, compressed diagnostic bundle and pre-filled GitHub issue URL.
+func (h *Hub) TroubleshootBundle() (diagnostics.Bundle, error) {
+	inStats := h.inputCtrl.Stats()
+	diagIn := h.diagnosticInput(h.AuthStatus())
+	h.mu.RLock()
+	macroState := h.state
+	stateReason := h.stateReason
+	logsCopy := make([]string, len(h.logs))
+	for i, entry := range h.logs {
+		logsCopy[i] = fmt.Sprintf("[%s] %s: %s", entry.TS, entry.Level, entry.Msg)
+	}
+	h.mu.RUnlock()
+	statsMap := map[string]any{
+		"held_keys":          inStats.HeldKeys,
+		"mouse_down":         inStats.MouseDown,
+		"active_step":        inStats.ActiveStep,
+		"macro_phase":        inStats.MacroPhase,
+		"player_zone":        inStats.PlayerZone,
+		"sprinkler_placed":   inStats.SprinklerPlaced,
+		"sprinkler_detected": inStats.SprinklerDetected,
+		"bag_fill_pct":       inStats.BagFillPct,
+	}
+	return diagnostics.BuildTroubleshootBundle(diagIn, macroState, stateReason, statsMap, logsCopy)
+}
+
 // ApplyDiagnosticFix applies one safe Auto-Doctor fix (or "fix_all"), persists config, and optionally clears F3 latch.
 func (h *Hub) ApplyDiagnosticFix(fixID string) (config.Config, string, bool, diagnostics.Report, error) {
 	in := h.diagnosticInput(h.AuthStatus())
@@ -1064,6 +1137,7 @@ func (h *Hub) ApplyDiagnosticFix(fixID string) (config.Config, string, bool, dia
 		h.mu.Lock()
 		if h.emergencyStopped {
 			h.emergencyStopped = false
+			h.armedFocusLaunch = false
 			h.state = StateIdle
 			h.stateReason = "Emergency stop latch cleared by Auto-Doctor"
 			clearedEstop = true
@@ -1131,6 +1205,8 @@ func (h *Hub) UpdateConfig(next config.Config) (config.Config, error) {
 	h.mu.Lock()
 	prevTopmost := h.cfg.App.AlwaysOnTop
 	topmostFn := h.topmostFn
+	prevKeybinds := h.cfg.Keybinds
+	keybindsFn := h.keybindsFn
 	h.cfg = next.Clone()
 	h.overlayActive = next.Vision.OverlayEnabled
 	state := h.state
@@ -1139,6 +1215,9 @@ func (h *Hub) UpdateConfig(next config.Config) (config.Config, error) {
 
 	if prevTopmost != next.App.AlwaysOnTop && topmostFn != nil {
 		topmostFn(next.App.AlwaysOnTop)
+	}
+	if prevKeybinds != next.Keybinds && keybindsFn != nil {
+		keybindsFn(next.Keybinds)
 	}
 	_ = h.syncRemoteDashWithConfig(next)
 
@@ -1183,21 +1262,34 @@ func (h *Hub) LocateWindow() window.WindowInfo {
 	h.mu.Lock()
 	h.lastWindow = win
 	h.mu.Unlock()
+	h.inputCtrl.UpdateWindowRect(win.ClientX, win.ClientY, win.ClientW, win.ClientH, win.IsFocused)
 	return win
 }
 
-// StartOrResume clears emergency stop and enters running unless focus-loss safety pauses immediately.
+// StartOrResume clears emergency stop, focuses Roblox when possible, and enters running (or arms focus auto-launch).
 func (h *Hub) StartOrResume() StatusSnapshot {
 	h.mu.RLock()
 	cfg := h.cfg.Clone()
 	override := h.focusOverride
 	win := h.lastWindow
 	locate := h.locateFn
+	focus := h.focusFn
+	minimizeFn := h.minimizeFn
 	h.mu.RUnlock()
+
+	if cfg.App.MinimizeOnStart && minimizeFn != nil && strings.EqualFold(cfg.Vision.CaptureSource, "roblox") {
+		minimizeFn(true)
+	}
 
 	if override == nil && runtime.GOOS == "windows" && strings.EqualFold(cfg.Vision.CaptureSource, "roblox") {
 		win = locate(cfg.Safety.RobloxWindowTitles, cfg.Safety.RobloxProcessNames)
 		win.NormalizeDPI()
+		if win.Found && !win.IsFocused && focus != nil {
+			_ = focus(cfg.Safety.RobloxWindowTitles, cfg.Safety.RobloxProcessNames)
+			time.Sleep(80 * time.Millisecond)
+			win = locate(cfg.Safety.RobloxWindowTitles, cfg.Safety.RobloxProcessNames)
+			win.NormalizeDPI()
+		}
 	}
 
 	shouldPauseFocus := false
@@ -1205,10 +1297,10 @@ func (h *Hub) StartOrResume() StatusSnapshot {
 	if cfg.Safety.PauseOnFocusLoss {
 		if override != nil && !*override {
 			shouldPauseFocus = true
-			reason = "Paused: simulated focus loss"
+			reason = "Armed & Ready — switch to Roblox (or press F1) to start!"
 		} else if override == nil && runtime.GOOS == "windows" && strings.EqualFold(cfg.Vision.CaptureSource, "roblox") && !win.IsFocused {
 			shouldPauseFocus = true
-			reason = "Paused: Roblox window is not focused"
+			reason = "Armed & Ready — switch to Roblox (or press F1) to start!"
 		}
 	}
 
@@ -1219,6 +1311,7 @@ func (h *Hub) StartOrResume() StatusSnapshot {
 
 	h.mu.Lock()
 	h.emergencyStopped = false
+	h.armedFocusLaunch = shouldPauseFocus
 	h.state = newState
 	h.stateReason = reason
 	h.lastWindow = win
@@ -1228,6 +1321,7 @@ func (h *Hub) StartOrResume() StatusSnapshot {
 	winOut := h.lastWindow
 	h.mu.Unlock()
 
+	h.inputCtrl.UpdateWindowRect(winOut.ClientX, winOut.ClientY, winOut.ClientW, winOut.ClientH, winOut.IsFocused)
 	h.inputCtrl.SetState(newState, false)
 	if shouldPauseFocus {
 		_ = h.inputCtrl.ReleaseAll()
@@ -1248,6 +1342,7 @@ func (h *Hub) Pause(reason string) StatusSnapshot {
 	}
 	h.mu.Lock()
 	cfg := h.cfg.Clone()
+	h.armedFocusLaunch = false
 	h.state = StatePaused
 	h.stateReason = reason
 	win := h.lastWindow
@@ -1264,7 +1359,7 @@ func (h *Hub) Pause(reason string) StatusSnapshot {
 	return h.Status()
 }
 
-// TogglePause toggles between running and paused (refusing to bypass an active F3 emergency stop).
+// TogglePause toggles between running and paused, clearing any active F3 emergency stop latch to relaunch cleanly.
 func (h *Hub) TogglePause() StatusSnapshot {
 	h.mu.RLock()
 	state := h.state
@@ -1272,9 +1367,8 @@ func (h *Hub) TogglePause() StatusSnapshot {
 	h.mu.RUnlock()
 
 	if estop || state == StateEmergencyStopped {
-		h.AddLog("warn", "Emergency stop active — use Start/Resume to clear F3 latch")
-		h.pushUIStatus()
-		return h.Status()
+		h.AddLog("info", "Cleared F3 Emergency Stop and relaunched automation")
+		return h.StartOrResume()
 	}
 	if state == StateRunning {
 		return h.Pause("Paused by toggle")
@@ -1324,7 +1418,10 @@ func (h *Hub) SimulateFocus(focused bool) StatusSnapshot {
 	state := h.state
 	win := h.lastWindow
 	estop := h.emergencyStopped
+	armed := h.armedFocusLaunch
 	h.mu.Unlock()
+
+	h.inputCtrl.UpdateWindowRect(win.ClientX, win.ClientY, win.ClientW, win.ClientH, win.IsFocused)
 
 	if !focused && cfg.Safety.PauseOnFocusLoss && state == StateRunning {
 		h.mu.Lock()
@@ -1336,7 +1433,10 @@ func (h *Hub) SimulateFocus(focused bool) StatusSnapshot {
 		_ = h.inputCtrl.ReleaseAll()
 		h.AddLog("warn", "Auto-paused due to simulated focus loss; all inputs released")
 		h.broadcastStateUpdate(StatePausedFocusLoss, estop, win)
-	} else if focused && cfg.Safety.AutoResumeOnFocus && state == StatePausedFocusLoss && !estop {
+	} else if focused && state == StatePausedFocusLoss && !estop && (cfg.Safety.AutoResumeOnFocus || armed) {
+		h.mu.Lock()
+		h.armedFocusLaunch = false
+		h.mu.Unlock()
 		return h.StartOrResume()
 	} else {
 		h.AddLog("info", fmt.Sprintf("Simulated focus state set to %v", focused))
@@ -1353,11 +1453,17 @@ func (h *Hub) EmergencyStop(reason string) StatusSnapshot {
 	h.mu.Lock()
 	h.state = StateEmergencyStopped
 	h.emergencyStopped = true
+	h.armedFocusLaunch = false
 	h.stateReason = reason
+	minOnStart := h.cfg.App.MinimizeOnStart
+	minimizeFn := h.minimizeFn
 	h.mu.Unlock()
 
 	h.inputCtrl.SetState(StateEmergencyStopped, true)
 	_ = h.inputCtrl.ReleaseAll()
+	if minOnStart && minimizeFn != nil {
+		minimizeFn(false)
+	}
 	h.AddLog("error", reason)
 	h.broadcastVision(map[string]any{
 		"type":   "emergency_stop",
@@ -1723,6 +1829,8 @@ func (h *Hub) Status() StatusSnapshot {
 	copy(logs, h.logs)
 	loadedModels := make([]string, len(h.loadedModels))
 	copy(loadedModels, h.loadedModels)
+	hotkeyConflicts := make([]string, len(h.hotkeyConflicts))
+	copy(hotkeyConflicts, h.hotkeyConflicts)
 	gameplay := cloneMapAny(h.gameplay)
 	visionHealth := cloneMapAny(h.visionHealth)
 	previewFrame := h.previewFrame
@@ -1772,6 +1880,7 @@ func (h *Hub) Status() StatusSnapshot {
 		UpdateStatus:     updateStatus,
 		WikiSync:         wikiCopy,
 		AuthStatus:       authStatus,
+		HotkeyConflicts:  hotkeyConflicts,
 		Window:           h.lastWindow,
 		Input:            inStats,
 		Detections:       dets,
@@ -1833,6 +1942,7 @@ func (h *Hub) checkLiveWindowFocus() {
 	cfg := h.cfg.Clone()
 	state := h.state
 	estop := h.emergencyStopped
+	armed := h.armedFocusLaunch
 	locate := h.locateFn
 	h.mu.RUnlock()
 
@@ -1842,12 +1952,17 @@ func (h *Hub) checkLiveWindowFocus() {
 	win := locate(cfg.Safety.RobloxWindowTitles, cfg.Safety.RobloxProcessNames)
 	win.NormalizeDPI()
 
+	updateRect := false
 	h.mu.Lock()
 	// Keep cached synthetic window dimensions if live host has no Roblox window.
 	if win.Found || runtime.GOOS == "windows" {
 		h.lastWindow = win
+		updateRect = true
 	}
 	h.mu.Unlock()
+	if updateRect {
+		h.inputCtrl.UpdateWindowRect(win.ClientX, win.ClientY, win.ClientW, win.ClientH, win.IsFocused)
+	}
 
 	if runtime.GOOS == "windows" && strings.EqualFold(cfg.Vision.CaptureSource, "roblox") && cfg.Safety.PauseOnFocusLoss {
 		if state == StateRunning && !win.IsFocused {
@@ -1861,7 +1976,10 @@ func (h *Hub) checkLiveWindowFocus() {
 			h.AddLog("warn", "Auto-paused: Roblox window lost focus; all inputs released")
 			h.broadcastStateUpdate(StatePausedFocusLoss, estop, win)
 			h.pushUIStatus()
-		} else if state == StatePausedFocusLoss && win.IsFocused && cfg.Safety.AutoResumeOnFocus && !estop {
+		} else if state == StatePausedFocusLoss && win.IsFocused && !estop && (cfg.Safety.AutoResumeOnFocus || armed) {
+			h.mu.Lock()
+			h.armedFocusLaunch = false
+			h.mu.Unlock()
 			h.StartOrResume()
 		}
 	}
@@ -2302,6 +2420,7 @@ func (h *Hub) handleVisionMessage(payload []byte) {
 		h.inferenceMs = env.InferenceMs
 		h.frameSeq = env.Seq
 		h.overlayActive = env.OverlayActive
+		var rectWin *window.WindowInfo
 		if env.Window != nil && env.Window.Found {
 			w := *env.Window
 			w.NormalizeDPI()
@@ -2309,6 +2428,7 @@ func (h *Hub) handleVisionMessage(payload []byte) {
 				w.IsFocused = *h.focusOverride
 			}
 			h.lastWindow = w
+			rectWin = &w
 		}
 		if env.Objects != nil {
 			h.detections = env.Objects
@@ -2357,6 +2477,9 @@ func (h *Hub) handleVisionMessage(payload []byte) {
 		}
 		h.mu.Unlock()
 
+		if rectWin != nil {
+			h.inputCtrl.UpdateWindowRect(rectWin.ClientX, rectWin.ClientY, rectWin.ClientW, rectWin.ClientH, rectWin.IsFocused)
+		}
 		if env.AIGuidance != nil {
 			h.inputCtrl.EnqueueAIGuidance(*env.AIGuidance)
 		}

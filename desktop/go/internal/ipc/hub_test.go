@@ -78,10 +78,10 @@ func TestHubFocusLossEmergencyStopAndConfig(t *testing.T) {
 		t.Fatalf("expected zero held inputs on emergency stop, got %+v", st.Input)
 	}
 
-	// TogglePause must NOT clear emergency stop latch.
+	// TogglePause (F1) clears F3 emergency stop latch and relaunches cleanly.
 	st = hub.TogglePause()
-	if !st.EmergencyStopped || st.State != StateEmergencyStopped {
-		t.Fatalf("toggle_pause must not bypass emergency_stopped latch, got %+v", st)
+	if st.EmergencyStopped || st.State != StateRunning {
+		t.Fatalf("toggle_pause should clear F3 latch and relaunch, got %+v", st)
 	}
 
 	// Config update persists atomically to disk.
@@ -854,5 +854,105 @@ func TestBroadcastShutdownFlushesSynchronously(t *testing.T) {
 	}
 	if elapsed >= 450*time.Millisecond {
 		t.Fatalf("expected prompt return once client unregistered, took %v", elapsed)
+	}
+}
+
+func TestHubArmedFocusLaunchKeybindsAndBundle(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	cfg := config.Default()
+	cfg.Safety.AutoResumeOnFocus = false // Even with AutoResumeOnFocus=false, armedFocusLaunch must auto-start.
+	hub := NewHub(cfg, cfgPath, nil)
+	defer hub.Close()
+
+	// 1. Keybinds callback fires when keybinds change in UpdateConfig.
+	var gotKB []config.KeybindsConfig
+	hub.SetKeybindsHandler(func(kb config.KeybindsConfig) {
+		gotKB = append(gotKB, kb)
+	})
+	next := hub.Config()
+	next.Keybinds.TogglePause = "F6"
+	if _, err := hub.UpdateConfig(next); err != nil {
+		t.Fatalf("UpdateConfig failed: %v", err)
+	}
+	if len(gotKB) != 1 || gotKB[0].TogglePause != "F6" {
+		t.Fatalf("expected UpdateKeybinds handler invoked with F6, got %+v", gotKB)
+	}
+
+	// 2. Armed focus launch auto-transitions to running when focus arrives, and clears on Pause.
+	hub.SimulateFocus(false)
+	st := hub.StartOrResume()
+	if st.State != StatePausedFocusLoss || st.StateReason == "" {
+		t.Fatalf("expected armed paused_focus_loss state, got %+v", st)
+	}
+	st = hub.SimulateFocus(true)
+	if st.State != StateRunning {
+		t.Fatalf("expected armedFocusLaunch to auto-transition to running on focus, got %+v", st)
+	}
+
+	// Pause clears armedFocusLaunch so focus return does not unexpectedly auto-start.
+	hub.SimulateFocus(false)
+	hub.StartOrResume()
+	hub.Pause("explicit pause")
+	st = hub.SimulateFocus(true)
+	if st.State != StatePaused {
+		t.Fatalf("expected explicit Pause to keep paused state when focus returns, got %+v", st)
+	}
+
+	// 3. TroubleshootBundle returns valid PH-DIAG-v1 payload.
+	bundle, err := hub.TroubleshootBundle()
+	if err != nil {
+		t.Fatalf("TroubleshootBundle failed: %v", err)
+	}
+	if bundle.Code == "" || bundle.GitHubIssueURL == "" || bundle.Payload["schema"] != "ph-diag-v1" {
+		t.Fatalf("unexpected bundle from Hub: %+v", bundle)
+	}
+}
+
+func TestHubMinimizeOnStartAndHotkeyConflicts(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	cfg := config.Default()
+	cfg.Vision.CaptureSource = "roblox"
+	cfg.App.MinimizeOnStart = true
+	hub := NewHub(cfg, cfgPath, nil)
+	defer hub.Close()
+
+	// HotkeyConflicts starts empty (non-nil slice for JSON []).
+	st0 := hub.Status()
+	if st0.HotkeyConflicts == nil || len(st0.HotkeyConflicts) != 0 {
+		t.Fatalf("expected non-nil empty HotkeyConflicts, got %#v", st0.HotkeyConflicts)
+	}
+	hub.SetHotkeyConflicts([]string{"F1 global hotkey also used by another app (40Hz direct key poller active)", " "})
+	st1 := hub.Status()
+	if len(st1.HotkeyConflicts) != 1 || st1.HotkeyConflicts[0] == "" {
+		t.Fatalf("expected 1 cleaned hotkey conflict, got %#v", st1.HotkeyConflicts)
+	}
+	hub.SetHotkeyConflicts(nil)
+	if st2 := hub.Status(); st2.HotkeyConflicts == nil || len(st2.HotkeyConflicts) != 0 {
+		t.Fatalf("expected cleared non-nil empty HotkeyConflicts, got %#v", st2.HotkeyConflicts)
+	}
+
+	// MinimizeOnStart=true minimizes on StartOrResume (roblox) and restores on EmergencyStop.
+	var calls []bool
+	hub.SetWindowMinimizeHandler(func(minimize bool) {
+		calls = append(calls, minimize)
+	})
+	hub.SimulateFocus(true)
+	hub.StartOrResume()
+	hub.EmergencyStop("F3")
+	if len(calls) != 2 || !calls[0] || calls[1] {
+		t.Fatalf("expected minimize(true) then restore(false), got %v", calls)
+	}
+
+	// MinimizeOnStart=false invokes neither minimize nor restore.
+	calls = nil
+	upd := hub.Config()
+	upd.App.MinimizeOnStart = false
+	if _, err := hub.UpdateConfig(upd); err != nil {
+		t.Fatalf("UpdateConfig failed: %v", err)
+	}
+	hub.StartOrResume()
+	hub.EmergencyStop("F3")
+	if len(calls) != 0 {
+		t.Fatalf("expected 0 minimize handler calls when MinimizeOnStart=false, got %v", calls)
 	}
 }

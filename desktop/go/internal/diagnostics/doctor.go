@@ -4,8 +4,18 @@
 package diagnostics
 
 import (
+	"bytes"
+	"compress/zlib"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"net/url"
+	"regexp"
+	"runtime"
 	"strings"
+	"time"
 
 	"github.com/ArxLive1/Projecthoney/desktop/go/internal/config"
 	"github.com/ArxLive1/Projecthoney/desktop/go/internal/localauth"
@@ -424,17 +434,33 @@ func Evaluate(in Input) Report {
 		})
 	}
 
-	// 11. focus_safety
+	// 11. focus_safety (includes internal duplicate keybind conflict check)
+	kbConflicts := DetectKeybindConflicts(cfg.Keybinds)
 	if in.EmergencyStopped {
+		detail := "All held keys and mouse clicks are safely released."
+		if len(kbConflicts) > 0 {
+			detail += " Keybind conflicts: " + strings.Join(kbConflicts, "; ")
+		}
 		checks = append(checks, CheckItem{
 			ID:         "focus_safety",
 			Title:      "Focus & Emergency Stop Safety",
 			Status:     StatusFail,
 			Summary:    "Emergency Stop (F3) latch is currently active, so movement is blocked.",
-			Detail:     "All held keys and mouse clicks are safely released.",
+			Detail:     detail,
 			HowToFix:   "Click Auto-Fix (or Start/Resume) once you are ready to clear the F3 latch.",
 			CanAutoFix: true,
 			FixID:      "clear_estop_latch",
+		})
+	} else if len(kbConflicts) > 0 {
+		checks = append(checks, CheckItem{
+			ID:         "focus_safety",
+			Title:      "Focus & Emergency Stop Safety",
+			Status:     StatusWarn,
+			Summary:    "Duplicate keybind(s) detected — hotkeys or movement keys may collide.",
+			Detail:     strings.Join(kbConflicts, "; "),
+			HowToFix:   "Click Auto-Fix to restore conflicting keybinds to safe defaults (F3/F1/F2/WASD).",
+			CanAutoFix: true,
+			FixID:      "fix_keybind_conflicts",
 		})
 	} else if !cfg.Safety.PauseOnFocusLoss {
 		checks = append(checks, CheckItem{
@@ -578,8 +604,12 @@ func ApplyAutoFix(fixID string, cfg config.Config) (config.Config, string, bool,
 	case "clear_estop_latch":
 		return next, "Cleared the Emergency Stop (F3) latch and returned to Idle.", true, nil
 
+	case "fix_keybind_conflicts":
+		next.Keybinds = resolveKeybindConflicts(next.Keybinds)
+		return next, "Restored conflicting keybinds to safe defaults (F3/F1/F2/WASD).", false, nil
+
 	case "fix_all":
-		changed := make([]string, 0, 8)
+		changed := make([]string, 0, 9)
 		if strings.TrimSpace(next.Vision.ModelPath) != defaultModelPath || !next.Vision.HybridCVFallback {
 			next.Vision.ModelPath = defaultModelPath
 			next.Vision.HybridCVFallback = true
@@ -619,6 +649,10 @@ func ApplyAutoFix(fixID string, cfg config.Config) (config.Config, string, bool,
 			next.Safety.PauseOnFocusLoss = true
 			changed = append(changed, "focus-loss safety")
 		}
+		if len(DetectKeybindConflicts(next.Keybinds)) > 0 {
+			next.Keybinds = resolveKeybindConflicts(next.Keybinds)
+			changed = append(changed, "keybind conflicts")
+		}
 		msg := "All auto-fixable settings were already optimal; F3 latch cleared if active."
 		if len(changed) > 0 {
 			msg = "Applied safe fixes: " + strings.Join(changed, ", ") + "."
@@ -628,4 +662,399 @@ func ApplyAutoFix(fixID string, cfg config.Config) (config.Config, string, bool,
 	default:
 		return config.Config{}, "", false, fmt.Errorf("unknown diagnostic fix_id: %q", fixID)
 	}
+}
+
+type keybindSlot struct {
+	label string
+	get   func(config.KeybindsConfig) string
+	set   func(*config.KeybindsConfig, string)
+}
+
+var allKeybindSlots = []keybindSlot{
+	{"Emergency Stop", func(k config.KeybindsConfig) string { return k.EmergencyStop }, func(k *config.KeybindsConfig, v string) { k.EmergencyStop = v }},
+	{"Toggle Pause", func(k config.KeybindsConfig) string { return k.TogglePause }, func(k *config.KeybindsConfig, v string) { k.TogglePause = v }},
+	{"Toggle Overlay", func(k config.KeybindsConfig) string { return k.ToggleOverlay }, func(k *config.KeybindsConfig, v string) { k.ToggleOverlay = v }},
+	{"Move Forward", func(k config.KeybindsConfig) string { return k.MoveForward }, func(k *config.KeybindsConfig, v string) { k.MoveForward = v }},
+	{"Move Left", func(k config.KeybindsConfig) string { return k.MoveLeft }, func(k *config.KeybindsConfig, v string) { k.MoveLeft = v }},
+	{"Move Backward", func(k config.KeybindsConfig) string { return k.MoveBackward }, func(k *config.KeybindsConfig, v string) { k.MoveBackward = v }},
+	{"Move Right", func(k config.KeybindsConfig) string { return k.MoveRight }, func(k *config.KeybindsConfig, v string) { k.MoveRight = v }},
+	{"Jump", func(k config.KeybindsConfig) string { return k.Jump }, func(k *config.KeybindsConfig, v string) { k.Jump = v }},
+	{"Interact", func(k config.KeybindsConfig) string { return k.Interact }, func(k *config.KeybindsConfig, v string) { k.Interact = v }},
+	{"Camera Left", func(k config.KeybindsConfig) string { return k.CameraLeft }, func(k *config.KeybindsConfig, v string) { k.CameraLeft = v }},
+	{"Camera Right", func(k config.KeybindsConfig) string { return k.CameraRight }, func(k *config.KeybindsConfig, v string) { k.CameraRight = v }},
+}
+
+// DetectKeybindConflicts returns human-readable messages for any duplicate key assignments in kb.
+func DetectKeybindConflicts(kb config.KeybindsConfig) []string {
+	order := make([]string, 0, len(allKeybindSlots))
+	labelsByKey := make(map[string][]string, len(allKeybindSlots))
+	displayByKey := make(map[string]string, len(allKeybindSlots))
+	for _, slot := range allKeybindSlots {
+		raw := strings.TrimSpace(slot.get(kb))
+		if raw == "" {
+			continue
+		}
+		norm := strings.ToUpper(raw)
+		if _, seen := labelsByKey[norm]; !seen {
+			order = append(order, norm)
+			displayByKey[norm] = raw
+		}
+		labelsByKey[norm] = append(labelsByKey[norm], slot.label)
+	}
+	conflicts := make([]string, 0)
+	for _, norm := range order {
+		labels := labelsByKey[norm]
+		if len(labels) < 2 {
+			continue
+		}
+		conflicts = append(conflicts, fmt.Sprintf("%s is assigned to multiple actions: %s", displayByKey[norm], strings.Join(labels, ", ")))
+	}
+	return conflicts
+}
+
+func resolveKeybindConflicts(kb config.KeybindsConfig) config.KeybindsConfig {
+	def := config.Default().Keybinds
+	counts := make(map[string]int, len(allKeybindSlots))
+	for _, slot := range allKeybindSlots {
+		norm := strings.ToUpper(strings.TrimSpace(slot.get(kb)))
+		if norm != "" {
+			counts[norm]++
+		}
+	}
+	next := kb
+	for _, slot := range allKeybindSlots {
+		norm := strings.ToUpper(strings.TrimSpace(slot.get(kb)))
+		if norm != "" && counts[norm] > 1 {
+			slot.set(&next, slot.get(def))
+		}
+	}
+	if len(DetectKeybindConflicts(next)) > 0 {
+		return def
+	}
+	return next
+}
+
+const (
+	TroubleshootCodePrefix = "PH-DIAG-v1-"
+	TroubleshootSchema     = "ph-diag-v1"
+	maxDecodedBundleBytes  = 256 << 10
+	maxIssueURLLength      = 6200
+	maxRecentBundleLogs    = 15
+	gitHubIssueNewBaseURL  = "https://github.com/ArxLive1/Projecthoney/issues/new"
+)
+
+var (
+	reWinUserHome      = regexp.MustCompile(`(?i)[a-z]:\\Users\\[^\\/:*?"<>|\r\n]+`)
+	reWinUserHomeSlash = regexp.MustCompile(`(?i)[a-z]:/Users/[^/:*?"<>|\r\n]+`)
+	reUnixUserHome     = regexp.MustCompile(`/(?:home|Users)/[^/\s:'"<>\\]+`)
+)
+
+// Bundle holds a sanitized, compressed diagnostic code, pre-filled GitHub issue URL, and summary.
+type Bundle struct {
+	Code           string         `json:"code"`
+	GitHubIssueURL string         `json:"github_issue_url"`
+	PlainSummary   string         `json:"plain_summary"`
+	Payload        map[string]any `json:"payload"`
+}
+
+func redactHomePaths(s string) string {
+	out := reWinUserHome.ReplaceAllLiteralString(s, `%USERPROFILE%`)
+	out = reWinUserHomeSlash.ReplaceAllLiteralString(out, `%USERPROFILE%`)
+	out = reUnixUserHome.ReplaceAllLiteralString(out, `$HOME`)
+	return out
+}
+
+func sanitizeValue(v any) any {
+	switch val := v.(type) {
+	case string:
+		return redactHomePaths(val)
+	case []string:
+		out := make([]string, len(val))
+		for i, item := range val {
+			out[i] = redactHomePaths(item)
+		}
+		return out
+	case []any:
+		out := make([]any, len(val))
+		for i, item := range val {
+			out[i] = sanitizeValue(item)
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(val))
+		for k, item := range val {
+			out[k] = sanitizeValue(item)
+		}
+		return out
+	case []map[string]any:
+		out := make([]map[string]any, len(val))
+		for i, item := range val {
+			m := make(map[string]any, len(item))
+			for k, mv := range item {
+				m[k] = sanitizeValue(mv)
+			}
+			out[i] = m
+		}
+		return out
+	default:
+		return val
+	}
+}
+
+func sanitizeInputStats(raw map[string]any) map[string]any {
+	keys := []string{
+		"held_keys",
+		"mouse_down",
+		"active_step",
+		"macro_phase",
+		"player_zone",
+		"sprinkler_placed",
+		"sprinkler_detected",
+		"bag_fill_pct",
+	}
+	out := make(map[string]any, len(keys))
+	for _, k := range keys {
+		if raw != nil {
+			if v, ok := raw[k]; ok {
+				out[k] = sanitizeValue(v)
+				continue
+			}
+		}
+		switch k {
+		case "held_keys":
+			out[k] = []string{}
+		case "mouse_down", "sprinkler_placed", "sprinkler_detected":
+			out[k] = false
+		case "bag_fill_pct":
+			out[k] = 0.0
+		default:
+			out[k] = ""
+		}
+	}
+	return out
+}
+
+func buildGitHubIssueURL(title, summary, code string) string {
+	makeURL := func(bodyText string) string {
+		q := url.Values{}
+		q.Set("title", title)
+		q.Set("body", bodyText)
+		return gitHubIssueNewBaseURL + "?" + q.Encode()
+	}
+
+	fullBody := fmt.Sprintf("## Summary\n%s\n\n## Diagnostic Code\n```text\n%s\n```\n\n## Steps to Reproduce\n1. ", summary, code)
+	candidate := makeURL(fullBody)
+	if len(candidate) <= maxIssueURLLength {
+		return candidate
+	}
+
+	// Progressively trim summary before trimming anything else.
+	shortSummary := summary
+	if len(shortSummary) > 400 {
+		shortSummary = shortSummary[:400] + "..."
+	}
+	bodyShort := fmt.Sprintf("## Summary\n%s\n\n## Diagnostic Code\n```text\n%s\n```\n", shortSummary, code)
+	candidate = makeURL(bodyShort)
+	if len(candidate) <= maxIssueURLLength {
+		return candidate
+	}
+
+	// Code-only fallback.
+	codeOnly := fmt.Sprintf("```text\n%s\n```\n", code)
+	candidate = makeURL(codeOnly)
+	if len(candidate) <= maxIssueURLLength {
+		return candidate
+	}
+
+	// Last-resort safeguard if diagnostic code itself exceeds URL budget.
+	note := "Diagnostic code exceeded URL length limit. Paste the copied PH-DIAG-v1-... code below:\n"
+	return makeURL(note)
+}
+
+// BuildTroubleshootBundle generates a sanitized, zlib-compressed PH-DIAG-v1 code,
+// a plain-English summary, and a pre-filled GitHub issue URL (<= 6200 chars).
+func BuildTroubleshootBundle(in Input, macroState, stateReason string, inputStats map[string]any, recentLogs []string) (Bundle, error) {
+	rep := Evaluate(in)
+	cfg := in.Config
+	version := strings.TrimSpace(cfg.App.Version)
+	if version == "" {
+		version = config.DefaultVersion
+	}
+	osArch := runtime.GOOS + "/" + runtime.GOARCH
+	safeReason := redactHomePaths(strings.TrimSpace(stateReason))
+
+	issues := make([]map[string]any, 0, len(rep.Checks))
+	issueLines := make([]string, 0, len(rep.Checks))
+	for _, ch := range rep.Checks {
+		if ch.Status == StatusPass {
+			continue
+		}
+		issues = append(issues, map[string]any{
+			"id":      ch.ID,
+			"title":   ch.Title,
+			"status":  ch.Status,
+			"summary": redactHomePaths(ch.Summary),
+			"detail":  redactHomePaths(ch.Detail),
+		})
+		issueLines = append(issueLines, fmt.Sprintf("- [%s] %s: %s", strings.ToUpper(ch.Status), ch.Title, redactHomePaths(ch.Summary)))
+	}
+
+	safeLogs := make([]string, 0, maxRecentBundleLogs)
+	if len(recentLogs) > 0 {
+		start := 0
+		if len(recentLogs) > maxRecentBundleLogs {
+			start = len(recentLogs) - maxRecentBundleLogs
+		}
+		for _, line := range recentLogs[start:] {
+			safeLogs = append(safeLogs, redactHomePaths(line))
+		}
+	}
+
+	visionHealth := map[string]any{}
+	if in.VisionHealth != nil {
+		if sanitized, ok := sanitizeValue(in.VisionHealth).(map[string]any); ok {
+			visionHealth = sanitized
+		}
+	}
+
+	winMap := map[string]any{
+		"found":        in.Window.Found,
+		"width":        in.Window.ClientW,
+		"height":       in.Window.ClientH,
+		"client_w":     in.Window.ClientW,
+		"client_h":     in.Window.ClientH,
+		"dpi":          in.Window.DPI,
+		"scale_factor": in.Window.ScaleFactor,
+		"is_focused":   in.Window.IsFocused,
+		"is_minimized": in.Window.IsMinimized,
+	}
+
+	cfgSummary := map[string]any{
+		"field":               cfg.Automation.Field,
+		"hive_slot":           cfg.Automation.HiveSlot,
+		"convert_return_mode": cfg.Automation.ConvertReturnMode,
+		"gather_mins":         cfg.Automation.GatherMins,
+		"pattern":             cfg.Automation.Pattern,
+		"hive_color":          cfg.Automation.HiveColor,
+		"auto_sprinkler":      cfg.Automation.AutoSprinkler,
+		"sprinkler_type":      cfg.Automation.SprinklerType,
+		"left_click_mode":     cfg.Automation.LeftClickMode,
+		"keybinds": map[string]string{
+			"emergency_stop": cfg.Keybinds.EmergencyStop,
+			"toggle_pause":   cfg.Keybinds.TogglePause,
+			"toggle_overlay": cfg.Keybinds.ToggleOverlay,
+			"move_forward":   cfg.Keybinds.MoveForward,
+			"move_left":      cfg.Keybinds.MoveLeft,
+			"move_backward":  cfg.Keybinds.MoveBackward,
+			"move_right":     cfg.Keybinds.MoveRight,
+			"jump":           cfg.Keybinds.Jump,
+			"interact":       cfg.Keybinds.Interact,
+			"camera_left":    cfg.Keybinds.CameraLeft,
+			"camera_right":   cfg.Keybinds.CameraRight,
+		},
+		"font_vibe": cfg.UI.FontVibe,
+	}
+
+	payload := map[string]any{
+		"schema":         TroubleshootSchema,
+		"version":        version,
+		"generated_at":   time.Now().UTC().Format(time.RFC3339),
+		"os_arch":        osArch,
+		"state":          macroState,
+		"state_reason":   safeReason,
+		"overall_status": rep.OverallStatus,
+		"score_passed":   rep.ScorePassed,
+		"total_checks":   rep.TotalChecks,
+		"issues":         issues,
+		"window":         winMap,
+		"vision_health":  visionHealth,
+		"input_stats":    sanitizeInputStats(inputStats),
+		"config":         cfgSummary,
+		"recent_logs":    safeLogs,
+	}
+
+	rawJSON, err := json.Marshal(payload)
+	if err != nil {
+		return Bundle{}, fmt.Errorf("marshal troubleshoot payload: %w", err)
+	}
+
+	var compressed bytes.Buffer
+	zw, err := zlib.NewWriterLevel(&compressed, zlib.BestCompression)
+	if err != nil {
+		return Bundle{}, fmt.Errorf("init zlib writer: %w", err)
+	}
+	if _, err := zw.Write(rawJSON); err != nil {
+		_ = zw.Close()
+		return Bundle{}, fmt.Errorf("compress troubleshoot payload: %w", err)
+	}
+	if err := zw.Close(); err != nil {
+		return Bundle{}, fmt.Errorf("finalize zlib stream: %w", err)
+	}
+
+	code := TroubleshootCodePrefix + base64.RawURLEncoding.EncodeToString(compressed.Bytes())
+
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "Projecthoney Desktop v%s (%s)\n", version, osArch)
+	fmt.Fprintf(&sb, "State: %s", macroState)
+	if safeReason != "" {
+		fmt.Fprintf(&sb, " (%s)", safeReason)
+	}
+	fmt.Fprintf(&sb, "\nDoctor: %s (%d/%d passed)\n", rep.OverallStatus, rep.ScorePassed, rep.TotalChecks)
+	fmt.Fprintf(&sb, "Window: found=%v %dx%d dpi=%d focused=%v minimized=%v\n",
+		in.Window.Found, in.Window.ClientW, in.Window.ClientH, in.Window.DPI, in.Window.IsFocused, in.Window.IsMinimized)
+	fmt.Fprintf(&sb, "Config: field=%s pattern=%s hive=%s slot=%d sprinkler=%s click=%s",
+		cfg.Automation.Field, cfg.Automation.Pattern, cfg.Automation.HiveColor, cfg.Automation.HiveSlot,
+		cfg.Automation.SprinklerType, cfg.Automation.LeftClickMode)
+	if len(issueLines) > 0 {
+		sb.WriteString("\nIssues:\n")
+		sb.WriteString(strings.Join(issueLines, "\n"))
+	}
+	plainSummary := sb.String()
+
+	title := fmt.Sprintf("[Bug] v%s — %s (%d/%d checks)", version, rep.OverallStatus, rep.ScorePassed, rep.TotalChecks)
+	issueURL := buildGitHubIssueURL(title, plainSummary, code)
+
+	return Bundle{
+		Code:           code,
+		GitHubIssueURL: issueURL,
+		PlainSummary:   plainSummary,
+		Payload:        payload,
+	}, nil
+}
+
+// DecodeTroubleshootCode validates, base64url-decodes, zip-bomb-safely decompresses, and parses a PH-DIAG-v1 code.
+func DecodeTroubleshootCode(code string) (map[string]any, error) {
+	trimmed := strings.TrimSpace(code)
+	if !strings.HasPrefix(trimmed, TroubleshootCodePrefix) {
+		return nil, fmt.Errorf("invalid troubleshoot code prefix (expected %s)", TroubleshootCodePrefix)
+	}
+	encoded := strings.TrimPrefix(trimmed, TroubleshootCodePrefix)
+	if encoded == "" {
+		return nil, errors.New("empty troubleshoot code payload")
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(encoded)
+	if err != nil {
+		return nil, fmt.Errorf("invalid troubleshoot code base64: %w", err)
+	}
+	zr, err := zlib.NewReader(bytes.NewReader(raw))
+	if err != nil {
+		return nil, fmt.Errorf("invalid troubleshoot code zlib header: %w", err)
+	}
+	defer func() { _ = zr.Close() }()
+
+	decompressed, err := io.ReadAll(io.LimitReader(zr, maxDecodedBundleBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("corrupt or truncated troubleshoot code stream: %w", err)
+	}
+	if len(decompressed) > maxDecodedBundleBytes {
+		return nil, fmt.Errorf("troubleshoot code exceeds maximum decoded size (%d bytes)", maxDecodedBundleBytes)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(decompressed, &out); err != nil {
+		return nil, fmt.Errorf("invalid troubleshoot code JSON: %w", err)
+	}
+	if out == nil {
+		return nil, errors.New("troubleshoot code decoded to null object")
+	}
+	return out, nil
 }

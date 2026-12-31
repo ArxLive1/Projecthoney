@@ -48,10 +48,12 @@ def _focused_rect(**overrides: Any) -> WindowRect:
 @pytest.mark.parametrize(
     ("name", "enabled", "emergency_stopped", "rect", "state", "hud_calibration", "expected"),
     [
-        ("idle_focused", True, False, _focused_rect(), "idle", False, False),
-        ("paused_focused", True, False, _focused_rect(), "paused", False, False),
-        ("paused_focus_loss", True, False, _focused_rect(), "paused_focus_loss", False, False),
-        ("stopped_focused", True, False, _focused_rect(), "stopped", False, False),
+        ("idle_focused", True, False, _focused_rect(), "idle", False, True),
+        ("paused_focused", True, False, _focused_rect(), "paused", False, True),
+        ("paused_focus_loss_focused", True, False, _focused_rect(), "paused_focus_loss", False, True),
+        ("paused_focus_loss_unfocused", True, False, _focused_rect(is_focused=False), "paused_focus_loss", False, False),
+        ("stopped_focused", True, False, _focused_rect(), "stopped", False, True),
+        ("emergency_stopped_state_flag_false", True, False, _focused_rect(), "emergency_stopped", False, False),
         ("unfocused_running", True, False, _focused_rect(is_focused=False), "running", False, False),
         ("unfocused_hud_cal", True, False, _focused_rect(is_focused=False), "idle", True, False),
         ("not_found_running", True, False, _focused_rect(found=False), "running", False, False),
@@ -105,27 +107,30 @@ def test_win32_clickthrough_constants_and_overlay_gating() -> None:
     ov = TransparentOverlay(enabled=True, opacity=0.85, force_headless=True)
     det = Detection("token_link", 0.9, 0.2, 0.2, 0.1, 0.1, 100, 100, 40, 40)
 
-    # Idle or unfocused clears and draws nothing.
-    assert ov.update([det], _focused_rect(), state="idle") == []
-    assert ov.last_drawn == []
-    assert ov.update([det], _focused_rect(is_focused=False), state="running") == []
+    # Focused Roblox shows live token overlay even while idle or paused.
+    assert len(ov.update([det], _focused_rect(), state="idle")) == 1
+    assert len(ov.update([det], _focused_rect(), state="paused")) == 1
 
-    # Running + focused draws normally.
+    # Unfocused clears immediately and draws nothing.
+    assert ov.update([det], _focused_rect(is_focused=False), state="running") == []
+    assert ov.last_drawn == []
+
+    # Running + focused draws normally with target lock line.
     drawn = ov.update([det], _focused_rect(), state="running", locked_target=det)
     assert len(drawn) == 1
     assert ov.target_vector is not None
 
-    # Switching to paused clears immediately.
-    assert ov.update([det], _focused_rect(), state="paused") == []
+    # Disabling (F2) or emergency stop (F3) clears immediately even during HUD calibration.
+    assert ov.update([det], _focused_rect(), state="idle", hud_calibration=True, emergency_stopped=True) == []
     assert ov.last_drawn == []
     assert ov.target_vector is None
+    assert ov.update([det], _focused_rect(), state="emergency_stopped") == []
 
-    # HUD calibration shows even when idle while Roblox is focused.
+    # HUD calibration shows when idle while Roblox is focused and not E-stopped.
     drawn_cal = ov.update([det], _focused_rect(), state="idle", hud_calibration=True)
     assert len(drawn_cal) == 1
 
-    # Emergency stop hides even during HUD calibration.
-    assert ov.update([det], _focused_rect(), state="idle", hud_calibration=True, emergency_stopped=True) == []
+    ov.set_enabled(False)
     assert ov.last_drawn == []
     ov.close()
 

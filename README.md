@@ -7,7 +7,7 @@
   Created &amp; Credited to <strong>ARX</strong></p>
 
   <p>
-    <a href="https://github.com/ArxLive1/Projecthoney/releases/latest"><img src="https://img.shields.io/badge/Release-v0.8.1--alpha-e6a937?style=for-the-badge&logo=github&logoColor=141311" alt="Latest Release v0.8.1-alpha"></a>
+    <a href="https://github.com/ArxLive1/Projecthoney/releases/latest"><img src="https://img.shields.io/badge/Release-v0.8.2--alpha-e6a937?style=for-the-badge&logo=github&logoColor=141311" alt="Latest Release v0.8.2-alpha"></a>
     <img src="https://img.shields.io/badge/Platform-Windows%20Native%20Alpha-25221d?style=for-the-badge" alt="Platform Windows Native Alpha">
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-46c496?style=for-the-badge" alt="MIT License"></a>
     <img src="https://img.shields.io/badge/Safety-100%25%20External%20%C2%B7%20Zero%20Injection-1f7a53?style=for-the-badge" alt="100% External Zero Injection">
@@ -15,7 +15,7 @@
   </p>
 
   <p>
-    <a href="https://github.com/ArxLive1/Projecthoney/releases/latest"><strong>Download v0.8.1-alpha</strong></a> ·
+    <a href="https://github.com/ArxLive1/Projecthoney/releases/latest"><strong>Download v0.8.2-alpha</strong></a> ·
     <a href="INSTALL.md"><strong>Beginner Setup Guide</strong></a> ·
     <a href="desktop/README.md"><strong>Desktop App Guide</strong></a> ·
     <a href="ROADMAP.md"><strong>Roadmap</strong></a> ·
@@ -25,7 +25,7 @@
 </div>
 
 > [!IMPORTANT]
-> **Work in progress — Native desktop apps are still in Alpha (`v0.8.1-alpha`).** Only the native Windows desktop package (`Projecthoney-Desktop-Windows-x64.zip` + `SHA256SUMS.txt`) ships during Alpha (native macOS &amp; Linux desktop builds coming later). Stable backups are preserved on branches [`backup/v0.5.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.5.0-alpha-stable), [`backup/v0.6.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.6.0-alpha-stable), [`backup/v0.7.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.7.0-alpha-stable), and [`backup/v0.8.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.8.0-alpha-stable). See [`ROADMAP.md`](ROADMAP.md) for upcoming features.
+> **Work in progress — Native desktop apps are still in Alpha (`v0.8.2-alpha`).** Only the native Windows desktop package (`Projecthoney-Desktop-Windows-x64.zip` + `SHA256SUMS.txt`) ships during Alpha (native macOS &amp; Linux desktop builds coming later). Stable backups are preserved on branches [`backup/v0.5.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.5.0-alpha-stable), [`backup/v0.6.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.6.0-alpha-stable), [`backup/v0.7.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.7.0-alpha-stable), [`backup/v0.8.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.8.0-alpha-stable), and [`backup/v0.8.1-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.8.1-alpha-stable). See [`ROADMAP.md`](ROADMAP.md) for upcoming features.
 
 > [!NOTE]
 > **100% External Automation:** Projecthoney uses OS screen capture and keyboard/mouse input only — **zero Roblox client modification, zero DLL/memory injection, zero Roblox cookies, and zero paid cloud API keys**. Found a bug or have an idea? Open an [Issue](https://github.com/ArxLive1/Projecthoney/issues/new/choose).
@@ -44,11 +44,11 @@
 
 | Hotkey | Action |
 | :---: | --- |
-| **`F1`** | Start / Pause the macro |
+| **`F1`** | Start / Pause the macro *(also clears the F3 latch &amp; relaunches immediately)* |
 | **`F2`** | Toggle the live Win32 click-through AI Token Overlay (ON by default) |
 | **`F3`** | **Instant Emergency Stop** — immediately releases all held keys &amp; mouse buttons (even when locked!) |
 
-> Projecthoney Desktop also **auto-pauses and releases inputs** whenever Roblox loses window focus or enters Shift-Lock/menu guards.
+> Projecthoney Desktop also **auto-pauses and releases inputs** whenever Roblox loses window focus or enters Shift-Lock/menu guards, and **auto-launches/resumes** when you switch back to Roblox after pressing Start.
 
 ---
 
@@ -56,19 +56,22 @@
 
 | Download | OS | Description | Python Required? |
 | --- | --- | --- | :---: |
-| **[`Projecthoney-Desktop-Windows-x64.zip`](https://github.com/ArxLive1/Projecthoney/releases/latest)** | Windows x64 | **Native WebView2 Desktop App (Alpha)** — Go backend + bundled `yolov8n_bss.onnx` &amp; OpenCV vision worker + Win32 Token Overlay + 6-tab UI + 12-check Auto-Doctor + global `F3` stop | **No** |
+| **[`Projecthoney-Desktop-Windows-x64.zip`](https://github.com/ArxLive1/Projecthoney/releases/latest)** | Windows x64 | **Native WebView2 Desktop App (Alpha)** — Go backend + bundled `yolov8n_bss.onnx` &amp; OpenCV vision worker + ClearType Win32 Token Overlay + 6-tab UI + 12-check Auto-Doctor + `PH-DIAG` troubleshoot codes + global `F1`/`F2`/`F3` hotkeys | **No** |
 | **[`SHA256SUMS.txt`](https://github.com/ArxLive1/Projecthoney/releases/latest)** | All | SHA-256 verification checksums for the release archive | — |
 
 *(Non-native Studio and WebInstaller binaries have been removed. Native macOS and Linux desktop builds are planned for a later Alpha release; developers can run from source via [`INSTALL.md`](INSTALL.md).)*
 
 ---
 
-## Highlights (`v0.8.1-alpha` — 16 Multi-Niche Animations, GIF/WebP/Video Backdrops, Floating Stickers &amp; Appearance Studio)
+## Highlights (`v0.8.2-alpha` — Troubleshoot Codes, Hybrid F1–F3 Hotkeys, Macro Cycle, Auto-Buy Treats &amp; Offline Fonts)
 
-- **16 Multi-Niche Low-Memory Background Animations (6 Categories):** **Pro Studio** (`Liquid Gold Silk`, `Glass Bokeh Lounge`), **Bee Swarm** (`Honeycomb Pulse`, `Golden Pollen`, `Pollen & Busy Bees`, `Hive Mind Neural`), **Space** (`Saturn Orrery`, `Earth Horizon Orbit`, `Nebula & Star Shower`), **Cozy** (`Sky & River Lanterns`, `Sakura Twilight`, `Midnight Rain on Glass`), **Coder** (`Monokai/Matrix Stream`, `PCB Circuit Pulse`), and **Roblox &amp; Custom** (`Obby Studs & Pads`, `Custom Floating Sprites`).
-- **Memory-Safe Animated Backdrops &amp; 4 Floating Stickers:** Disk-backed animated **GIF, WebP, PNG, JPEG, WebM &amp; MP4** backdrop uploads (≤ 8 MB raw, zero steady-state Go RAM bloat, Blob URL lifecycle cleanup) plus up to **4 Custom Floating PNG/GIF Stickers** (≤ 512 KB each) layered behind transparent cards (SVG/HTML/external URLs rejected).
-- **Offline-Safe Appearance Studio:** 6 offline system font vibes, custom accent color picker + 6 swatches, speed/density/glass-opacity sliders, **Pause/Play Motion** button (WCAG 2.2.2) + `prefers-reduced-motion` support, and **Eco-Pause When Roblox Focused** (0% background CPU while farming).
-- **Core v0.8 / v0.7 Capabilities Included:** Click-safety &amp; WebView2 RPC fixes, compact `720×500` window with **Always on Top**, local SHA-256 update staging &amp; rollback, Smart Update banner, Bee Swarm Wiki &amp; cross-macro sync, 5 `light-dark()` themes, password-protected Remote Progress Dashboard, Hive AI Gather (`Blue`/`Red`/`White`/`Mixed`), bundled `yolov8n_bss.onnx` + OpenCV fusion, `PrintWindow` fallback, Green/Red switches, 12-check Auto-Doctor, and optional PBKDF2-HMAC-SHA256 on-device app lock.
+- **Send Troubleshoot Code to ARX (`PH-DIAG-v1-...`) &amp; Local Decoder:** 1-click redacted diagnostic code copy + pre-filled GitHub Issue to `ArxLive1/Projecthoney`, plus a local paste-to-decode viewer inside **Self-Troubleshooter** (zero PII leaks).
+- **Reliable Global `F1` / `F2` / `F3` Hotkeys &amp; F3 Relaunch:** `40 Hz` `GetAsyncKeyState` + `RegisterHotKey` hybrid listener with live keybind reload, focus-armed Start, `F1` clearing the F3 latch to relaunch immediately, an in-app **Reset F3 &amp; Relaunch (`F1`)** banner, and window `keydown` guards.
+- **Real Win32 Left-Click, Auto-Sprinkler Detection &amp; Smooth Sweep Lanes:** Viewport cursor anchoring, **`Hold + Auto Re-Engage`** / **`Rapid Left-Click`** modes, hotbar sprinkler tier + field water-mist detection, and smooth field sweep lanes replacing rapid random WASD twitching.
+- **Screen-Aware Revolution Macro Cycle (`Hive ↔ Field ↔ Make Honey`):** Detects `[E]` prompts, hive/field zone, and flower balance; adds **Hive Slot `1–6`**, **Return Mode** (`Reset` fastest vs `Walk` no-reset), **Max Gather Minutes**, and **Sprinkler Type** controls.
+- **Custom Auto-Buy Treats:** Buy any custom amount of Treats (`1–10,000,000`, quick chips `1k` / `10k` / `100k`) with optional walk-to-shop and auto-feed after buying.
+- **Offline Font &amp; Typography Overhaul:** Crisp Windows system stacks (`Segoe UI Variable`, `Cascadia Code`, `Bahnschrift`, `Trebuchet MS`, `Consolas`), ClearType Win32 overlay fonts, **`Reset Font`** button, and WCAG-friendly readability fixes.
+- **Core v0.8.1 / v0.8 / v0.7 Capabilities Included:** 16 multi-niche low-memory animations, disk-backed animated GIF/WebP/video backdrops (≤ 8 MB) &amp; 4 floating stickers, Appearance Studio + Eco-Pause, compact `720×500` window with **Always on Top**, local SHA-256 update staging &amp; rollback, Smart Update banner, Bee Swarm Wiki &amp; cross-macro sync, Remote Progress Dashboard, Hive AI Gather (`Blue`/`Red`/`White`/`Mixed`), bundled `yolov8n_bss.onnx` + OpenCV fusion, `PrintWindow` fallback, 12-check Auto-Doctor, and optional PBKDF2-HMAC-SHA256 on-device app lock.
 
 ---
 
@@ -151,7 +154,7 @@ Projecthoney/
 ├── CONTRIBUTING.md            # How to contribute & run checks
 ├── SECURITY.md                # Privacy, .env vault & anti-leak policy
 ├── LICENSE                    # MIT License (Copyright ARX)
-├── desktop/                   # Native Windows WebView2 app (v0.8.1-alpha)
+├── desktop/                   # Native Windows WebView2 app (v0.8.2-alpha)
 │   ├── assets/                # 3-honeycomb logo (.svg/.png/.ico) & DPI manifest
 │   ├── models/                # Bundled yolov8n_bss.onnx + classes metadata
 │   ├── go/                    # Go backend, localauth, diagnostics, AI controller & 6-tab UI

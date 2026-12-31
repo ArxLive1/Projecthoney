@@ -11,11 +11,13 @@ import (
 	"sync"
 )
 
-// VirtualBackend tracks held keys and mouse state in memory on Linux/macOS and tests.
+// VirtualBackend tracks held keys, mouse state, and cursor actions in memory on Linux/macOS and tests.
 type VirtualBackend struct {
 	mu        sync.Mutex
 	heldKeys  map[string]bool
 	mouseDown map[string]bool
+	cursorX   int
+	cursorY   int
 }
 
 // NewBackend returns the safe virtual backend on non-Windows platforms.
@@ -68,6 +70,24 @@ func (b *VirtualBackend) MouseUp(button string) error {
 	delete(b.mouseDown, btn)
 	b.mu.Unlock()
 	return nil
+}
+
+func (b *VirtualBackend) MoveCursor(x, y int) error {
+	b.mu.Lock()
+	b.cursorX = x
+	b.cursorY = y
+	b.mu.Unlock()
+	return nil
+}
+
+func (b *VirtualBackend) ClickAt(x, y int, button string, _ int) error {
+	if x >= 0 && y >= 0 {
+		_ = b.MoveCursor(x, y)
+	}
+	if err := b.MouseDown(button); err != nil {
+		return err
+	}
+	return b.MouseUp(button)
 }
 
 func (b *VirtualBackend) ReleaseAll() error {

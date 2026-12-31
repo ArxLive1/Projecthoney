@@ -45,7 +45,7 @@ func TestBridgeCallAllRoutes(t *testing.T) {
 	srv, hub := newTestBridgeServer(t)
 	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`[{"tag_name":"v0.8.2-alpha","name":"Release 0.8.2-alpha","draft":false,"prerelease":true,"assets":[{"name":"Projecthoney-Desktop-Windows-x64.zip","browser_download_url":"https://example.test/app.zip"},{"name":"SHA256SUMS.txt","browser_download_url":"https://example.test/sums.txt"}]}]`))
+		_, _ = w.Write([]byte(`[{"tag_name":"v0.8.3-alpha","name":"Release 0.8.3-alpha","draft":false,"prerelease":true,"assets":[{"name":"Projecthoney-Desktop-Windows-x64.zip","browser_download_url":"https://example.test/app.zip"},{"name":"SHA256SUMS.txt","browser_download_url":"https://example.test/sums.txt"}]}]`))
 	}))
 	defer gh.Close()
 	srv.SetUpdaterBaseURL(gh.URL)
@@ -195,7 +195,7 @@ func TestBridgeCallAllRoutes(t *testing.T) {
 		t.Fatalf("GET /api/updates/check failed: %v", err)
 	}
 	updGet := res.(map[string]any)
-	if updGet["ok"] != true || updGet["update_available"] != true || updGet["latest_version"] != "0.8.2-alpha" {
+	if updGet["ok"] != true || updGet["update_available"] != true || updGet["latest_version"] != "0.8.3-alpha" {
 		t.Fatalf("unexpected GET update response: %+v", updGet)
 	}
 	res, err = srv.BridgeCall("/api/updates/check", "POST", `{"channel":"stable"}`)
@@ -255,7 +255,7 @@ func TestBridgeCallAllRoutes(t *testing.T) {
 		t.Fatalf("expected remote/toggle to fail when local account is not configured")
 	}
 
-	// 11. GET/POST /api/diagnostics/run & POST /api/diagnostics/autofix
+	// 11. GET/POST /api/diagnostics/run, POST /api/diagnostics/autofix, bundle, decode, and /api/ui/open-url
 	res, err = srv.BridgeCall("/api/diagnostics/run", "GET", "")
 	if err != nil {
 		t.Fatalf("GET /api/diagnostics/run failed: %v", err)
@@ -269,6 +269,32 @@ func TestBridgeCallAllRoutes(t *testing.T) {
 	}
 	if res.(map[string]any)["ok"] != true {
 		t.Fatalf("unexpected autofix response: %+v", res)
+	}
+	res, err = srv.BridgeCall("/api/diagnostics/bundle", "GET", "")
+	if err != nil {
+		t.Fatalf("GET /api/diagnostics/bundle failed: %v", err)
+	}
+	bundleMap := res.(map[string]any)
+	codeStr, _ := bundleMap["code"].(string)
+	issueURL, _ := bundleMap["github_issue_url"].(string)
+	if bundleMap["ok"] != true || !strings.HasPrefix(codeStr, "PH-DIAG-v1-") || issueURL == "" {
+		t.Fatalf("unexpected bridge bundle response: %+v", bundleMap)
+	}
+	decPayload, _ := json.Marshal(map[string]string{"code": codeStr})
+	res, err = srv.BridgeCall("/api/diagnostics/decode", "POST", string(decPayload))
+	if err != nil || res.(map[string]any)["ok"] != true {
+		t.Fatalf("POST /api/diagnostics/decode failed: res=%+v err=%v", res, err)
+	}
+	origOpen := openBrowserFn
+	defer func() { openBrowserFn = origOpen }()
+	openBrowserFn = func(string) error { return nil }
+	openPayload, _ := json.Marshal(map[string]string{"url": issueURL})
+	res, err = srv.BridgeCall("/api/ui/open-url", "POST", string(openPayload))
+	if err != nil || res.(map[string]any)["ok"] != true {
+		t.Fatalf("POST /api/ui/open-url allowlisted failed: res=%+v err=%v", res, err)
+	}
+	if _, err := srv.BridgeCall("/api/ui/open-url", "POST", `{"url":"https://evil.example/"}`); err == nil {
+		t.Fatalf("expected bridge /api/ui/open-url to reject disallowed URL")
 	}
 
 	// 12. /api/auth/* bridge routes

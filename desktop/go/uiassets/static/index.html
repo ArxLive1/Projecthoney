@@ -30,7 +30,7 @@
 <h1 class="brand-title">Projecthoney<span class="brand-extra"> Desktop</span></h1>
 <span class="credits-pill">ARX</span>
 </div>
-<p class="brand-sub">External automation &amp; vision control · v<span id="app-version">0.8.1-alpha</span> · Created by ARX</p>
+<p class="brand-sub">External automation &amp; vision control · v<span id="app-version">0.8.2-alpha</span> · Created by ARX</p>
 </div>
 </div>
 <div class="header-meta">
@@ -61,7 +61,7 @@
 <div class="smart-update-bar" id="smart-update-bar" role="status" aria-live="polite" hidden>
 <div class="sub-info">
 <span class="pill mono" id="sub-urgency" data-ok="warn">optional</span>
-<strong class="mono" id="sub-version">v0.8.1-alpha</strong>
+<strong class="mono" id="sub-version">v0.8.2-alpha</strong>
 <span class="sub-rec" id="sub-rec">Update available.</span>
 </div>
 <div class="sub-actions">
@@ -73,6 +73,13 @@
 <!-- TAB 1: DASHBOARD -->
 <section role="tabpanel" id="panel-dashboard" aria-labelledby="tab-btn-dashboard">
 <div class="panel-inner">
+<section class="surface estop-banner" id="estop-relaunch-banner" role="alert" hidden>
+<div class="estop-banner-text">
+<strong>Emergency Stop Active (F3)</strong>
+<p class="helper-text">All held keys and mouse buttons were released safely. Click below or press F1 to clear F3 and relaunch.</p>
+</div>
+<button type="button" class="btn btn-primary" id="btn-relaunch-after-estop">Reset F3 &amp; Relaunch (F1)</button>
+</section>
 <section class="surface control-bar" aria-label="Macro runtime controls">
 <div class="control-status">
 <div class="status-badge-row">
@@ -114,6 +121,12 @@ Emergency Stop <kbd id="estop-key-badge">F3</kbd>
 <span class="kpi-value mono" id="kpi-ticks">0</span>
 <span class="kpi-sub" id="kpi-queue">Queue depth: 0</span>
 </div>
+</div>
+<div class="telemetry-badges dash-phase-strip" aria-label="Live macro phase">
+<span class="pill" id="dash-macro-phase" data-ok="false">Phase: Idle</span>
+<span class="pill" id="dash-player-zone" data-ok="false">Screen: Unknown</span>
+<span class="pill" id="dash-sprinkler-status" data-ok="false">Sprinkler: Ready</span>
+<button type="button" class="pill keybind-warn-pill" id="hdr-keybind-warn" data-ok="warn" hidden>Keybind conflict</button>
 </div>
 <section class="surface ai-banner" aria-labelledby="ai-banner-title">
 <div class="ai-banner-head">
@@ -471,6 +484,51 @@ Manage presets, A* field routing, haste-compensated patterns, and utility tools.
 </label>
 </div>
 <div class="three-field-row">
+<label class="block-label" for="gather-hive-slot">
+<span>Hive Slot (1–6)</span>
+<select id="gather-hive-slot">
+<option value="1">Slot 1 (Closest to Red Cannon)</option>
+<option value="2">Slot 2</option>
+<option value="3">Slot 3</option>
+<option value="4">Slot 4</option>
+<option value="5">Slot 5</option>
+<option value="6">Slot 6 (Closest to Brown Bear)</option>
+</select>
+</label>
+<label class="block-label" for="gather-return-mode">
+<span>Return to Hive Mode</span>
+<select id="gather-return-mode">
+<option value="reset">Reset to Hive (Fastest)</option>
+<option value="walk">Walk Back (No Reset)</option>
+</select>
+</label>
+<label class="block-label" for="gather-mins">
+<span>Gather Time Before Convert (min)</span>
+<input id="gather-mins" type="number" min="1" max="60" step="1" value="10">
+</label>
+</div>
+<div class="two-field-row">
+<label class="block-label" for="ai-sprinkler-type">
+<span>Sprinkler Type</span>
+<select id="ai-sprinkler-type">
+<option value="auto">Auto (Detect)</option>
+<option value="supreme">Supreme Saturator (1)</option>
+<option value="diamond">Diamond Drenchers (4)</option>
+<option value="golden">Golden Gushers (3)</option>
+<option value="silver">Silver Soakers (2)</option>
+<option value="basic">Basic Sprinkler (1)</option>
+</select>
+</label>
+<label class="block-label" for="cfg-left-click-mode">
+<span>Left-Click Gather Mode</span>
+<select id="cfg-left-click-mode">
+<option value="hold_reengage">Hold + Auto Re-Engage</option>
+<option value="rapid_click">Rapid Left-Click</option>
+<option value="off">Off</option>
+</select>
+</label>
+</div>
+<div class="three-field-row">
 <label class="block-label" for="ai-sprinkler-slot">
 <span>Sprinkler Hotbar Slot (1–7)</span>
 <input id="ai-sprinkler-slot" type="number" min="1" max="7" step="1" value="1">
@@ -511,7 +569,7 @@ Manage presets, A* field routing, haste-compensated patterns, and utility tools.
 <div class="status-banner" id="dsl-validation-msg" role="status" aria-live="polite" hidden></div>
 </section>
 <!-- BSS Utility Tools -->
-<div class="three-col">
+<div class="two-col">
 <section class="surface" aria-labelledby="tool-jelly-heading">
 <div class="card-head">
 <h2 id="tool-jelly-heading">Auto-Jelly</h2>
@@ -565,6 +623,31 @@ Manage presets, A* field routing, haste-compensated patterns, and utility tools.
 </label>
 <button type="button" class="btn" id="btn-plan-feed">Plan Feed Steps</button>
 <p class="helper-text mono" id="tool-feed-result">Includes mandatory close-bee-menu post-step.</p>
+</section>
+<section class="surface" aria-labelledby="tool-buy-treats-heading">
+<div class="card-head">
+<h2 id="tool-buy-treats-heading">Auto-Buy Treats (Custom Amount)</h2>
+<input id="tool-buy-treats-enabled" type="checkbox" switch aria-label="Enable Auto-Buy Treats">
+</div>
+<label class="block-label" for="tool-buy-treats-amount">
+<span>Custom Amount (1–10,000,000)</span>
+<input id="tool-buy-treats-amount" type="number" min="1" max="10000000" step="1" value="1000">
+</label>
+<div class="chip-strip" id="buy-treats-chips" role="group" aria-label="Quick treat amounts">
+<button type="button" class="btn btn-sm" data-treat-qty="1000">1k</button>
+<button type="button" class="btn btn-sm" data-treat-qty="10000">10k</button>
+<button type="button" class="btn btn-sm" data-treat-qty="100000">100k</button>
+</div>
+<label class="switch-row" for="tool-buy-treats-walk">
+<span>Auto-Walk to Treat Shop</span>
+<input id="tool-buy-treats-walk" type="checkbox" switch checked>
+</label>
+<label class="switch-row" for="tool-buy-treats-feed">
+<span>Auto-Feed After Buying</span>
+<input id="tool-buy-treats-feed" type="checkbox" switch>
+</label>
+<button type="button" class="btn btn-primary" id="btn-buy-treats-now">Buy Custom Treats Now</button>
+<p class="helper-text mono" id="tool-buy-treats-result">Ready — buys any custom amount at Treat Dispenser.</p>
 </section>
 <section class="surface" aria-labelledby="tool-mm-heading">
 <div class="card-head">
@@ -814,6 +897,7 @@ Reorder automation tasks and tune Smart Planters+ v2, Quests v2, Blooms, and hol
 <div class="kv-item"><dt>Frame Sequence</dt><dd class="mono" id="vis-frame-seq">0</dd></div>
 <div class="kv-item"><dt>Overlay Status</dt><dd class="mono" id="vis-overlay-status">Inactive</dd></div>
 <div class="kv-item"><dt>Objects Detected</dt><dd class="mono" id="vis-det-count">0</dd></div>
+<div class="kv-item"><dt>Screen Profile</dt><dd class="mono" id="vis-screen-profile">—</dd></div>
 </dl>
 </section>
 <section class="surface" aria-labelledby="vision-controls-title">
@@ -964,6 +1048,7 @@ Editing <span class="mono" id="settings-config-path">desktop/config.json</span>.
 <h2 id="keybinds-heading">Interactive Keybind Capture</h2>
 <span class="muted">Click any key button, then press a key (<kbd>Esc</kbd> cancels)</span>
 </div>
+<div class="status-banner" id="keybind-conflict-banner" data-kind="warn" role="alert" hidden></div>
 <div class="keybind-grid" id="keybind-grid"></div>
 </section>
 <div class="two-col">
@@ -978,13 +1063,17 @@ Editing <span class="mono" id="settings-config-path">desktop/config.json</span>.
 <span>Compact Layout Mode</span>
 <input id="cfg-compact-mode" type="checkbox" switch checked>
 </label>
+<label class="switch-row" for="cfg-minimize-on-start">
+<span>Minimize App When Macro Starts</span>
+<input id="cfg-minimize-on-start" type="checkbox" switch checked>
+</label>
 <label class="switch-row" for="cfg-pause-focus">
 <span>Pause on Focus Loss</span>
 <input id="cfg-pause-focus" type="checkbox" switch checked>
 </label>
 <label class="switch-row" for="cfg-auto-resume">
 <span>Auto-Resume on Focus Return</span>
-<input id="cfg-auto-resume" type="checkbox" switch>
+<input id="cfg-auto-resume" type="checkbox" switch checked>
 </label>
 <label class="switch-row" for="cfg-release-pause">
 <span>Release Held Inputs on Pause</span>
@@ -1069,7 +1158,7 @@ GitHub Releases checker &amp; local SHA-256 staging for <code>ArxLive1/Projectho
 <button type="button" class="btn" id="btn-rollback-update">Rollback Last Update</button>
 </div>
 <dl class="kv-grid">
-<div class="kv-item"><dt>Current Version</dt><dd class="mono" id="upd-current-ver">0.8.1-alpha</dd></div>
+<div class="kv-item"><dt>Current Version</dt><dd class="mono" id="upd-current-ver">0.8.2-alpha</dd></div>
 <div class="kv-item"><dt>Latest Match</dt><dd class="mono" id="upd-latest-ver">—</dd></div>
 <div class="kv-item"><dt>Urgency</dt><dd class="mono" id="upd-urgency">none</dd></div>
 <div class="kv-item"><dt>Staged Version</dt><dd class="mono" id="upd-staged-ver">—</dd></div>
@@ -1121,8 +1210,9 @@ GitHub Releases checker &amp; local SHA-256 staging for <code>ArxLive1/Projectho
 <option value="emerald_clover">Emerald Clover</option>
 </select>
 </label>
-<label class="block-label" for="cfg-ui-font-vibe">
-<span>Font Vibe</span>
+<div class="block-label">
+<label for="cfg-ui-font-vibe">Font Vibe</label>
+<div class="font-vibe-row">
 <select id="cfg-ui-font-vibe">
 <option value="clean_sans">Clean Sans</option>
 <option value="coder_mono">Coder Mono</option>
@@ -1131,7 +1221,9 @@ GitHub Releases checker &amp; local SHA-256 staging for <code>ArxLive1/Projectho
 <option value="playful_round">Playful Rounded</option>
 <option value="retro_arcade">Retro Arcade</option>
 </select>
-</label>
+<button type="button" class="btn btn-sm" id="btn-reset-font-vibe">Reset Font</button>
+</div>
+</div>
 </div>
 <div class="anim-cat-pills" id="anim-cat-pills" role="group" aria-label="Animation categories">
 <button type="button" class="anim-pill active" data-anim-cat="all" aria-pressed="true">All</button>
@@ -1263,6 +1355,7 @@ GitHub Releases checker &amp; local SHA-256 staging for <code>ArxLive1/Projectho
 </div>
 <span class="pill mono" id="remote-dash-status-pill" data-ok="false">Stopped</span>
 </div>
+<p class="helper-text remote-steps"><strong>Quick Setup:</strong> Step 1: Set a Local Username &amp; Password below · Step 2: Turn Remote Dashboard ON ("LAN / Wi-Fi" for your phone) · Step 3: Click Copy Remote Link &amp; open it in your phone/tablet browser.</p>
 <div class="three-field-row">
 <label class="switch-row" for="remote-dash-enabled">
 <span>Enable Remote Web Dashboard</span>
@@ -1272,7 +1365,7 @@ GitHub Releases checker &amp; local SHA-256 staging for <code>ArxLive1/Projectho
 <span>Bind Scope</span>
 <select id="remote-dash-bind">
 <option value="127.0.0.1">127.0.0.1 (Local Only)</option>
-<option value="0.0.0.0">0.0.0.0 (LAN / Remote)</option>
+<option value="0.0.0.0">0.0.0.0 (LAN / Wi-Fi)</option>
 </select>
 </label>
 <label class="block-label" for="remote-dash-port">
@@ -1282,6 +1375,7 @@ GitHub Releases checker &amp; local SHA-256 staging for <code>ArxLive1/Projectho
 </div>
 <div class="form-actions">
 <button type="button" class="btn btn-primary btn-sm" id="btn-remote-dash-apply">Apply &amp; Save</button>
+<button type="button" class="btn btn-sm" id="btn-copy-remote-url">Copy Remote Link</button>
 <span class="mono muted" id="remote-dash-url">—</span>
 </div>
 <div class="status-banner" id="remote-dash-feedback" role="status" aria-live="polite" hidden></div>
@@ -1388,6 +1482,29 @@ GitHub Releases checker &amp; local SHA-256 staging for <code>ArxLive1/Projectho
 <button type="button" class="btn" id="btn-copy-diagnostics">Copy Diagnostic Report</button>
 </div>
 </section>
+<section class="surface" aria-labelledby="troubleshoot-code-heading">
+<div class="card-head">
+<div>
+<h3 id="troubleshoot-code-heading" class="section-heading">Send Troubleshoot Code to ARX</h3>
+<p class="helper-text">Generates a redacted <code>PH-DIAG</code> code (home paths stripped) you can copy or send in a GitHub Issue.</p>
+</div>
+</div>
+<div class="toolbar-buttons">
+<button type="button" class="btn btn-primary" id="btn-copy-troubleshoot-code">Copy PH-DIAG Code</button>
+<button type="button" class="btn" id="btn-send-github-issue">Send to ARX via GitHub Issue</button>
+</div>
+<input id="troubleshoot-code-box" type="text" readonly class="mono troubleshoot-code-box" aria-label="Redacted PH-DIAG troubleshoot code" placeholder="Click Copy PH-DIAG Code to generate a redacted diagnostic code">
+<details class="local-reset-box decode-box" id="decode-troubleshoot-details">
+<summary>Decode Friend's Troubleshoot Code</summary>
+<div class="local-reset-body">
+<textarea id="troubleshoot-decode-input" class="mono code-area" rows="2" spellcheck="false" placeholder="Paste PH-DIAG-v1-... code here"></textarea>
+<div class="toolbar-buttons">
+<button type="button" class="btn btn-sm" id="btn-decode-troubleshoot">Decode Code</button>
+</div>
+<pre id="troubleshoot-decode-output" class="mono code-preview" hidden></pre>
+</div>
+</details>
+</section>
 <div class="status-banner" id="doctor-feedback" role="status" aria-live="polite" hidden></div>
 <div class="doctor-grid" id="doctor-grid" aria-live="polite"></div>
 <section class="accordion" id="troubleshooting-accordion" aria-label="Quick-fix guides and roadmap">
@@ -1446,7 +1563,7 @@ GitHub Releases checker &amp; local SHA-256 staging for <code>ArxLive1/Projectho
 <li><strong>Smart Update Notifications:</strong> In-app alerts summarizing whether each release is critical, patch-compatibility, or optional.</li>
 <li><strong>Deep UI &amp; Style Customization:</strong> Custom color themes, presets, optional animated backgrounds, and background images.</li>
 <li><strong>Remote Progress Tracking Web Dashboard:</strong> Optional password-protected dashboard alternative to Discord webhooks (credentials strictly on-device).</li>
-<li>See <code>ROADMAP.md</code> in the repository root for the full roadmap (<code>v0.8.1-alpha</code> expands the Appearance &amp; Background Studio atop all five pillars).</li>
+<li>See <code>ROADMAP.md</code> in the repository root for the full roadmap (<code>v0.8.2-alpha</code> upgrades full macro cycling, F1–F3 recovery, typography, custom treat buying, and PH-DIAG troubleshoot codes).</li>
 </ul>
 </div>
 </details>
@@ -1456,7 +1573,7 @@ GitHub Releases checker &amp; local SHA-256 staging for <code>ArxLive1/Projectho
 </main>
 </div>
 <footer class="app-footer">
-<p>Projecthoney Desktop v<span id="footer-version">0.8.1-alpha</span> — Created &amp; Credited to <strong>ARX</strong> — Local External Automation Only</p>
+<p>Projecthoney Desktop v<span id="footer-version">0.8.2-alpha</span> — Created &amp; Credited to <strong>ARX</strong> — Local External Automation Only</p>
 </footer>
 </div>
 <!-- Native Modal Confirmation Dialog for App Shutdown -->

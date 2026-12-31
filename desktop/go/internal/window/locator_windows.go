@@ -17,6 +17,7 @@ const (
 	processQueryLimitedInformation = 0x1000
 	dpiAwarenessPerMonitorV2       = ^uintptr(3) // (DPI_AWARENESS_CONTEXT)-4
 	processPerMonitorDPIAware      = 2
+	swRestore                      = 9
 )
 
 type winRect struct {
@@ -41,6 +42,8 @@ var (
 	procEnumWindows                = user32DLL.NewProc("EnumWindows")
 	procIsWindowVisible            = user32DLL.NewProc("IsWindowVisible")
 	procIsIconic                   = user32DLL.NewProc("IsIconic")
+	procShowWindow                 = user32DLL.NewProc("ShowWindow")
+	procSetForegroundWindow        = user32DLL.NewProc("SetForegroundWindow")
 	procGetWindowTextW             = user32DLL.NewProc("GetWindowTextW")
 	procGetWindowTextLengthW       = user32DLL.NewProc("GetWindowTextLengthW")
 	procGetClassNameW              = user32DLL.NewProc("GetClassNameW")
@@ -71,6 +74,7 @@ type enumSearchState struct {
 	currentSessionID  uint32
 	hasCurrentSession bool
 	best              WindowInfo
+	bestHWND          uintptr
 	bestScore         int
 }
 
@@ -249,6 +253,7 @@ func enumWindowsCallback(hwnd, _ uintptr) uintptr {
 	}
 	if score > activeSearch.bestScore {
 		activeSearch.best = info
+		activeSearch.bestHWND = hwnd
 		activeSearch.bestScore = score
 	}
 	if isFocused && !isMin {
@@ -278,4 +283,36 @@ func LocateRobloxWindow(titles, processNames []string) WindowInfo {
 	activeSearch = enumSearchState{}
 	result.NormalizeDPI()
 	return result
+}
+
+// FocusWindow finds the matching Roblox window, restores it if minimized, and brings it to the foreground.
+func FocusWindow(titles, processNames []string) bool {
+	_ = EnableDPIAwareness()
+	enumMu.Lock()
+	curSess, hasCurSess := getCurrentSessionID()
+	fg, _, _ := procGetForegroundWindow.Call()
+	activeSearch = enumSearchState{
+		titles:            titles,
+		procs:             processNames,
+		foreground:        fg,
+		currentSessionID:  curSess,
+		hasCurrentSession: hasCurSess,
+		best:              EmptyWindowInfo(),
+	}
+	procEnumWindows.Call(enumWindowsProc, 0)
+	targetHWND := activeSearch.bestHWND
+	isMin := activeSearch.best.IsMinimized
+	activeSearch = enumSearchState{}
+	enumMu.Unlock()
+
+	if targetHWND == 0 {
+		return false
+	}
+	if isMin {
+		procShowWindow.Call(targetHWND, swRestore)
+	} else if r1, _, _ := procIsIconic.Call(targetHWND); r1 != 0 {
+		procShowWindow.Call(targetHWND, swRestore)
+	}
+	r1, _, _ := procSetForegroundWindow.Call(targetHWND)
+	return r1 != 0
 }

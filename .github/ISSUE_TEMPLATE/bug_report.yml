@@ -8,6 +8,7 @@ body:
       value: |
         Thanks for helping improve **Projecthoney**!
         **Privacy reminder:** Never paste `.env`, `.projecthoney_secrets.json`, Discord webhook URLs, API keys, or Roblox cookies here.
+        **Tip:** In **Self-Troubleshooter**, click **Send to ARX via GitHub Issue** (or paste your redacted `PH-DIAG-v1-...` diagnostic code below).
   - type: dropdown
     id: edition
     attributes:
@@ -21,8 +22,8 @@ body:
     id: version
     attributes:
       label: Version
-      placeholder: v0.8.1-alpha
-      value: v0.8.1-alpha
+      placeholder: v0.8.2-alpha
+      value: v0.8.2-alpha
     validations:
       required: true
   - type: dropdown
@@ -60,6 +61,6 @@ body:
     attributes:
       label: Quick checks
       options:
-        - label: I tested using the latest release (`v0.8.1-alpha`)
+        - label: I tested using the latest release (`v0.8.2-alpha`)
         - label: Both Roblox and Projecthoney run at the same privilege level (not Admin mismatch)
         - label: I removed any personal keys/webhooks from logs before posting

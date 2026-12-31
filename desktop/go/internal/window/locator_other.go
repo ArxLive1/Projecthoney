@@ -14,3 +14,8 @@ func EnableDPIAwareness() error {
 func LocateRobloxWindow(_, _ []string) WindowInfo {
 	return EmptyWindowInfo()
 }
+
+// FocusWindow is a no-op returning false on non-Windows hosts.
+func FocusWindow(_, _ []string) bool {
+	return false
+}

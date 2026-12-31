@@ -1,12 +1,13 @@
-"""Headless Chrome click-safety, Appearance Studio & WebView2 RPC tests for Projecthoney Desktop v0.8.1-alpha.
+"""Headless Chrome click-safety, Appearance Studio, Stage A & WebView2 RPC tests for Projecthoney Desktop v0.8.2-alpha.
 
 Credits: ARX
 Loads the exact output of Go's `uiassets.BuildNativeHTML()` in Playwright Chrome at both
 720x500 (default compact Revolution-sized window) and 560x400 (minimum window size),
 asserting real `elementFromPoint` hit-testing and non-forced `.click()` interactions
 under live 200ms telemetry ticks, all 16 animated backgrounds, motion/reduced-motion/eco-pause
-behavior, real animated GIF + custom sticker uploads, SVG rejection, and the async WebView2
-postMessage RPC wire format.
+behavior, real animated GIF + custom sticker uploads, SVG rejection, the async WebView2
+postMessage RPC wire format, and Stage A v0.8.2-alpha controls (F1-F3 recovery, PH-DIAG
+bundle/decode, auto-save, keybind conflicts, remote guide, Revolution cycle, treats, font vibes).
 """
 
 from __future__ import annotations
@@ -158,12 +159,20 @@ def _build_exact_native_html(tmp_path: Path) -> str:
 _MOCK_HANDLER_JS = r"""
 (() => {
   const defaultCfg = {
-    app: { name: "Projecthoney Desktop", version: "0.8.1-alpha", credits: "ARX", host: "127.0.0.1", port: 8787, open_gui_on_start: false, always_on_top: false, compact_mode: true, window_width: 720, window_height: 500 },
+    app: { name: "Projecthoney Desktop", version: "0.8.2-alpha", credits: "ARX", host: "127.0.0.1", port: 8787, open_gui_on_start: false, always_on_top: false, compact_mode: true, minimize_on_start: true, window_width: 720, window_height: 500 },
     window: { title_keywords: ["Roblox"], process_names: ["RobloxPlayerBeta.exe"], current_session_only: true },
-    safety: { emergency_stop_hotkey: "F3", pause_hotkey: "F1", overlay_toggle_hotkey: "F2", pause_on_focus_loss: true, disconnect_grace_sec: 15, auto_reconnect: true, shift_lock_guard: true, close_menus_before_travel: true },
+    safety: { emergency_stop_hotkey: "F3", pause_hotkey: "F1", overlay_toggle_hotkey: "F2", pause_on_focus_loss: true, auto_resume_on_focus: true, disconnect_grace_sec: 15, auto_reconnect: true, shift_lock_guard: true, close_menus_before_travel: true },
     hotkeys: { start_pause: "F1", overlay_toggle: "F2", emergency_stop: "F3", toggle_hud_cal: "F4" },
     vision: { capture_source: "synthetic", capture_mode: "auto", target_fps: 20, model_path: "models/yolov8n_bss.onnx", confidence_threshold: 0.4, iou_threshold: 0.45, hybrid_cv_fallback: true, overlay_enabled: true, overlay_opacity: 0.85, hud_calibration_overlay: false, live_preview_enabled: true },
-    automation: { field: "Pine Tree", pattern: "ai_gather", hive_color: "blue", bee_count: 50, move_speed: 31.0, haste_compensation: true, gather_duration_sec: 480, max_bag_pct: 95, auto_convert_bag: true, auto_sprinkler: true, sprinkler_slot: 1, drift_compensation: true, field_anchor: "center", max_drift_studs: 16, mouse_hold_gather: true, seek_detected_tokens: true, eco_mode: false, loot_priority: true, duped_token_priority: true, bubble_mark_chain: true, hazard_dodge: true, token_priorities: {}, hotbar_toys: [] },
+    automation: { field: "Pine Tree", pattern: "ai_gather", hive_color: "blue", hive_slot: 1, convert_return_mode: "reset", gather_mins: 10, bee_count: 50, move_speed: 31.0, haste_compensation: true, gather_duration_sec: 480, max_bag_pct: 95, auto_convert_bag: true, auto_sprinkler: true, sprinkler_type: "auto", sprinkler_slot: 1, left_click_mode: "hold_reengage", drift_compensation: true, field_anchor: "center", max_drift_studs: 16, mouse_hold_gather: true, seek_detected_tokens: true, eco_mode: false, loot_priority: true, duped_token_priority: true, bubble_mark_chain: true, hazard_dodge: true, token_priorities: {}, hotbar_toys: [] },
+    gameplay: {
+      tools: {
+        auto_buy_treats_enabled: false,
+        auto_buy_treats_amount: 1000,
+        auto_buy_treats_walk: true,
+        auto_buy_treats_feed_after: false
+      }
+    },
     presets: { active: "blue_pine_meta", saved: { blue_pine_meta: { name: "Blue Pine Meta", hive_color: "blue", field: "Pine Tree", pattern: "ai_gather", move_speed: 31, bee_count: 50 }, red_scorch_precise: { name: "Red Scorch", hive_color: "red", field: "Pepper", pattern: "ai_gather", move_speed: 30, bee_count: 50 }, white_gummy_vector: { name: "White Gummy", hive_color: "white", field: "Spider", pattern: "ai_gather", move_speed: 31, bee_count: 50 }, mixed_progression: { name: "Mixed", hive_color: "mixed", field: "Mountain Top", pattern: "ai_gather", move_speed: 28, bee_count: 35 } } },
     updates: { channel: "alpha", check_on_startup: true, auto_wiki_sync: false },
     ui: {
@@ -186,11 +195,12 @@ _MOCK_HANDLER_JS = r"""
 
   let state = {
     app: "Projecthoney Desktop",
-    version: "0.8.1-alpha",
+    version: "0.8.2-alpha",
     credits: "ARX",
     state: "idle",
     state_reason: "Ready",
     emergency_stopped: false,
+    hotkey_conflicts: [],
     always_on_top: false,
     vision_connected: true,
     vision_backend: "onnx+opencv",
@@ -205,13 +215,13 @@ _MOCK_HANDLER_JS = r"""
     update_status: {
       ok: true,
       channel: "alpha",
-      current_version: "0.8.1-alpha",
+      current_version: "0.8.2-alpha",
       latest_version: "0.9.0-alpha",
       update_available: true,
       urgency: "game_patch",
       recommendation: "Recommended for BSS update.",
       summary: "Includes updated Beesmas checks.",
-      staged_version: "0.8.1-alpha",
+      staged_version: "0.8.2-alpha",
       can_rollback: true,
       asset_name: "Projecthoney-Desktop-Windows-x64.zip",
       checked_at: "2026-12-30T12:00:00Z",
@@ -234,7 +244,7 @@ _MOCK_HANDLER_JS = r"""
     auth_status: { configured: true, unlocked: true, username: "arx_test", lock_on_startup: false, updated_at: "2026-12-30T12:00:00Z", storage_path: "local_account.json" },
     diagnostics: { overall_status: "warn", score_passed: 11, total_checks: 12, summary_plain_english: "1 fixable issue", fixable_count: 1, checks: [{ id: "overlay_enabled", title: "Live Token Overlay", status: "warn", summary: "Overlay disabled", fix_id: "enable_overlay", fix_label: "Enable Overlay" }] },
     window: { found: true, title: "Roblox", process_name: "RobloxPlayerBeta.exe", is_focused: true, is_minimized: false, client_x: 0, client_y: 0, client_w: 1920, client_h: 1080, dpi: 96, scale_factor: 1.0, session_id: 1 },
-    input: { ticks_total: 10, queue_depth: 0, mouse_down: false, held_keys: [], active_step: "idle", last_target: "none", active_hive_mode: "blue" },
+    input: { ticks_total: 10, queue_depth: 0, mouse_down: false, held_keys: [], active_step: "idle", last_target: "none", active_hive_mode: "blue", macro_phase: "idle", player_zone: "unknown", sprinkler_detected: false },
     detections: [{ label: "token_link", confidence: 0.91, nx: 0.25, ny: 0.35, nw: 0.08, nh: 0.1, px: 480, py: 378, pw: 153, ph: 108, region: "field_play_area", source: "onnx" }],
     logs: [{ ts: "2026-12-30T12:00:00Z", level: "info", msg: "Initialized" }],
     config_path: "config.json"
@@ -291,11 +301,23 @@ _MOCK_HANDLER_JS = r"""
     }
     if (url === "/api/control") {
       const action = body?.action || "";
-      if (action === "start" || action === "resume") { state.state = "running"; state.emergency_stopped = false; }
+      if (action === "start" || action === "resume" || action === "relaunch") { state.state = "running"; state.emergency_stopped = false; }
       else if (action === "pause") { state.state = "paused"; }
+      else if (action === "toggle_pause") {
+        if (state.emergency_stopped || state.state !== "running") { state.state = "running"; state.emergency_stopped = false; }
+        else { state.state = "paused"; }
+      }
       else if (action === "set_overlay") { state.overlay_active = Boolean(body.overlay_enabled); cfg.vision.overlay_enabled = state.overlay_active; }
       else if (action === "set_always_on_top") { state.always_on_top = Boolean(body.always_on_top); cfg.app.always_on_top = state.always_on_top; }
       return { ok: true, state: state.state, always_on_top: state.always_on_top, overlay_active: state.overlay_active, status: JSON.parse(JSON.stringify(state)) };
+    }
+    if (url === "/api/gameplay/action" && method === "POST") {
+      const action = body?.action || "";
+      const payload = body?.payload || {};
+      if (action === "buy_treats") {
+        return { ok: true, action: "buy_treats", result: { amount: payload.amount, ok: true } };
+      }
+      return { ok: true, action, result: { ok: true } };
     }
     if (url === "/api/emergency-stop") {
       state.state = "emergency_stopped";
@@ -335,6 +357,9 @@ _MOCK_HANDLER_JS = r"""
       sprites = Array.isArray(body?.sprites) ? body.sprites.slice() : [];
       return { ok: true, count: sprites.length, sprites: sprites.slice() };
     }
+    if (url === "/api/ui/open-url" && method === "POST") {
+      return { ok: true };
+    }
     if (url === "/api/remote/status") return Object.assign({ ok: true, remote_dash: state.remote_dash }, state.remote_dash);
     if (url === "/api/remote/toggle") {
       state.remote_dash.enabled = Boolean(body?.enabled);
@@ -351,6 +376,21 @@ _MOCK_HANDLER_JS = r"""
     if (url === "/api/diagnostics/autofix") {
       state.diagnostics = { overall_status: "ok", score_passed: 12, total_checks: 12, summary_plain_english: "All good", fixable_count: 0, checks: [] };
       return { ok: true, message: "Fixed", config: cfg, diagnostics: state.diagnostics, status: JSON.parse(JSON.stringify(state)) };
+    }
+    if (url === "/api/diagnostics/bundle" && method === "GET") {
+      return {
+        ok: true,
+        code: "PH-DIAG-v1-MOCKTEST",
+        github_issue_url: "https://github.com/ArxLive1/Projecthoney/issues/new?title=test&body=PH-DIAG-v1-MOCKTEST",
+        summary: "Mock bundle"
+      };
+    }
+    if (url === "/api/diagnostics/decode" && method === "POST") {
+      const code = typeof body?.code === "string" ? body.code : "";
+      if (!code.startsWith("PH-DIAG-v1-")) {
+        return { ok: false, error: "Invalid PH-DIAG code: expected PH-DIAG-v1- prefix." };
+      }
+      return { ok: true, decoded: { schema: "ph-diag-v1", version: "0.8.2-alpha" } };
     }
     if (url === "/api/window/locate") return state.window;
     return { ok: true };
@@ -707,7 +747,7 @@ def test_all_16_animated_backgrounds_render_and_click_safe(
             )
             try:
                 # Confirm version string updated in rendered DOM
-                assert page.locator("#app-version").text_content() == "0.8.1-alpha"
+                assert page.locator("#app-version").text_content() == "0.8.2-alpha"
 
                 _assert_hit_and_click(page, "#tab-btn-settings")
                 options = page.evaluate(
@@ -1072,3 +1112,301 @@ def test_appearance_studio_controls(tmp_path: Path) -> None:
                 context.close()
         finally:
             browser.close()
+
+
+@pytest.mark.parametrize("viewport", [(720, 500), (560, 400)])
+def test_v082_hotkeys_and_relaunch_banner(tmp_path: Path, viewport: tuple[int, int]) -> None:
+    """Verify F3 relaunch banner + button, F1 relaunch while E-stopped, and F2 overlay toggle."""
+    native_html = _build_exact_native_html(tmp_path)
+    html_file = tmp_path / "native_v082_hotkeys.html"
+    html_file.write_text(native_html, encoding="utf-8")
+
+    with playwright_sync.sync_playwright() as p:
+        browser = p.chromium.launch(
+            executable_path=CHROME_PATH,
+            headless=True,
+            args=["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"],
+        )
+        try:
+            context, page, console_errors, page_errors = _open_mock_page(browser, html_file, viewport)
+            try:
+                banner = page.locator("#estop-relaunch-banner")
+                assert not banner.is_visible()
+
+                # 1) F3 triggers emergency stop and reveals #estop-relaunch-banner
+                page.evaluate("window.__calls = []")
+                page.keyboard.press("F3")
+                banner.wait_for(state="visible", timeout=5000)
+                estop_calls = page.evaluate(
+                    "window.__calls.filter(c => c.url === '/api/emergency-stop' && c.method === 'POST')"
+                )
+                assert len(estop_calls) >= 1
+
+                # 2) Clicking #btn-relaunch-after-estop sends {"action": "relaunch"} and hides banner
+                page.evaluate("window.__calls = []")
+                _assert_hit_and_click(page, "#btn-relaunch-after-estop")
+                banner.wait_for(state="hidden", timeout=5000)
+                relaunch_calls = page.evaluate(
+                    "window.__calls.filter(c => c.url === '/api/control' && c.method === 'POST' && c.body?.action === 'relaunch')"
+                )
+                assert len(relaunch_calls) == 1
+
+                # 3) F3 again -> press F1 while E-stopped -> sends {"action": "relaunch"} and hides banner
+                page.keyboard.press("F3")
+                banner.wait_for(state="visible", timeout=5000)
+                page.evaluate("window.__calls = []")
+                page.keyboard.press("F1")
+                banner.wait_for(state="hidden", timeout=5000)
+                f1_relaunch_calls = page.evaluate(
+                    "window.__calls.filter(c => c.url === '/api/control' && c.method === 'POST' && c.body?.action === 'relaunch')"
+                )
+                assert len(f1_relaunch_calls) == 1
+
+                # 4) F2 toggles live overlay via set_overlay
+                page.evaluate("window.__calls = []")
+                page.keyboard.press("F2")
+                page.wait_for_timeout(150)
+                f2_calls = page.evaluate(
+                    "window.__calls.filter(c => c.url === '/api/control' && c.method === 'POST' && c.body?.action === 'set_overlay')"
+                )
+                assert len(f2_calls) == 1
+                assert f2_calls[0]["body"]["overlay_enabled"] is False
+
+                assert console_errors == [], f"Console errors (v0.8.2 hotkeys) at {viewport}: {console_errors}"
+                assert page_errors == [], f"Page errors (v0.8.2 hotkeys) at {viewport}: {page_errors}"
+            finally:
+                context.close()
+        finally:
+            browser.close()
+
+
+@pytest.mark.parametrize("viewport", [(720, 500), (560, 400)])
+def test_v082_ph_diag_troubleshoot_and_decode(tmp_path: Path, viewport: tuple[int, int]) -> None:
+    """Verify PH-DIAG code copy, GitHub Issue open-url handoff, and local read-only decoder."""
+    native_html = _build_exact_native_html(tmp_path)
+    html_file = tmp_path / "native_v082_diag.html"
+    html_file.write_text(native_html, encoding="utf-8")
+
+    with playwright_sync.sync_playwright() as p:
+        browser = p.chromium.launch(
+            executable_path=CHROME_PATH,
+            headless=True,
+            args=["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"],
+        )
+        try:
+            context, page, console_errors, page_errors = _open_mock_page(browser, html_file, viewport)
+            try:
+                _assert_hit_and_click(page, "#tab-btn-troubleshooting")
+                page.evaluate("window.__calls = []")
+
+                # 1) Copy PH-DIAG code populates #troubleshoot-code-box
+                _assert_hit_and_click(page, "#btn-copy-troubleshoot-code")
+                page.wait_for_function(
+                    "() => (document.querySelector('#troubleshoot-code-box')?.value || '').startsWith('PH-DIAG-v1-')",
+                    timeout=5000,
+                )
+                code_val = page.locator("#troubleshoot-code-box").input_value()
+                assert code_val == "PH-DIAG-v1-MOCKTEST"
+
+                # 2) Send to ARX via GitHub Issue calls POST /api/ui/open-url with allowlisted issue URL
+                _assert_hit_and_click(page, "#btn-send-github-issue")
+                page.wait_for_function(
+                    "() => window.__calls.some(c => c.url === '/api/ui/open-url' && c.method === 'POST')",
+                    timeout=5000,
+                )
+                open_url_calls = page.evaluate(
+                    "window.__calls.filter(c => c.url === '/api/ui/open-url' && c.method === 'POST')"
+                )
+                assert len(open_url_calls) == 1
+                opened_url = open_url_calls[0]["body"]["url"]
+                assert opened_url.startswith("https://github.com/ArxLive1/Projecthoney/issues/new?")
+                assert "PH-DIAG-v1-MOCKTEST" in opened_url
+
+                # 3) Expand decoder, decode valid PH-DIAG code, verify JSON output visible
+                _assert_hit_and_click(page, "#decode-troubleshoot-details > summary")
+                assert page.locator("#decode-troubleshoot-details").evaluate("el => el.open") is True
+                page.fill("#troubleshoot-decode-input", code_val)
+                _assert_hit_and_click(page, "#btn-decode-troubleshoot")
+                out = page.locator("#troubleshoot-decode-output")
+                out.wait_for(state="visible", timeout=5000)
+                decoded_text = out.text_content() or ""
+                assert '"schema": "ph-diag-v1"' in decoded_text
+                assert '"version": "0.8.2-alpha"' in decoded_text
+
+                # 4) Invalid code hides output and displays error banner cleanly
+                page.fill("#troubleshoot-decode-input", "INVALID-CODE")
+                _assert_hit_and_click(page, "#btn-decode-troubleshoot")
+                out.wait_for(state="hidden", timeout=5000)
+
+                assert console_errors == [], f"Console errors (v0.8.2 PH-DIAG) at {viewport}: {console_errors}"
+                assert page_errors == [], f"Page errors (v0.8.2 PH-DIAG) at {viewport}: {page_errors}"
+            finally:
+                context.close()
+        finally:
+            browser.close()
+
+
+@pytest.mark.parametrize("viewport", [(720, 500), (560, 400)])
+def test_v082_autosave_conflicts_and_remote_guide(tmp_path: Path, viewport: tuple[int, int]) -> None:
+    """Verify debounced auto-save, Minimize on Start, keybind conflicts, and 3-step remote link guide."""
+    native_html = _build_exact_native_html(tmp_path)
+    html_file = tmp_path / "native_v082_settings.html"
+    html_file.write_text(native_html, encoding="utf-8")
+
+    with playwright_sync.sync_playwright() as p:
+        browser = p.chromium.launch(
+            executable_path=CHROME_PATH,
+            headless=True,
+            args=["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"],
+        )
+        try:
+            context, page, console_errors, page_errors = _open_mock_page(browser, html_file, viewport)
+            try:
+                _assert_hit_and_click(page, "#tab-btn-settings")
+
+                # 1) Minimize-on-Start defaults true and auto-saves without clicking Save
+                min_switch = page.locator("#cfg-minimize-on-start")
+                assert min_switch.is_checked()
+                page.evaluate("window.__calls = []")
+                _assert_hit_and_click(page, "#cfg-minimize-on-start")
+                assert not min_switch.is_checked()
+                page.wait_for_timeout(450)
+                cfg_posts = page.evaluate(
+                    "window.__calls.filter(c => c.url === '/api/config' && c.method === 'POST')"
+                )
+                assert len(cfg_posts) >= 1, f"Expected auto-save POST /api/config within 450ms: {cfg_posts}"
+                assert cfg_posts[-1]["body"]["app"]["minimize_on_start"] is False
+
+                # 2) Keybind conflict banner (Settings) & warn pill (Dashboard) appear on status hotkey_conflicts
+                conflict_banner = page.locator("#keybind-conflict-banner")
+                hdr_warn = page.locator("#hdr-keybind-warn")
+                assert not conflict_banner.is_visible()
+                assert hdr_warn.get_attribute("hidden") is not None
+
+                page.evaluate('window.__phSetMockStatus({ hotkey_conflicts: ["F1 conflict"] })')
+                conflict_banner.wait_for(state="visible", timeout=5000)
+                assert "F1 conflict" in (conflict_banner.text_content() or "")
+                assert hdr_warn.get_attribute("hidden") is None
+
+                _assert_hit_and_click(page, "#tab-btn-dashboard")
+                hdr_warn.wait_for(state="visible", timeout=5000)
+                assert "1 Keybind Conflict" in (hdr_warn.text_content() or "")
+                # Clicking the Dashboard pill jumps straight back to Settings Keybinds
+                _assert_hit_and_click(page, "#hdr-keybind-warn")
+                conflict_banner.wait_for(state="visible", timeout=5000)
+
+                # Clearing conflicts hides both alerts again
+                page.evaluate('window.__phSetMockStatus({ hotkey_conflicts: [] })')
+                conflict_banner.wait_for(state="hidden", timeout=5000)
+                assert hdr_warn.get_attribute("hidden") is not None
+
+                # 3) 3-step Remote Dashboard guide and Copy Remote Link button work cleanly
+                guide_text = page.locator(".remote-steps").text_content() or ""
+                assert "Step 1:" in guide_text and "Step 2:" in guide_text and "Step 3:" in guide_text
+                copy_btn = page.locator("#btn-copy-remote-url")
+                assert copy_btn.is_visible()
+                _assert_hit_and_click(page, "#btn-copy-remote-url")
+                page.locator("#remote-dash-feedback").wait_for(state="visible", timeout=5000)
+
+                # Enable remote dashboard, apply, and click Copy Remote Link cleanly
+                _assert_hit_and_click(page, "#remote-dash-enabled")
+                _assert_hit_and_click(page, "#btn-remote-dash-apply")
+                page.wait_for_function(
+                    "() => (document.querySelector('#remote-dash-url')?.textContent || '').startsWith('http://')",
+                    timeout=5000,
+                )
+                _assert_hit_and_click(page, "#btn-copy-remote-url")
+                page.wait_for_timeout(100)
+                assert "http://127.0.0.1:8790" in (page.locator("#remote-dash-feedback").text_content() or "")
+
+                assert console_errors == [], f"Console errors (v0.8.2 settings) at {viewport}: {console_errors}"
+                assert page_errors == [], f"Page errors (v0.8.2 settings) at {viewport}: {page_errors}"
+            finally:
+                context.close()
+        finally:
+            browser.close()
+
+
+@pytest.mark.parametrize("viewport", [(720, 500), (560, 400)])
+def test_v082_revolution_controls_treats_and_font_vibes(tmp_path: Path, viewport: tuple[int, int]) -> None:
+    """Verify Revolution cycle controls, custom Auto-Buy Treats action, and font vibe CSS/reset."""
+    native_html = _build_exact_native_html(tmp_path)
+    html_file = tmp_path / "native_v082_cycle.html"
+    html_file.write_text(native_html, encoding="utf-8")
+
+    with playwright_sync.sync_playwright() as p:
+        browser = p.chromium.launch(
+            executable_path=CHROME_PATH,
+            headless=True,
+            args=["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"],
+        )
+        try:
+            context, page, console_errors, page_errors = _open_mock_page(browser, html_file, viewport)
+            try:
+                # 1) Revolution cycle controls on Gather tab auto-save updated config values
+                _assert_hit_and_click(page, "#tab-btn-gather")
+                page.evaluate("window.__calls = []")
+
+                page.select_option("#gather-hive-slot", "3")
+                page.select_option("#gather-return-mode", "walk")
+                page.fill("#gather-mins", "15")
+                page.locator("#gather-mins").dispatch_event("change")
+                page.select_option("#ai-sprinkler-type", "supreme")
+                page.select_option("#cfg-left-click-mode", "rapid_click")
+                page.wait_for_timeout(450)
+
+                cfg_posts = page.evaluate(
+                    "window.__calls.filter(c => c.url === '/api/config' && c.method === 'POST')"
+                )
+                assert len(cfg_posts) >= 1, "Expected auto-save POST /api/config after changing Revolution controls"
+                auto_cfg = cfg_posts[-1]["body"]["automation"]
+                assert auto_cfg["hive_slot"] == 3
+                assert auto_cfg["convert_return_mode"] == "walk"
+                assert auto_cfg["gather_mins"] == 15
+                assert auto_cfg["sprinkler_type"] == "supreme"
+                assert auto_cfg["left_click_mode"] == "rapid_click"
+
+                # 2) Custom Auto-Buy Treats dispatches /api/gameplay/action buy_treats with amount 2500
+                page.evaluate("window.__calls = []")
+                page.fill("#tool-buy-treats-amount", "2500")
+                _assert_hit_and_click(page, "#btn-buy-treats-now")
+                page.wait_for_function(
+                    "() => window.__calls.some(c => c.url === '/api/gameplay/action' && c.method === 'POST')",
+                    timeout=5000,
+                )
+                buy_calls = page.evaluate(
+                    "window.__calls.filter(c => c.url === '/api/gameplay/action' && c.method === 'POST')"
+                )
+                assert len(buy_calls) == 1
+                assert buy_calls[0]["body"]["action"] == "buy_treats"
+                assert buy_calls[0]["body"]["payload"]["amount"] == 2500
+
+                # 3) Font vibes apply non-Segoe UI stacks for playful_round and cyber_display, and Reset restores clean_sans
+                _assert_hit_and_click(page, "#tab-btn-settings")
+                for vibe in ("playful_round", "cyber_display"):
+                    page.select_option("#cfg-ui-font-vibe", vibe)
+                    font_info = page.evaluate(
+                        """() => {
+                            const cs = getComputedStyle(document.documentElement);
+                            return {
+                                attr: document.documentElement.dataset.fontVibe,
+                                fontFamily: cs.fontFamily.trim(),
+                                fontSans: cs.getPropertyValue('--font-sans').trim(),
+                            };
+                        }"""
+                    )
+                    assert font_info["attr"] == vibe
+                    assert not font_info["fontFamily"].lstrip("\"'").startswith("Segoe UI"), font_info
+                    assert not font_info["fontSans"].lstrip("\"'").startswith("Segoe UI"), font_info
+
+                _assert_hit_and_click(page, "#btn-reset-font-vibe")
+                assert page.evaluate("document.documentElement.dataset.fontVibe") == "clean_sans"
+                assert page.locator("#cfg-ui-font-vibe").input_value() == "clean_sans"
+
+                assert console_errors == [], f"Console errors (v0.8.2 cycle/fonts) at {viewport}: {console_errors}"
+                assert page_errors == [], f"Page errors (v0.8.2 cycle/fonts) at {viewport}: {page_errors}"
+            finally:
+                context.close()
+        finally:
+            browser.close()
+

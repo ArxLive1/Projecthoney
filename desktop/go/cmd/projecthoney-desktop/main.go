@@ -147,8 +147,10 @@ func main() {
 		OnToggleOverlay: func() {
 			hub.ToggleOverlay()
 		},
-		OnLog: hub.AddLog,
+		OnConflicts: hub.SetHotkeyConflicts,
+		OnLog:       hub.AddLog,
 	})
+	hub.SetKeybindsHandler(hk.UpdateKeybinds)
 	_ = hk.Start(ctx)
 	defer hk.Stop()
 

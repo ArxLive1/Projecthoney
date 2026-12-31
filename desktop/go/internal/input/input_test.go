@@ -299,3 +299,168 @@ func TestControllerIdleDoesNotSpamReleaseAll(t *testing.T) {
 		t.Fatalf("expected stuck key released, got %v", inner.HeldKeys())
 	}
 }
+
+type recordedClick struct {
+	x, y   int
+	button string
+	holdMS int
+}
+
+type recordedPoint struct {
+	x, y int
+}
+
+type spyBackend struct {
+	Backend
+	moves      []recordedPoint
+	clicks     []recordedClick
+	mouseDowns int
+	mouseUps   int
+}
+
+func (s *spyBackend) MouseDown(btn string) error {
+	s.mouseDowns++
+	return s.Backend.MouseDown(btn)
+}
+
+func (s *spyBackend) MouseUp(btn string) error {
+	s.mouseUps++
+	return s.Backend.MouseUp(btn)
+}
+
+func (s *spyBackend) MoveCursor(x, y int) error {
+	s.moves = append(s.moves, recordedPoint{x: x, y: y})
+	return s.Backend.MoveCursor(x, y)
+}
+
+func (s *spyBackend) ClickAt(x, y int, btn string, holdMS int) error {
+	s.clicks = append(s.clicks, recordedClick{x: x, y: y, button: btn, holdMS: holdMS})
+	return s.Backend.ClickAt(x, y, btn, holdMS)
+}
+
+func enqueueFreshGuidance(ctrl *Controller, stepAt time.Time, g AIGuidance) {
+	ctrl.EnqueueAIGuidance(g)
+	ctrl.drainCommands()
+	ctrl.mu.Lock()
+	ctrl.latestGuidanceAt = stepAt
+	ctrl.mu.Unlock()
+}
+
+func TestControllerCursorAnchorHoldReengageRapidAndSuppress(t *testing.T) {
+	// 1. hold_reengage anchors cursor, re-engages after tap ends, and re-engages periodically every 50 ticks.
+	cfg := config.Default()
+	cfg.Automation.LeftClickMode = "hold_reengage"
+	cfg.Automation.MouseHoldGather = true
+	spy := &spyBackend{Backend: NewBackend()}
+	ctrl := NewController(spy, cfg)
+	ctrl.UpdateWindowRect(100, 200, 1000, 500, true)
+	ctrl.SetState("running", false)
+
+	now := time.Now()
+	ctrl.stepOnce(now)
+	if len(spy.moves) != 1 || spy.moves[0].x != 600 || spy.moves[0].y != 480 {
+		t.Fatalf("expected initial cursor anchor at (600,480), got %+v", spy.moves)
+	}
+	if spy.mouseDowns != 1 || spy.mouseUps != 0 {
+		t.Fatalf("expected initial MouseDown=1 MouseUp=0, got downs=%d ups=%d", spy.mouseDowns, spy.mouseUps)
+	}
+
+	// Periodic re-engage at tick 50.
+	for i := 1; i < 50; i++ {
+		ctrl.stepOnce(now.Add(time.Duration(i) * 50 * time.Millisecond))
+	}
+	if spy.mouseDowns != 2 || spy.mouseUps != 1 {
+		t.Fatalf("expected periodic re-engage at tick 50 (downs=2 ups=1), got downs=%d ups=%d", spy.mouseDowns, spy.mouseUps)
+	}
+
+	// Tap starts and ends -> triggers clean post-tap re-engage.
+	tapAt := now.Add(3 * time.Second)
+	enqueueFreshGuidance(ctrl, tapAt, AIGuidance{
+		Mode:              "ai_gather",
+		ActionStep:        "ai_seek:bubble",
+		MacroPhase:        "gathering",
+		PlayerZone:        "pine_tree",
+		SprinklerDetected: true,
+		TapKeys:           []KeyTap{{Key: "1", MS: 50}},
+	})
+	ctrl.stepOnce(tapAt)                             // tap active
+	ctrl.stepOnce(tapAt.Add(200 * time.Millisecond)) // tap expires -> re-engage
+	if spy.mouseDowns != 3 || spy.mouseUps != 2 {
+		t.Fatalf("expected post-tap re-engage (downs=3 ups=2), got downs=%d ups=%d", spy.mouseDowns, spy.mouseUps)
+	}
+	st := ctrl.Stats()
+	if st.MacroPhase != "gathering" || st.PlayerZone != "pine_tree" || !st.SprinklerDetected {
+		t.Fatalf("expected phase/zone/sprinkler_detected propagated, got %+v", st)
+	}
+
+	// suppress_gather_click releases left mouse.
+	suppressAt := now.Add(3300 * time.Millisecond)
+	enqueueFreshGuidance(ctrl, suppressAt, AIGuidance{
+		Mode:                "ai_gather",
+		ActionStep:          "menu_open",
+		SuppressGatherClick: true,
+	})
+	ctrl.stepOnce(suppressAt)
+	if spy.MouseDownState() {
+		t.Fatalf("expected mouse released when suppress_gather_click=true")
+	}
+
+	// ClickActions convert normalized coords using client rect and execute via ClickAt.
+	clickAt := now.Add(3400 * time.Millisecond)
+	enqueueFreshGuidance(ctrl, clickAt, AIGuidance{
+		Mode:                "ai_gather",
+		ActionStep:          "buy_treats",
+		SuppressGatherClick: true,
+		ClickActions: []ClickAction{
+			{NX: 0.25, NY: 0.5, Button: "left", Count: 2},
+		},
+	})
+	ctrl.stepOnce(clickAt)
+	ctrl.stepOnce(clickAt.Add(50 * time.Millisecond))
+	if len(spy.clicks) != 2 || spy.clicks[0].x != 350 || spy.clicks[0].y != 450 || spy.clicks[0].button != "left" {
+		t.Fatalf("expected 2 ClickAt calls at (350,450), got %+v", spy.clicks)
+	}
+
+	// 2. rapid_click toggles MouseDown/MouseUp on alternate ticks.
+	cfgRapid := config.Default()
+	cfgRapid.Automation.LeftClickMode = "rapid_click"
+	cfgRapid.Automation.MouseHoldGather = true
+	spyRapid := &spyBackend{Backend: NewBackend()}
+	ctrlRapid := NewController(spyRapid, cfgRapid)
+	ctrlRapid.SetState("running", false)
+	ctrlRapid.stepOnce(now)
+	if !spyRapid.MouseDownState() {
+		t.Fatalf("expected rapid_click down on tick 1")
+	}
+	ctrlRapid.stepOnce(now.Add(50 * time.Millisecond))
+	if spyRapid.MouseDownState() {
+		t.Fatalf("expected rapid_click up on tick 2")
+	}
+	ctrlRapid.stepOnce(now.Add(100 * time.Millisecond))
+	if !spyRapid.MouseDownState() {
+		t.Fatalf("expected rapid_click down on tick 3")
+	}
+}
+
+func TestAIGatherFallbackSmoothSweepDuration(t *testing.T) {
+	desired := make(map[string]bool)
+	kb := config.Default().Keybinds
+	first := applyPatternStep(desired, "ai_gather", 0, 5, 1.0, kb)
+	if first != "ai_gather:sweep_fr" {
+		t.Fatalf("expected smooth ai_gather:sweep_fr on step 0, got %q", first)
+	}
+	// At width=5, speedScale=1.0 -> max(12, 15)=15 ticks before phase switch.
+	sameCount := 0
+	for step := 0; step < 20; step++ {
+		d := make(map[string]bool)
+		lbl := applyPatternStep(d, "ai_gather", step, 5, 1.0, kb)
+		if lbl == first {
+			sameCount++
+		} else {
+			break
+		}
+	}
+	if sameCount < 12 {
+		t.Fatalf("expected smooth ai_gather sweep lane >= 12 ticks, got %d", sameCount)
+	}
+}

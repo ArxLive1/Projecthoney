@@ -1,8 +1,23 @@
 # Projecthoney Roadmap
 
-Projecthoney native desktop apps are currently in Alpha (`v0.8.1-alpha`). All implemented and planned items keep Projecthoney 100% open-source, external-only (zero Roblox injection, zero cookies, zero paid cloud API keys), and store any user credentials strictly locally on-device. **Credits: ARX.**
+Projecthoney native desktop apps are currently in Alpha (`v0.8.2-alpha`). All implemented and planned items keep Projecthoney 100% open-source, external-only (zero Roblox injection, zero cookies, zero paid cloud API keys), and store any user credentials strictly locally on-device. **Credits: ARX.**
 
 ---
+
+## Shipped in `v0.8.2-alpha`
+
+- [x] **Send Troubleshoot Code to ARX (`PH-DIAG-v1-...`) & Local Decoder:** 1-click redacted diagnostic code copy, pre-filled GitHub Issue link, and zip-bomb-safe local paste-to-decode viewer.
+- [x] **Reliable Global `F1` / `F2` / `F3` Hotkeys & F3 Relaunch:** 40 Hz `GetAsyncKeyState` + `RegisterHotKey` hybrid listener, live keybind reload, focus-armed Start, `F1` latch reset & relaunch banner, and window `keydown` guards.
+- [x] **Real Win32 Left-Click, Auto-Sprinkler Detection & Smooth Sweep Lanes:** Viewport cursor anchoring, `Hold + Auto Re-Engage` / `Rapid Left-Click` modes, hotbar sprinkler tier + water-mist detection, and smooth field sweep lanes.
+- [x] **Screen-Aware Revolution Macro Cycle (`Hive ↔ Field ↔ Make Honey`):** `[E]` prompt, hive/field zone, and flower-balance detection with Hive Slot `1–6`, Return Mode (`Reset`/`Walk`), Max Gather Minutes, and Sprinkler Type controls.
+- [x] **Custom Auto-Buy Treats:** Custom quantity (`1–10,000,000`, `1k`/`10k`/`100k` chips) with optional auto-walk and auto-feed after buying.
+- [x] **Offline Font & Typography Overhaul:** Crisp Windows system stacks, ClearType Win32 overlay fonts, `Reset Font` button, and WCAG-friendly readability fixes.
+
+## Shipped in `v0.8.1-alpha`
+
+- [x] **16 Multi-Niche Low-Memory Background Animations (6 Categories):** Pro Studio, Bee Swarm, Space, Cozy, Coder, and Roblox & Custom compositor/canvas presets with Pause/Play Motion and Eco-Pause When Roblox Focused.
+- [x] **Disk-Backed Animated Backdrops & 4 Floating Stickers:** Memory-safe GIF/WebP/PNG/JPEG/WebM/MP4 uploads (≤ 8 MB) and up to 4 custom floating PNG/GIF stickers (≤ 512 KB each).
+- [x] **Offline-Safe Appearance Studio:** 6 offline font vibes, custom accent picker + swatches, and speed/density/glass-opacity sliders.
 
 ## Shipped in `v0.8.0-alpha`
 

@@ -10,11 +10,13 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
+	"net/url"
 	"path"
 	"strings"
 	"time"
 
 	"github.com/ArxLive1/Projecthoney/desktop/go/internal/config"
+	"github.com/ArxLive1/Projecthoney/desktop/go/internal/diagnostics"
 	"github.com/ArxLive1/Projecthoney/desktop/go/internal/ipc"
 	"github.com/ArxLive1/Projecthoney/desktop/go/internal/updater"
 	"github.com/ArxLive1/Projecthoney/desktop/go/internal/ws"
@@ -93,11 +95,14 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/ui/background/raw", s.handleGetUIBackgroundRaw)
 	s.mux.HandleFunc("GET /api/ui/sprites", s.handleGetUISprites)
 	s.mux.HandleFunc("POST /api/ui/sprites", s.handleSetUISprites)
+	s.mux.HandleFunc("POST /api/ui/open-url", s.handleOpenURL)
 	s.mux.HandleFunc("GET /api/remote/status", s.handleRemoteStatus)
 	s.mux.HandleFunc("POST /api/remote/toggle", s.handleRemoteToggle)
 	s.mux.HandleFunc("GET /api/diagnostics/run", s.handleDiagnosticsRun)
 	s.mux.HandleFunc("POST /api/diagnostics/run", s.handleDiagnosticsRun)
 	s.mux.HandleFunc("POST /api/diagnostics/autofix", s.handleDiagnosticsAutoFix)
+	s.mux.HandleFunc("GET /api/diagnostics/bundle", s.handleDiagnosticsBundle)
+	s.mux.HandleFunc("POST /api/diagnostics/decode", s.handleDiagnosticsDecode)
 	s.mux.HandleFunc("GET /api/auth/status", s.handleAuthStatus)
 	s.mux.HandleFunc("POST /api/auth/setup", s.handleAuthSetup)
 	s.mux.HandleFunc("POST /api/auth/login", s.handleAuthLogin)
@@ -205,7 +210,7 @@ func (s *Server) handleControl(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch action {
-	case "start", "resume":
+	case "start", "resume", "relaunch":
 		st := s.hub.StartOrResume()
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "state": st.State, "status": st})
 	case "pause":
@@ -400,6 +405,46 @@ func (s *Server) handleDiagnosticsAutoFix(w http.ResponseWriter, r *http.Request
 		"config":        saved,
 		"diagnostics":   report,
 		"status":        s.hub.Status(),
+	})
+}
+
+func (s *Server) handleDiagnosticsBundle(w http.ResponseWriter, _ *http.Request) {
+	bundle, err := s.hub.TroubleshootBundle()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":               true,
+		"code":             bundle.Code,
+		"github_issue_url": bundle.GitHubIssueURL,
+		"summary":          bundle.PlainSummary,
+		"bundle":           bundle,
+	})
+}
+
+func (s *Server) handleDiagnosticsDecode(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 256<<10)
+	var req struct {
+		Code string `json:"code"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeError(w, http.StatusBadRequest, "troubleshoot code payload too large (max 256 KiB)")
+			return
+		}
+		writeError(w, http.StatusBadRequest, "invalid decode JSON")
+		return
+	}
+	decoded, err := diagnostics.DecodeTroubleshootCode(req.Code)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"decoded": decoded,
 	})
 }
 
@@ -762,6 +807,59 @@ func (s *Server) handleSetUISprites(w http.ResponseWriter, r *http.Request) {
 		"ok":      true,
 		"count":   len(saved),
 		"sprites": saved,
+	})
+}
+
+func isAllowedExternalURL(raw string) (string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || strings.ContainsAny(trimmed, " \t\r\n") {
+		return "", false
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return "", false
+	}
+	if u.Opaque != "" || !strings.EqualFold(u.Scheme, "https") || !strings.EqualFold(u.Host, "github.com") || u.User != nil {
+		return "", false
+	}
+	if !strings.HasPrefix(u.Path, "/ArxLive1/Projecthoney/") {
+		return "", false
+	}
+	if !strings.HasPrefix(path.Clean(u.Path), "/ArxLive1/Projecthoney/") {
+		return "", false
+	}
+	return u.String(), true
+}
+
+func (s *Server) handleOpenURL(w http.ResponseWriter, r *http.Request) {
+	if !s.requireUnlocked(w) {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+	var req struct {
+		URL string `json:"url"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeError(w, http.StatusBadRequest, "URL payload too large (max 16 KiB)")
+			return
+		}
+		writeError(w, http.StatusBadRequest, "invalid open-url JSON")
+		return
+	}
+	safeURL, ok := isAllowedExternalURL(req.URL)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "URL is not allowlisted (must be https://github.com/ArxLive1/Projecthoney/...)")
+		return
+	}
+	if err := OpenBrowser(safeURL); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":  true,
+		"url": safeURL,
 	})
 }
 
