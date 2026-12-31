@@ -7,7 +7,7 @@
   Created &amp; Credited to <strong>ARX</strong></p>
 
   <p>
-    <a href="https://github.com/ArxLive1/Projecthoney/releases/latest"><img src="https://img.shields.io/badge/Release-v0.8.2--alpha-e6a937?style=for-the-badge&logo=github&logoColor=141311" alt="Latest Release v0.8.2-alpha"></a>
+    <a href="https://github.com/ArxLive1/Projecthoney/releases/latest"><img src="https://img.shields.io/badge/Release-v0.9.0--alpha-e6a937?style=for-the-badge&logo=github&logoColor=141311" alt="Latest Release v0.9.0-alpha"></a>
     <img src="https://img.shields.io/badge/Platform-Windows%20Native%20Alpha-25221d?style=for-the-badge" alt="Platform Windows Native Alpha">
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-46c496?style=for-the-badge" alt="MIT License"></a>
     <img src="https://img.shields.io/badge/Safety-100%25%20External%20%C2%B7%20Zero%20Injection-1f7a53?style=for-the-badge" alt="100% External Zero Injection">
@@ -15,7 +15,7 @@
   </p>
 
   <p>
-    <a href="https://github.com/ArxLive1/Projecthoney/releases/latest"><strong>Download v0.8.2-alpha</strong></a> ·
+    <a href="https://github.com/ArxLive1/Projecthoney/releases/latest"><strong>Download v0.9.0-alpha</strong></a> ·
     <a href="INSTALL.md"><strong>Beginner Setup Guide</strong></a> ·
     <a href="desktop/README.md"><strong>Desktop App Guide</strong></a> ·
     <a href="ROADMAP.md"><strong>Roadmap</strong></a> ·
@@ -25,7 +25,7 @@
 </div>
 
 > [!IMPORTANT]
-> **Work in progress — Native desktop apps are still in Alpha (`v0.8.2-alpha`).** Only the native Windows desktop package (`Projecthoney-Desktop-Windows-x64.zip` + `SHA256SUMS.txt`) ships during Alpha (native macOS &amp; Linux desktop builds coming later). Stable backups are preserved on branches [`backup/v0.5.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.5.0-alpha-stable), [`backup/v0.6.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.6.0-alpha-stable), [`backup/v0.7.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.7.0-alpha-stable), [`backup/v0.8.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.8.0-alpha-stable), and [`backup/v0.8.1-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.8.1-alpha-stable). See [`ROADMAP.md`](ROADMAP.md) for upcoming features.
+> **Work in progress — Native desktop apps are still in Alpha (`v0.9.0-alpha`).** Only the native Windows desktop package (`Projecthoney-Desktop-Windows-x64.zip` + `SHA256SUMS.txt`) ships during Alpha (native macOS &amp; Linux desktop builds coming later). Stable backups are preserved on branches [`backup/v0.5.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.5.0-alpha-stable), [`backup/v0.6.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.6.0-alpha-stable), [`backup/v0.7.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.7.0-alpha-stable), [`backup/v0.8.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.8.0-alpha-stable), and [`backup/v0.8.1-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.8.1-alpha-stable). See [`ROADMAP.md`](ROADMAP.md) for upcoming features.
 
 > [!NOTE]
 > **100% External Automation:** Projecthoney uses OS screen capture and keyboard/mouse input only — **zero Roblox client modification, zero DLL/memory injection, zero Roblox cookies, and zero paid cloud API keys**. Found a bug or have an idea? Open an [Issue](https://github.com/ArxLive1/Projecthoney/issues/new/choose).
@@ -63,8 +63,9 @@
 
 ---
 
-## Highlights (`v0.8.2-alpha` — Troubleshoot Codes, Hybrid F1–F3 Hotkeys, Macro Cycle, Auto-Buy Treats &amp; Offline Fonts)
+## Highlights (`v0.9.0-alpha` — Offline 8-Font Studio UI, Live HUD &amp; CLI FX, Troubleshoot Codes, Hybrid F1–F3 Hotkeys &amp; Macro Cycle)
 
+- **Offline 8-Font Studio UI, Live HUD Status Bar &amp; Collapsible Advanced Visuals:** Ships 100% locally bundled `.woff2` fonts (`Fira Code`, `Share Tech Mono`, `JetBrains Mono`, `Inter`, `Fredoka`, `Pacifico`, `Orbitron`, `Press Start 2P`), one-click Theme &amp; Background cards (`Bee Swarm`, `Roblox`, `Galaxy`, `Coding`, `Lanterns`), an animated live HUD status bar (`>_ ... █`, `[OK]` telemetry badge, FPS pill, `Show/Hide HUD`), customizable **Label CLI FX** with accent theme auto-apply, and a clutter-free collapsible **Advanced Visuals &amp; CLI FX** drawer (speed, density, opacity, custom sprites, media backdrops, and `SH:BASH` command prompter).
 - **Send Troubleshoot Code to ARX (`PH-DIAG-v1-...`) &amp; Local Decoder:** 1-click redacted diagnostic code copy + pre-filled GitHub Issue to `ArxLive1/Projecthoney`, plus a local paste-to-decode viewer inside **Self-Troubleshooter** (zero PII leaks).
 - **Reliable Global `F1` / `F2` / `F3` Hotkeys &amp; F3 Relaunch:** `40 Hz` `GetAsyncKeyState` + `RegisterHotKey` hybrid listener with live keybind reload, focus-armed Start, `F1` clearing the F3 latch to relaunch immediately, an in-app **Reset F3 &amp; Relaunch (`F1`)** banner, and window `keydown` guards.
 - **Real Win32 Left-Click, Auto-Sprinkler Detection &amp; Smooth Sweep Lanes:** Viewport cursor anchoring, **`Hold + Auto Re-Engage`** / **`Rapid Left-Click`** modes, hotbar sprinkler tier + field water-mist detection, and smooth field sweep lanes replacing rapid random WASD twitching.
@@ -154,7 +155,7 @@ Projecthoney/
 ├── CONTRIBUTING.md            # How to contribute & run checks
 ├── SECURITY.md                # Privacy, .env vault & anti-leak policy
 ├── LICENSE                    # MIT License (Copyright ARX)
-├── desktop/                   # Native Windows WebView2 app (v0.8.2-alpha)
+├── desktop/                   # Native Windows WebView2 app (v0.9.0-alpha)
 │   ├── assets/                # 3-honeycomb logo (.svg/.png/.ico) & DPI manifest
 │   ├── models/                # Bundled yolov8n_bss.onnx + classes metadata
 │   ├── go/                    # Go backend, localauth, diagnostics, AI controller & 6-tab UI
