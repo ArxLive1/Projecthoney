@@ -143,7 +143,7 @@ jobs:
             }
             Write-Host "$Label --self-test: $stdout"
             $parsed = $stdout | ConvertFrom-Json
-            if ($parsed.status -ne "ok" -or $parsed.credits -ne "ARX" -or $parsed.version -ne "0.8.2-alpha") {
+            if ($parsed.status -ne "ok" -or $parsed.credits -ne "ARX" -or $parsed.version -ne "0.9.0-alpha") {
               throw "Unexpected --self-test JSON from $ExePath : $stdout"
             }
             if ($Label -eq "vision-py" -and $parsed.onnx_model_bundled -ne $true) {
