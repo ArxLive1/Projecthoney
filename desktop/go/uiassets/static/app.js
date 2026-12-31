@@ -1,11 +1,11 @@
-// Projecthoney Desktop — Frontend Control Logic (v0.8.2-alpha)
+// Projecthoney Desktop — Frontend Control Logic (v0.9.0-alpha)
 // Created & Credited to ARX
 // SPDX-License-Identifier: MIT
 
 (() => {
   'use strict';
 
-  const APP_VERSION = '0.8.2-alpha';
+  const APP_VERSION = '0.9.0-alpha';
 
   const KEYBIND_DEFS = [
     { key: 'emergency_stop', label: 'Emergency Stop' },

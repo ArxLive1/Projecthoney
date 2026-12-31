@@ -1,21 +1,26 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-font-theme="sans">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="color-scheme" content="light dark">
+  <meta name="color-scheme" content="dark">
   <meta name="author" content="ARX">
-  <meta name="description" content="Projecthoney Studio — Open-source AI Bee Swarm Simulator macro control center by ARX with hybrid vision, hive-specialized utility curves, haste-compensated patterns, no-reset A* pathfinding, Smart Planters+, Beesmas 2026 automation, and AI Vic Hop.">
+  <meta name="description" content="Projecthoney Studio — Open-source AI Bee Swarm Simulator macro control center by ARX with offline 8-font Theme Studio, live background scenes, hybrid vision, hive-specialized utility curves, haste-compensated patterns, no-reset A* pathfinding, Smart Planters+, Beesmas 2026 automation, and AI Vic Hop.">
   <title>Projecthoney Studio — by ARX</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23141311'/%3E%3Cpolygon points='16,3.6 21.72,6.9 21.72,13.5 16,16.8 10.28,13.5 10.28,6.9' fill='%23e6a937'/%3E%3Cpolygon points='9.5,14.9 15.22,18.2 15.22,24.8 9.5,28.1 3.78,24.8 3.78,18.2' fill='%23e6a937' fill-opacity='0.22' stroke='%23e6a937' stroke-width='1.8' stroke-linejoin='round'/%3E%3Cpolygon points='22.5,14.9 28.22,18.2 28.22,24.8 22.5,28.1 16.78,24.8 16.78,18.2' fill='%23e6a937' fill-opacity='0.22' stroke='%23e6a937' stroke-width='1.8' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/fonts.css">
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
+  <!-- Fullscreen Uploaded Media Backdrop Layers (MP4/WebM/GIF/Image) -->
+  <img id="media-backdrop-img" alt="" aria-hidden="true">
+  <video id="media-backdrop-video" autoplay loop muted playsinline aria-hidden="true"></video>
+
+  <!-- Full-Viewport High-DPI Background Canvas -->
+  <canvas id="bg-canvas" aria-hidden="true"></canvas>
+
   <div class="app-shell">
-    <aside class="sidebar" aria-label="Primary navigation">
+    <aside class="sidebar glass-surface" aria-label="Primary navigation">
       <div class="brand-lockup">
         <svg class="brand-mark" viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
           <polygon points="16,3.6 21.72,6.9 21.72,13.5 16,16.8 10.28,13.5 10.28,6.9" fill="currentColor"/>
@@ -23,8 +28,8 @@
           <polygon points="22.5,14.9 28.22,18.2 28.22,24.8 22.5,28.1 16.78,24.8 16.78,18.2" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
         </svg>
         <div>
-          <p class="brand-title">Projecthoney</p>
-          <p class="brand-sub">BSS AI Macro · by ARX</p>
+          <p class="brand-title">Projecthoney<span class="calm-dot" aria-hidden="true">·</span></p>
+          <p class="brand-sub">BSS AI Macro · v0.9.0-alpha · by ARX</p>
         </div>
       </div>
 
@@ -53,7 +58,7 @@
       </nav>
 
       <div class="sidebar-footer">
-        <div class="preset-label">Quick Hive Preset</div>
+        <div class="preset-label"><span class="cli-prefix" aria-hidden="true">&gt;_ </span>Quick Hive Preset</div>
         <select id="sidebar-preset-select" aria-label="Active hive preset"></select>
         <div class="adapter-row">
           <label for="adapter-select" class="sr-only">Runtime Adapter</label>
@@ -69,9 +74,9 @@
       </div>
     </aside>
 
-    <header class="topbar">
+    <header class="topbar glass-surface">
       <div class="topbar-heading">
-        <h1 id="page-title">Live Field &amp; Vision</h1>
+        <h1><span class="cli-prefix" aria-hidden="true">&gt;_ </span><span id="page-title">Live Field &amp; Vision</span><span class="calm-dot" aria-hidden="true">·</span></h1>
         <p class="status-line" id="status-line">Connecting to telemetry stream…</p>
       </div>
       <div class="topbar-controls">
@@ -79,6 +84,7 @@
         <button type="button" class="btn btn-primary" id="btn-start">Start</button>
         <button type="button" class="btn" id="btn-pause">Pause</button>
         <button type="button" class="btn btn-danger" id="btn-estop">E-Stop</button>
+        <button type="button" class="btn btn-subtle" id="btn-toggle-hud" aria-pressed="true" title="Show or hide the live HUD status bar">Hide HUD</button>
         <button type="button" class="btn btn-subtle" id="btn-night" title="Induce dusk/night and spawn Vicious Bee in simulator">Trigger Night</button>
         <button type="button" class="btn btn-subtle" id="btn-blooms" title="Spawn Beesmas Bloom flowers in the simulator field">Spawn Blooms</button>
         <button type="button" class="btn btn-subtle" id="btn-open-io" command="show-modal" commandfor="profile-io-dialog">Import / Export</button>
@@ -86,29 +92,207 @@
     </header>
 
     <main class="main-stage">
+      <!-- UPGRADED LIVE HUD STATUS BAR (docked cleanly above tabs, toggleable with Show/Hide HUD) -->
+      <section id="hud-badge" class="hud-bar glass-surface" aria-label="Live macro status HUD">
+        <div class="hud-identity">
+          <span class="status-dot" aria-hidden="true"></span>
+          <div class="hud-text">
+            <div id="hud-title">PROJECTHONEY STUDIO<span class="calm-dot" aria-hidden="true">·</span></div>
+            <div id="hud-sub">Honeycomb Pulse • Inter</div>
+          </div>
+        </div>
+
+        <div id="hud-cli" class="hud-cli" aria-live="polite">
+          <div class="cli-line">
+            <span class="cli-prompt-glyph" aria-hidden="true">&gt;_</span>
+            <span id="cli-typewriter">python run_macro.py --watch</span>
+            <span class="wave-dots" aria-hidden="true"><span class="wave-dot">.</span><span class="wave-dot">.</span><span class="wave-dot">.</span></span>
+            <span class="block-cursor" aria-hidden="true">█</span>
+          </div>
+          <div id="cli-status-line">[OK] 200 honey_field.png matched (14ms)</div>
+        </div>
+
+        <div class="hud-actions">
+          <span id="fps-pill" class="fps-pill">60 FPS · IDLE</span>
+          <button type="button" class="btn btn-compact" id="btn-pause-motion">Pause BG</button>
+        </div>
+      </section>
+
       <!-- TAB 1: LIVE FIELD & VISION -->
       <section class="tab-panel active" id="tab-live" aria-label="Live Field and Vision Studio">
+        <!-- UPFRONT USER-FRIENDLY APPEARANCE & THEME STUDIO -->
+        <section class="surface glass-surface studio-card" id="visuals-studio" aria-labelledby="visuals-heading">
+          <div class="card-head">
+            <div class="studio-title-group">
+              <h2 id="visuals-heading"><span class="cli-prefix" aria-hidden="true">&gt;_ </span>Theme, Background &amp; Font Studio<span class="calm-dot" aria-hidden="true">·</span></h2>
+              <span class="studio-meta-pill" id="active-anim-meta">HONEYCOMB_PULSE</span>
+              <span class="studio-meta-pill" id="font-tag-meta">SANS</span>
+            </div>
+            <div class="inline-controls">
+              <button type="button" class="btn btn-compact" id="toggle-hud-btn" aria-pressed="true">Hide HUD</button>
+              <button type="button" class="btn btn-compact" id="toggle-motion-btn">Pause BG</button>
+            </div>
+          </div>
+
+          <div class="studio-block">
+            <div class="studio-sub-label">Pick a Theme &amp; Live Background</div>
+            <div id="theme-cards-grid" class="theme-cards-grid" role="group" aria-label="Theme and background categories"></div>
+            <div id="anim-grid" class="scene-chip-row" role="group" aria-label="Background scenes in selected category"></div>
+            <div id="sprite-hint-row" class="sprite-hint-row" hidden>
+              <span class="helper-text">No custom sprites uploaded yet.</span>
+              <button type="button" class="btn btn-compact" id="btn-jump-sprites">Upload Sprites</button>
+            </div>
+          </div>
+
+          <div class="studio-block">
+            <div class="studio-sub-label">
+              <span>Font Presets <span class="offline-pill">100% Offline</span></span>
+              <label for="font-select" class="sr-only">Font preset selector</label>
+              <select id="font-select" class="sr-only" aria-label="Font preset selector">
+                <option value="monokai">Monokai — Fira Code</option>
+                <option value="hacker">Hacker — Share Tech Mono</option>
+                <option value="dev">Dev — JetBrains Mono</option>
+                <option value="sans" selected>Sans — Inter</option>
+                <option value="bubbly">Bubbly — Fredoka</option>
+                <option value="cursive">Cursive — Pacifico</option>
+                <option value="cyber">Cyber — Orbitron</option>
+                <option value="pixel">Pixel — Press Start 2P</option>
+              </select>
+            </div>
+            <div id="font-preset-grid" class="font-preset-grid" role="group" aria-label="Offline font presets"></div>
+          </div>
+
+          <!-- COLLAPSIBLE ADVANCED VISUALS & CLI FX (closed by default for non-technical users) -->
+          <details id="advanced-visuals-details" class="advanced-disclosure">
+            <summary class="advanced-summary">
+              <span class="advanced-summary-title">Advanced Visuals &amp; CLI FX</span>
+              <span class="advanced-summary-hint">Speed · Density · Opacity · Accent · Sprites · Media · SH:BASH</span>
+            </summary>
+
+            <div class="advanced-body">
+              <!-- Card A: Label CLI FX & Accent Color -->
+              <div class="adv-card">
+                <div class="adv-card-head">
+                  <span class="adv-label"><span class="cli-prefix" aria-hidden="true">&gt;_ </span>Label CLI FX &amp; Accent<span class="calm-dot" aria-hidden="true">·</span></span>
+                  <span class="adv-meta">LIVE THEME</span>
+                </div>
+                <label class="switch-row" for="auto-theme-check">
+                  <span>Auto-apply font color theme</span>
+                  <input type="checkbox" id="auto-theme-check" switch checked>
+                </label>
+                <label class="switch-row" for="cli-fx-check">
+                  <span>Label CLI FX</span>
+                  <input type="checkbox" id="cli-fx-check" switch checked>
+                </label>
+                <div class="swatch-row" aria-label="Custom accent color">
+                  <label for="accent-picker" class="sr-only">Custom accent color picker</label>
+                  <input id="accent-picker" type="color" value="#fbbf24" title="Custom accent color">
+                  <button type="button" class="swatch-btn" data-color="#66d9ef" style="background:#66d9ef" title="Monokai Cyan" aria-label="Monokai Cyan"></button>
+                  <button type="button" class="swatch-btn" data-color="#00ff66" style="background:#00ff66" title="Hacker Green" aria-label="Hacker Green"></button>
+                  <button type="button" class="swatch-btn" data-color="#569cd6" style="background:#569cd6" title="Dev Blue" aria-label="Dev Blue"></button>
+                  <button type="button" class="swatch-btn" data-color="#fbbf24" style="background:#fbbf24" title="Honey Gold" aria-label="Honey Gold"></button>
+                  <button type="button" class="swatch-btn" data-color="#f472b6" style="background:#f472b6" title="Bubbly Pink" aria-label="Bubbly Pink"></button>
+                  <button type="button" class="swatch-btn" data-color="#22d3ee" style="background:#22d3ee" title="Cyber Cyan" aria-label="Cyber Cyan"></button>
+                  <button type="button" class="swatch-btn" data-color="#a3e635" style="background:#a3e635" title="Pixel Lime" aria-label="Pixel Lime"></button>
+                </div>
+                <div class="adv-btn-grid">
+                  <button type="button" class="btn btn-compact active" id="glow-toggle-btn" aria-pressed="true">Glow: ON</button>
+                  <button type="button" class="btn btn-compact active" id="cli-fx-btn" aria-pressed="true">Label CLI FX: ON</button>
+                  <button type="button" class="btn btn-compact" id="copy-font-css-btn">Copy Font CSS</button>
+                  <button type="button" class="btn btn-compact" id="share-link-btn">Share Link</button>
+                </div>
+                <button type="button" class="btn btn-compact btn-subtle" id="reset-visuals-btn">Reset Visuals to Default</button>
+              </div>
+
+              <!-- Card B: Motion & Opacity -->
+              <div class="adv-card">
+                <div class="adv-card-head">
+                  <span class="adv-label"><span class="cli-prefix" aria-hidden="true">&gt;_ </span>Motion &amp; Glass Opacity<span class="calm-dot" aria-hidden="true">·</span></span>
+                  <span class="adv-meta">TUNING</span>
+                </div>
+                <label class="slider-label" for="speed-slider">
+                  <span class="slider-head"><span>Speed Multiplier</span><span class="mono adv-meta" id="speed-meta">2.0x</span></span>
+                  <input id="speed-slider" type="range" min="0.5" max="6.0" step="0.1" value="2.0">
+                </label>
+                <label class="slider-label" for="intensity-slider">
+                  <span class="slider-head"><span>Intensity / Density</span><span class="mono adv-meta" id="intensity-meta">1.0</span></span>
+                  <input id="intensity-slider" type="range" min="0.2" max="2.0" step="0.1" value="1.0">
+                </label>
+                <label class="slider-label" for="opacity-slider">
+                  <span class="slider-head"><span>Menu Opacity</span><span class="mono adv-meta" id="opacity-meta">74%</span></span>
+                  <input id="opacity-slider" type="range" min="5" max="98" step="1" value="74">
+                </label>
+                <div class="adv-btn-grid">
+                  <button type="button" class="btn btn-compact" id="translucent-btn">Translucent</button>
+                  <button type="button" class="btn btn-compact" id="opaque-btn">Opaque</button>
+                </div>
+              </div>
+
+              <!-- Card C: Custom Sprites & Media Backdrop -->
+              <div class="adv-card">
+                <div class="adv-card-head">
+                  <span class="adv-label"><span class="cli-prefix" aria-hidden="true">&gt;_ </span>Sprites &amp; Media Backdrop<span class="calm-dot" aria-hidden="true">·</span></span>
+                  <span class="adv-meta">LOCAL FILES</span>
+                </div>
+                <div id="sprite-box" class="upload-box">
+                  <label for="sprite-input">Custom Sprites (PNG / JPG / WebP / GIF)</label>
+                  <input id="sprite-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple>
+                  <div class="upload-meta">
+                    <span id="sprite-status">0 custom sprites loaded</span>
+                    <button id="sprite-clear-btn" type="button" class="btn btn-compact">Reset</button>
+                  </div>
+                </div>
+                <div id="backdrop-box" class="upload-box">
+                  <label for="backdrop-input">Media Backdrop (MP4 / WebM / GIF / IMG)</label>
+                  <input id="backdrop-input" type="file" accept="video/mp4,video/webm,image/gif,image/png,image/jpeg,image/webp">
+                  <div class="upload-meta">
+                    <span id="backdrop-status">No backdrop uploaded</span>
+                    <button id="backdrop-reset-btn" type="button" class="btn btn-compact">Reset</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Card D: SH:BASH Command Prompter -->
+              <div class="adv-card cli-box">
+                <div class="adv-card-head">
+                  <span class="adv-label"><span class="cli-prefix" aria-hidden="true">&gt;_ </span>Command Prompter<span class="calm-dot" aria-hidden="true">·</span></span>
+                  <span class="adv-meta">SH:BASH</span>
+                </div>
+                <div id="cli-log" class="cli-log" role="log" aria-live="polite">
+                  <div><span class="cli-log-badge tone-sys">[SYS]</span> Type <code>help</code> for visual commands.</div>
+                </div>
+                <form id="cli-form" class="cli-form">
+                  <span class="cli-prompt-glyph" aria-hidden="true">&gt;_</span>
+                  <label for="cli-input" class="sr-only">Visual command prompter input</label>
+                  <input id="cli-input" type="text" placeholder="help | anim saturn | theme hacker | speed 4" autocomplete="off" spellcheck="false">
+                  <button type="submit" class="btn btn-compact">Run</button>
+                </form>
+              </div>
+            </div>
+          </details>
+        </section>
+
         <div class="kpi-strip">
-          <article class="kpi-cell">
+          <article class="kpi-cell glass-surface">
             <span class="kpi-label">Honey / Hour</span>
             <strong class="kpi-value mono" id="kpi-hph">0</strong>
           </article>
-          <article class="kpi-cell">
+          <article class="kpi-cell glass-surface">
             <span class="kpi-label">Bag Fill</span>
             <strong class="kpi-value mono" id="kpi-bag">0%</strong>
             <progress id="kpi-bag-bar" max="100" value="0" aria-label="Bag capacity fill"></progress>
           </article>
-          <article class="kpi-cell">
+          <article class="kpi-cell glass-surface">
             <span class="kpi-label">Movespeed</span>
             <strong class="kpi-value mono" id="kpi-speed">28.0</strong>
             <span class="kpi-sub" id="kpi-haste">Haste 0 · Focus 0</span>
           </article>
-          <article class="kpi-cell">
+          <article class="kpi-cell glass-surface">
             <span class="kpi-label">Tokens / Links</span>
             <strong class="kpi-value mono" id="kpi-tokens">0 / 0</strong>
             <span class="kpi-sub" id="kpi-vision-backend">hybrid_cv</span>
           </article>
-          <article class="kpi-cell">
+          <article class="kpi-cell glass-surface">
             <span class="kpi-label">Active Field</span>
             <strong class="kpi-value" id="kpi-field">Pine Tree</strong>
             <span class="kpi-sub" id="kpi-task-kind">gather</span>
@@ -116,9 +300,9 @@
         </div>
 
         <div class="live-grid">
-          <div class="surface canvas-card">
+          <div class="surface glass-surface canvas-card">
             <div class="card-head">
-              <h2>Field Vision Viewport</h2>
+              <h2><span class="cli-prefix" aria-hidden="true">&gt;_ </span>Field Vision Viewport<span class="calm-dot" aria-hidden="true">·</span></h2>
               <div class="inline-controls">
                 <label for="live-field-select" class="sr-only">Override Simulator Field</label>
                 <select id="live-field-select" aria-label="Override simulator field"></select>
@@ -138,9 +322,9 @@
             </div>
           </div>
 
-          <div class="surface inspector-card">
+          <div class="surface glass-surface inspector-card">
             <div class="card-head">
-              <h2>AI Decision Breakdown</h2>
+              <h2><span class="cli-prefix" aria-hidden="true">&gt;_ </span>AI Decision Breakdown<span class="calm-dot" aria-hidden="true">·</span></h2>
               <span class="mono muted" id="decision-action">idle</span>
             </div>
             <p class="decision-reason" id="decision-reason">Press Start to run live detection, temporal TTL tracking, and hive utility scoring.</p>
@@ -174,9 +358,9 @@
       <!-- TAB 2: AI GATHER & UTILITY CURVES -->
       <section class="tab-panel" id="tab-curves" aria-label="AI Gather and Utility Curves">
         <div class="two-col">
-          <div class="surface">
+          <div class="surface glass-surface">
             <div class="card-head">
-              <h2>Interactive Utility Curve Editor</h2>
+              <h2><span class="cli-prefix" aria-hidden="true">&gt;_ </span>Interactive Utility Curve Editor<span class="calm-dot" aria-hidden="true">·</span></h2>
               <select id="curve-select" aria-label="Select scoring curve">
                 <option value="distance_curve">Distance Decay</option>
                 <option value="cluster_curve">Cluster Bonus</option>
@@ -194,9 +378,9 @@
             </div>
           </div>
 
-          <div class="surface">
+          <div class="surface glass-surface">
             <div class="card-head">
-              <h2>5-Scenario Benchmark</h2>
+              <h2><span class="cli-prefix" aria-hidden="true">&gt;_ </span>5-Scenario Benchmark<span class="calm-dot" aria-hidden="true">·</span></h2>
               <button type="button" class="btn btn-primary" id="btn-run-benchmark">Run 60s Benchmark</button>
             </div>
             <p class="helper-text">Compares AI Utility Gather against blind pattern-only gathering across 5 standardized field scenarios.</p>
@@ -219,16 +403,16 @@
         </div>
 
         <div class="two-col">
-          <div class="surface">
+          <div class="surface glass-surface">
             <div class="card-head">
-              <h2>Token Priority Weights</h2>
+              <h2><span class="cli-prefix" aria-hidden="true">&gt;_ </span>Token Priority Weights<span class="calm-dot" aria-hidden="true">·</span></h2>
               <span class="muted">Overrides base scores for active hive</span>
             </div>
             <div class="weights-grid" id="weights-grid"></div>
           </div>
-          <div class="surface">
+          <div class="surface glass-surface">
             <div class="card-head">
-              <h2>Conditional Hive Rules</h2>
+              <h2><span class="cli-prefix" aria-hidden="true">&gt;_ </span>Conditional Hive Rules<span class="calm-dot" aria-hidden="true">·</span></h2>
               <span class="muted">Dynamic multipliers &amp; drift guards</span>
             </div>
             <div class="rules-list" id="rules-list"></div>
@@ -239,9 +423,9 @@
       <!-- TAB 3: PATTERN & SCRIPT EXECUTOR -->
       <section class="tab-panel" id="tab-patterns" aria-label="Pattern and Live Script Executor">
         <div class="two-col">
-          <div class="surface">
+          <div class="surface glass-surface">
             <div class="card-head">
-              <h2>Haste-Compensated Path Preview</h2>
+              <h2><span class="cli-prefix" aria-hidden="true">&gt;_ </span>Haste-Compensated Path Preview<span class="calm-dot" aria-hidden="true">·</span></h2>
               <span class="mono muted" id="pattern-timing">—</span>
             </div>
             <div class="canvas-frame">
@@ -254,9 +438,9 @@
             </div>
           </div>
 
-          <div class="surface">
+          <div class="surface glass-surface">
             <div class="card-head">
-              <h2>Pattern Parameters &amp; Script Executor</h2>
+              <h2><span class="cli-prefix" aria-hidden="true">&gt;_ </span>Pattern Parameters &amp; Script Executor<span class="calm-dot" aria-hidden="true">·</span></h2>
               <div class="inline-controls">
                 <button type="button" class="btn" id="btn-preview-pattern">Preview Path</button>
                 <button type="button" class="btn btn-primary" id="btn-execute-pattern">Execute Live in Macro</button>
@@ -305,9 +489,9 @@
       <!-- TAB 4: NO-RESET MAP PATHFINDER -->
       <section class="tab-panel" id="tab-map" aria-label="No-Reset Map Pathfinder">
         <div class="live-grid">
-          <div class="surface">
+          <div class="surface glass-surface">
             <div class="card-head">
-              <h2>BSS Topological Map</h2>
+              <h2><span class="cli-prefix" aria-hidden="true">&gt;_ </span>BSS Topological Map<span class="calm-dot" aria-hidden="true">·</span></h2>
               <span class="muted">Click nodes or pick dropdowns to route</span>
             </div>
             <div class="canvas-frame">
@@ -315,9 +499,9 @@
             </div>
           </div>
 
-          <div class="surface">
+          <div class="surface glass-surface">
             <div class="card-head">
-              <h2>A* No-Reset Router</h2>
+              <h2><span class="cli-prefix" aria-hidden="true">&gt;_ </span>A* No-Reset Router<span class="calm-dot" aria-hidden="true">·</span></h2>
               <button type="button" class="btn btn-primary" id="btn-find-route">Compute Route</button>
             </div>
             <div class="control-grid">
@@ -344,9 +528,9 @@
       <!-- TAB 5: PLANTERS+, QUESTS & VIC HOP -->
       <section class="tab-panel" id="tab-automation" aria-label="Smart Planters, Quests, Dispensers, and Vicious Bee Hop">
         <div class="two-col">
-          <div class="surface">
+          <div class="surface glass-surface">
             <div class="card-head">
-              <h2>Smart Planters+ (Fault-Isolated 3 Slots)</h2>
+              <h2><span class="cli-prefix" aria-hidden="true">&gt;_ </span>Smart Planters+ (Fault-Isolated 3 Slots)<span class="calm-dot" aria-hidden="true">·</span></h2>
               <button type="button" class="btn btn-primary" id="btn-harvest-planters">Run Harvest Cycle</button>
             </div>
             <div class="slots-grid" id="planter-slots"></div>
@@ -357,9 +541,9 @@
             <div id="planter-recs" class="helper-text"></div>
           </div>
 
-          <div class="surface">
+          <div class="surface glass-surface">
             <div class="card-head">
-              <h2>AI Vicious Bee Hop &amp; Night Guard</h2>
+              <h2><span class="cli-prefix" aria-hidden="true">&gt;_ </span>AI Vicious Bee Hop &amp; Night Guard<span class="calm-dot" aria-hidden="true">·</span></h2>
               <button type="button" class="btn" id="btn-hop-server">Hop Server</button>
             </div>
             <div class="control-grid">
@@ -377,7 +561,7 @@
             <div class="bench-summary" id="vichop-status-box">Watching sky luminance…</div>
 
             <div class="card-head sub-head">
-              <h2>Dispensers &amp; Mondo Chick</h2>
+              <h2><span class="cli-prefix" aria-hidden="true">&gt;_ </span>Dispensers &amp; Mondo Chick<span class="calm-dot" aria-hidden="true">·</span></h2>
               <button type="button" class="btn" id="btn-claim-dispensers">Claim Ready</button>
             </div>
             <div class="table-scroll compact-scroll">
@@ -388,9 +572,9 @@
             </div>
           </div>
         </div>
-        <div class="surface">
+        <div class="surface glass-surface">
           <div class="card-head">
-            <h2>Active Bear Quests &amp; Bug-Run Scheduler</h2>
+            <h2><span class="cli-prefix" aria-hidden="true">&gt;_ </span>Active Bear Quests &amp; Bug-Run Scheduler<span class="calm-dot" aria-hidden="true">·</span></h2>
             <label class="switch-row" for="quests-bug-toggle">
               <span>Auto Mob Bug Runs</span>
               <input type="checkbox" id="quests-bug-toggle" switch>
@@ -403,9 +587,9 @@
       <!-- TAB 5B: BEESMAS & BLOOMS -->
       <section class="tab-panel" id="tab-beesmas" aria-label="Beesmas 2026 and Blooms Automation">
         <div class="two-col">
-          <div class="surface">
+          <div class="surface glass-surface">
             <div class="card-head">
-              <h2>Beesmas 2026 &amp; Menu Compatibility</h2>
+              <h2><span class="cli-prefix" aria-hidden="true">&gt;_ </span>Beesmas 2026 &amp; Menu Compatibility<span class="calm-dot" aria-hidden="true">·</span></h2>
               <span class="mono muted" id="beesmas-shaker-status">Shaker READY</span>
             </div>
             <p class="helper-text">Configure Grid View Quest/Badge/Inventory detection, Pinned Quests bag-bar isolation, Blooms, and holiday automation.</p>
@@ -459,9 +643,9 @@
             </div>
           </div>
 
-          <div class="surface">
+          <div class="surface glass-surface">
             <div class="card-head">
-              <h2 id="beesmas-stations-caption">Beesmas Holiday Machines (9 Cooldown Stations)</h2>
+              <h2 id="beesmas-stations-caption"><span class="cli-prefix" aria-hidden="true">&gt;_ </span>Beesmas Holiday Machines (9 Cooldown Stations)<span class="calm-dot" aria-hidden="true">·</span></h2>
               <button type="button" class="btn btn-primary" id="btn-claim-beesmas">Claim Ready Stations</button>
             </div>
             <div class="beesmas-kpi-grid">
@@ -503,16 +687,16 @@
       <!-- TAB 6: TELEMETRY, LOGS & PROFILES -->
       <section class="tab-panel" id="tab-telemetry" aria-label="Telemetry, Logs, and Discord Webhook">
         <div class="two-col">
-          <div class="surface">
+          <div class="surface glass-surface">
             <div class="card-head">
-              <h2>Honey / Hour History</h2>
+              <h2><span class="cli-prefix" aria-hidden="true">&gt;_ </span>Honey / Hour History<span class="calm-dot" aria-hidden="true">·</span></h2>
               <button type="button" class="btn" id="btn-reset-stats">Reset Stats</button>
             </div>
             <canvas id="honey-chart" width="600" height="220" aria-label="Honey per hour telemetry chart"></canvas>
           </div>
-          <div class="surface">
+          <div class="surface glass-surface">
             <div class="card-head">
-              <h2>Discord Webhook Telemetry</h2>
+              <h2><span class="cli-prefix" aria-hidden="true">&gt;_ </span>Discord Webhook Telemetry<span class="calm-dot" aria-hidden="true">·</span></h2>
               <button type="button" class="btn btn-primary" id="btn-test-webhook">Preview Embed</button>
             </div>
             <label for="webhook-url-input" class="block-label">Optional Webhook URL (leave blank for dry-run preview)
@@ -522,10 +706,10 @@
             <pre class="code-box" id="webhook-preview">Click Preview Embed to inspect the Discord telemetry JSON payload.</pre>
           </div>
         </div>
-        <div class="surface">
+        <div class="surface glass-surface">
           <form id="apikey-form" action="/api/secrets/apikey" method="POST" aria-labelledby="apikey-heading">
             <div class="card-head">
-              <h2 id="apikey-heading">Local <code>.env</code> API Key Vault</h2>
+              <h2 id="apikey-heading"><span class="cli-prefix" aria-hidden="true">&gt;_ </span>Local <code>.env</code> API Key Vault<span class="calm-dot" aria-hidden="true">·</span></h2>
               <div class="topbar-controls">
                 <button type="submit" class="btn btn-primary" id="btn-save-apikey">Save to .env</button>
                 <button type="button" class="btn" id="btn-clear-apikey">Clear</button>
@@ -536,9 +720,9 @@
             <p class="helper-text" id="apikey-privacy-note" role="status">No API key stored in local <code>.env</code> (macro runs 100% offline without cloud keys).</p>
           </form>
         </div>
-        <div class="surface">
+        <div class="surface glass-surface">
           <div class="card-head">
-            <h2>Structured Event Log</h2>
+            <h2><span class="cli-prefix" aria-hidden="true">&gt;_ </span>Structured Event Log<span class="calm-dot" aria-hidden="true">·</span></h2>
             <input type="search" id="log-filter" placeholder="Filter logs…" aria-label="Filter event logs">
           </div>
           <div class="log-list" id="log-list"></div>
@@ -565,6 +749,8 @@
       </div>
     </div>
   </dialog>
+
+  <div id="toast" class="toast glass-surface" role="status" aria-live="polite" hidden></div>
 
   <script type="module" src="/static/app.js"></script>
 </body>

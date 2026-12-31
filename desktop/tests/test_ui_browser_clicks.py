@@ -159,7 +159,7 @@ def _build_exact_native_html(tmp_path: Path) -> str:
 _MOCK_HANDLER_JS = r"""
 (() => {
   const defaultCfg = {
-    app: { name: "Projecthoney Desktop", version: "0.8.2-alpha", credits: "ARX", host: "127.0.0.1", port: 8787, open_gui_on_start: false, always_on_top: false, compact_mode: true, minimize_on_start: true, window_width: 720, window_height: 500 },
+    app: { name: "Projecthoney Desktop", version: "0.9.0-alpha", credits: "ARX", host: "127.0.0.1", port: 8787, open_gui_on_start: false, always_on_top: false, compact_mode: true, minimize_on_start: true, window_width: 720, window_height: 500 },
     window: { title_keywords: ["Roblox"], process_names: ["RobloxPlayerBeta.exe"], current_session_only: true },
     safety: { emergency_stop_hotkey: "F3", pause_hotkey: "F1", overlay_toggle_hotkey: "F2", pause_on_focus_loss: true, auto_resume_on_focus: true, disconnect_grace_sec: 15, auto_reconnect: true, shift_lock_guard: true, close_menus_before_travel: true },
     hotkeys: { start_pause: "F1", overlay_toggle: "F2", emergency_stop: "F3", toggle_hud_cal: "F4" },
@@ -195,7 +195,7 @@ _MOCK_HANDLER_JS = r"""
 
   let state = {
     app: "Projecthoney Desktop",
-    version: "0.8.2-alpha",
+    version: "0.9.0-alpha",
     credits: "ARX",
     state: "idle",
     state_reason: "Ready",
@@ -215,13 +215,13 @@ _MOCK_HANDLER_JS = r"""
     update_status: {
       ok: true,
       channel: "alpha",
-      current_version: "0.8.2-alpha",
+      current_version: "0.9.0-alpha",
       latest_version: "0.9.0-alpha",
       update_available: true,
       urgency: "game_patch",
       recommendation: "Recommended for BSS update.",
       summary: "Includes updated Beesmas checks.",
-      staged_version: "0.8.2-alpha",
+      staged_version: "0.9.0-alpha",
       can_rollback: true,
       asset_name: "Projecthoney-Desktop-Windows-x64.zip",
       checked_at: "2026-12-30T12:00:00Z",
@@ -390,7 +390,7 @@ _MOCK_HANDLER_JS = r"""
       if (!code.startsWith("PH-DIAG-v1-")) {
         return { ok: false, error: "Invalid PH-DIAG code: expected PH-DIAG-v1- prefix." };
       }
-      return { ok: true, decoded: { schema: "ph-diag-v1", version: "0.8.2-alpha" } };
+      return { ok: true, decoded: { schema: "ph-diag-v1", version: "0.9.0-alpha" } };
     }
     if (url === "/api/window/locate") return state.window;
     return { ok: true };
@@ -747,7 +747,7 @@ def test_all_16_animated_backgrounds_render_and_click_safe(
             )
             try:
                 # Confirm version string updated in rendered DOM
-                assert page.locator("#app-version").text_content() == "0.8.2-alpha"
+                assert page.locator("#app-version").text_content() == "0.9.0-alpha"
 
                 _assert_hit_and_click(page, "#tab-btn-settings")
                 options = page.evaluate(
@@ -1231,7 +1231,7 @@ def test_v082_ph_diag_troubleshoot_and_decode(tmp_path: Path, viewport: tuple[in
                 out.wait_for(state="visible", timeout=5000)
                 decoded_text = out.text_content() or ""
                 assert '"schema": "ph-diag-v1"' in decoded_text
-                assert '"version": "0.8.2-alpha"' in decoded_text
+                assert '"version": "0.9.0-alpha"' in decoded_text
 
                 # 4) Invalid code hides output and displays error banner cleanly
                 page.fill("#troubleshoot-decode-input", "INVALID-CODE")

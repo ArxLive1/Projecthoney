@@ -192,8 +192,8 @@ func TestCloneIsolation(t *testing.T) {
 }
 
 func TestVersionAndBuiltinPresets(t *testing.T) {
-	if DefaultVersion != "0.8.2-alpha" {
-		t.Fatalf("expected DefaultVersion 0.8.2-alpha, got %q", DefaultVersion)
+	if DefaultVersion != "0.9.0-alpha" {
+		t.Fatalf("expected DefaultVersion 0.9.0-alpha, got %q", DefaultVersion)
 	}
 	ids := BuiltinPresetIDs()
 	if len(ids) != 4 {
