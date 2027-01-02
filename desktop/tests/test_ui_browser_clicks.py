@@ -249,6 +249,10 @@ _MOCK_HANDLER_JS = r"""
     logs: [{ ts: "2026-12-30T12:00:00Z", level: "info", msg: "Initialized" }],
     config_path: "config.json"
   };
+  if (window.__phInitLocked) {
+    state.auth_status.unlocked = false;
+    state.auth_status.lock_on_startup = true;
+  }
 
   let cfg = JSON.parse(JSON.stringify(defaultCfg));
   let bgUri = "";
@@ -517,6 +521,8 @@ def _open_mock_page(
     viewport: tuple[int, int],
     *,
     reduced_motion: str = "no-preference",
+    skip_splash: bool = True,
+    initial_locked: bool = False,
 ) -> tuple[Any, Any, list[str], list[str]]:
     width, height = viewport
     console_errors: list[str] = []
@@ -531,12 +537,19 @@ def _open_mock_page(
         lambda msg: console_errors.append(msg.text) if msg.type == "error" else None,
     )
     page.on("pageerror", lambda err: page_errors.append(str(err)))
+    if initial_locked:
+        page.add_init_script("window.__phInitLocked = true;")
     page.add_init_script(_MOCK_HANDLER_JS)
     page.add_init_script(
         "window.__phBridgeCall = async (url, method, bodyStr) => window.__phMockDispatch(url, method, bodyStr);"
     )
     page.goto(html_file.as_uri(), wait_until="domcontentloaded")
     page.wait_for_timeout(150)
+    if skip_splash:
+        splash = page.locator("#link-start-splash")
+        splash.wait_for(state="visible", timeout=5000)
+        page.locator("#btn-splash-skip").click()
+        splash.wait_for(state="hidden", timeout=5000)
     return context, page, console_errors, page_errors
 
 
@@ -576,12 +589,13 @@ def test_ui_clicks_under_live_telemetry(tmp_path: Path, viewport: tuple[int, int
                 _assert_hit_and_click(page, "#btn-unlock-submit")
                 page.locator("#local-auth-lock-dialog[open]").wait_for(state="hidden", timeout=5000)
 
-                # All 6 tabs
+                # All 7 tabs
                 for tab_sel in [
                     "#tab-btn-dashboard",
                     "#tab-btn-gather",
                     "#tab-btn-timers",
                     "#tab-btn-vision",
+                    "#tab-btn-bss-tools",
                     "#tab-btn-settings",
                     "#tab-btn-troubleshooting",
                 ]:
@@ -599,10 +613,14 @@ def test_ui_clicks_under_live_telemetry(tmp_path: Path, viewport: tuple[int, int
                 ]:
                     _assert_hit_and_click(page, sel)
 
-                # Gather tab: all 4 Hive AI cards & Save
+                # Gather tab: Column 1 Fields, Column 2 Patterns, Behavior Presets & Save
                 _assert_hit_and_click(page, "#tab-btn-gather")
-                for hive in ("blue", "red", "white", "mixed"):
-                    _assert_hit_and_click(page, f'#hive-ai-cards .hive-card[data-hive="{hive}"]')
+                for field in ("Pine Tree", "Sunflower", "Pineapple", "Stump"):
+                    _assert_hit_and_click(page, f'#gather-field-column .col-option-card[data-field="{field}"]')
+                for pattern in ("ai_gather", "kettle", "e_lol"):
+                    _assert_hit_and_click(page, f'#gather-pattern-column .col-option-card[data-pattern="{pattern}"]')
+                for preset in ("balanced", "eco_calm"):
+                    _assert_hit_and_click(page, f'#behavior-preset-grid .behavior-preset-btn[data-behavior-preset="{preset}"]')
                 _assert_hit_and_click(page, "#btn-save-gather")
 
                 # Settings tab: window/compact/revo, themes, animated bg, wikisync, updater, remote dash
@@ -703,6 +721,9 @@ def test_ui_webview2_async_rpc_fallback(tmp_path: Path, viewport: tuple[int, int
 
             page.goto(html_file.as_uri(), wait_until="domcontentloaded")
             page.wait_for_timeout(200)
+            page.locator("#link-start-splash").wait_for(state="visible", timeout=5000)
+            page.locator("#btn-splash-skip").click()
+            page.locator("#link-start-splash").wait_for(state="hidden", timeout=5000)
 
             assert page.evaluate("typeof window.__phBridgeCall") == "undefined"
 
@@ -1409,4 +1430,236 @@ def test_v082_revolution_controls_treats_and_font_vibes(tmp_path: Path, viewport
                 context.close()
         finally:
             browser.close()
+
+
+def test_minimalistic_gather_columns_presets_and_drag_priority_queue(tmp_path: Path) -> None:
+    """Verify columnar Field/Pattern presets, Kettle locking, duration/backpack limits, and drag-and-drop Priority Queue."""
+    native_html = _build_exact_native_html(tmp_path)
+    html_file = tmp_path / "native_gather_cols.html"
+    html_file.write_text(native_html, encoding="utf-8")
+
+    with playwright_sync.sync_playwright() as p:
+        browser = p.chromium.launch(
+            executable_path=CHROME_PATH,
+            headless=True,
+            args=["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"],
+        )
+        try:
+            context, page, console_errors, page_errors = _open_mock_page(browser, html_file, (720, 500))
+            try:
+                _assert_hit_and_click(page, "#tab-btn-gather")
+
+                # Sunflower auto-loads Kettle + 50% threshold and disables incompatible presets
+                _assert_hit_and_click(page, '#gather-field-column .col-option-card[data-field="Sunflower"]')
+                assert page.locator('#gather-pattern-column .col-option-card[data-pattern="kettle"]').get_attribute("aria-checked") == "true"
+                assert page.locator("#ai-backpack-pct").input_value() == "50"
+                assert page.locator("#gather-mins").input_value() == "25"
+                assert page.locator('#behavior-preset-grid button[data-behavior-preset="loot_priority"]').is_disabled()
+                assert page.locator('#behavior-preset-grid button[data-behavior-preset="token_hunter"]').is_disabled()
+
+                # Stump sets Unlimited duration
+                _assert_hit_and_click(page, '#gather-field-column .col-option-card[data-field="Stump"]')
+                assert page.locator("#gather-duration-readout").text_content() == "Unlimited"
+
+                # E-Law re-enables Loop / Loot Priority & Token Hunter
+                _assert_hit_and_click(page, '#gather-pattern-column .col-option-card[data-pattern="e_lol"]')
+                assert not page.locator('#behavior-preset-grid button[data-behavior-preset="loot_priority"]').is_disabled()
+                assert not page.locator('#behavior-preset-grid button[data-behavior-preset="token_hunter"]').is_disabled()
+
+                # Pine Tree loads AI Gather + 25m + 80%
+                _assert_hit_and_click(page, '#gather-field-column .col-option-card[data-field="Pine Tree"]')
+                assert page.locator('#gather-pattern-column .col-option-card[data-pattern="ai_gather"]').get_attribute("aria-checked") == "true"
+                assert page.locator("#gather-duration-readout").text_content() == "25m"
+                assert page.locator("#ai-backpack-pct").input_value() == "80"
+
+                # Pointer drag-and-drop reorder in #task-priority-list
+                initial_order = page.evaluate(
+                    "Array.from(document.querySelectorAll('#task-priority-list .priority-item')).map(n => n.dataset.taskId)"
+                )
+                assert len(initial_order) >= 2
+                first_handle = page.locator("#task-priority-list .priority-item").nth(0).locator(".prio-drag-handle")
+                second_item = page.locator("#task-priority-list .priority-item").nth(1)
+                first_handle.scroll_into_view_if_needed()
+                hb = first_handle.bounding_box()
+                sb = second_item.bounding_box()
+                assert hb and sb
+                page.mouse.move(hb["x"] + hb["width"] / 2, hb["y"] + hb["height"] / 2)
+                page.mouse.down()
+                page.mouse.move(hb["x"] + hb["width"] / 2, sb["y"] + sb["height"] + 6, steps=8)
+                page.mouse.up()
+                page.wait_for_timeout(150)
+
+                new_order = page.evaluate(
+                    "Array.from(document.querySelectorAll('#task-priority-list .priority-item')).map(n => n.dataset.taskId)"
+                )
+                assert new_order[0] == initial_order[1] and new_order[1] == initial_order[0], (initial_order, new_order)
+
+                # Per-task threshold & Deprio @ Full toggle work
+                thresh = page.locator("#task-priority-list .priority-item").nth(0).locator(".prio-threshold-input")
+                thresh.fill("75")
+                thresh.dispatch_event("change")
+                assert thresh.input_value() == "75"
+                deprio = page.locator("#task-priority-list .priority-item").nth(0).locator(".prio-deprio-btn")
+                before = deprio.get_attribute("aria-pressed")
+                deprio.click()
+                assert deprio.get_attribute("aria-pressed") != before
+
+                assert console_errors == [], console_errors
+                assert page_errors == [], page_errors
+            finally:
+                context.close()
+        finally:
+            browser.close()
+
+
+def test_offline_fonts_and_dark_syntax_theme(tmp_path: Path) -> None:
+    """Verify bundled base64 offline fonts (Fredoka + Fira Code) and dark syntax palette."""
+    native_html = _build_exact_native_html(tmp_path)
+    assert "data:font/woff2;base64," in native_html
+    assert 'url("/fonts/' not in native_html
+    html_file = tmp_path / "native_fonts_syntax.html"
+    html_file.write_text(native_html, encoding="utf-8")
+
+    with playwright_sync.sync_playwright() as p:
+        browser = p.chromium.launch(
+            executable_path=CHROME_PATH,
+            headless=True,
+            args=["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"],
+        )
+        try:
+            context, page, console_errors, page_errors = _open_mock_page(browser, html_file, (720, 500))
+            try:
+                info = page.evaluate(
+                    """async () => {
+                        await document.fonts.ready;
+                        const loadedFamilies = Array.from(document.fonts)
+                            .filter(f => f.status === 'loaded')
+                            .map(f => f.family.replace(/['"]/g, ''));
+                        const rootCs = getComputedStyle(document.documentElement);
+                        const titleCs = getComputedStyle(document.querySelector('.brand-title'));
+                        const logCs = getComputedStyle(document.querySelector('#log-list'));
+                        return {
+                            loadedFamilies,
+                            fontSans: rootCs.getPropertyValue('--font-sans').trim(),
+                            syntaxCyan: rootCs.getPropertyValue('--syntax-cyan').trim(),
+                            syntaxLime: rootCs.getPropertyValue('--syntax-lime').trim(),
+                            syntaxPurple: rootCs.getPropertyValue('--syntax-purple').trim(),
+                            titleFont: titleCs.fontFamily,
+                            logFont: logCs.fontFamily,
+                        };
+                    }"""
+                )
+                assert "Fredoka" in info["loadedFamilies"], info
+                assert "Fira Code" in info["loadedFamilies"], info
+                assert "Fredoka" in info["titleFont"], info
+                assert "Fira Code" in info["logFont"], info
+                assert not info["fontSans"].lstrip("\"'").startswith("Segoe UI"), info
+                assert info["syntaxCyan"] and info["syntaxLime"] and info["syntaxPurple"], info
+                assert console_errors == [], console_errors
+                assert page_errors == [], page_errors
+            finally:
+                context.close()
+        finally:
+            browser.close()
+
+
+def test_link_start_splash_sequence_and_password_handoff(tmp_path: Path) -> None:
+    """Verify Link Start splash blocks lock dialog until dive+diagnostics finish, mute persists, and Esc skips."""
+    native_html = _build_exact_native_html(tmp_path)
+    html_file = tmp_path / "native_splash.html"
+    html_file.write_text(native_html, encoding="utf-8")
+
+    with playwright_sync.sync_playwright() as p:
+        browser = p.chromium.launch(
+            executable_path=CHROME_PATH,
+            headless=True,
+            args=["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"],
+        )
+        try:
+            # 1) Full sequence with locked local account handoff
+            context, page, console_errors, page_errors = _open_mock_page(
+                browser, html_file, (720, 500), skip_splash=False, initial_locked=True
+            )
+            try:
+                page.locator("#link-start-splash").wait_for(state="visible", timeout=5000)
+                page.wait_for_timeout(150)
+                assert not page.locator("#local-auth-lock-dialog[open]").is_visible()
+
+                mute_btn = page.locator("#btn-splash-mute")
+                mute_btn.click()
+                assert mute_btn.get_attribute("aria-pressed") == "true"
+                assert page.evaluate("localStorage.getItem('ph_splash_sound_muted')") == "true"
+
+                page.locator("#btn-link-start").click()
+                page.locator("#link-start-splash").wait_for(state="hidden", timeout=8000)
+                page.locator("#local-auth-lock-dialog[open]").wait_for(state="visible", timeout=5000)
+
+                assert console_errors == [], console_errors
+                assert page_errors == [], page_errors
+            finally:
+                context.close()
+
+            # 2) Reduced motion + Escape skip
+            rm_ctx, rm_page, rm_c_err, rm_p_err = _open_mock_page(
+                browser, html_file, (720, 500), reduced_motion="reduce", skip_splash=False
+            )
+            try:
+                rm_page.locator("#link-start-splash").wait_for(state="visible", timeout=5000)
+                rm_page.keyboard.press("Escape")
+                rm_page.locator("#link-start-splash").wait_for(state="hidden", timeout=5000)
+                assert rm_c_err == [], rm_c_err
+                assert rm_p_err == [], rm_p_err
+            finally:
+                rm_ctx.close()
+        finally:
+            browser.close()
+
+
+def test_bss_tools_hive_builder_and_calculators(tmp_path: Path) -> None:
+    """Verify offline BSS Tools Hive Builder, Bond & Treat math, Blender Recipes expansion, and link-out."""
+    native_html = _build_exact_native_html(tmp_path)
+    html_file = tmp_path / "native_bss_tools.html"
+    html_file.write_text(native_html, encoding="utf-8")
+
+    with playwright_sync.sync_playwright() as p:
+        browser = p.chromium.launch(
+            executable_path=CHROME_PATH,
+            headless=True,
+            args=["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"],
+        )
+        try:
+            context, page, console_errors, page_errors = _open_mock_page(browser, html_file, (720, 500))
+            try:
+                _assert_hit_and_click(page, "#tab-btn-bss-tools")
+                assert page.locator("#btn-bss-open-external").get_attribute("href") == "https://bss-tools.com/"
+
+                # Paint slot 1 with gifted Buoyant Bee (default brush)
+                _assert_hit_and_click(page, '#bss-hive-grid .bss-hive-slot[data-slot-index="0"]')
+                assert page.locator("#bss-stat-total").text_content() == "1 / 50"
+                assert "Buoyant Bee" in (page.locator("#bss-gifted-bonuses").text_content() or "")
+
+                # Load Blue Pine 50 template
+                _assert_hit_and_click(page, 'button[data-hive-template="blue_pine_50"]')
+                assert page.locator("#bss-stat-total").text_content() == "50 / 50"
+
+                # Bond & Treat Calculator: Level 10 -> 12 = 3.20M bond, 320,000 treats, 3.20B honey
+                _assert_hit_and_click(page, '#bss-subtabs button[data-bss-view="bond"]')
+                assert page.locator("#bss-out-bond-needed").text_content() == "3.20M"
+                assert page.locator("#bss-out-treats-needed").text_content() == "320,000"
+                assert page.locator("#bss-out-honey-cost").text_content() == "3.20B"
+
+                # Blender Recipes: Purple Potion expanded raw totals
+                _assert_hit_and_click(page, '#bss-subtabs button[data-bss-view="recipes"]')
+                raw_text = page.locator("#bss-recipe-raw").text_content() or ""
+                for mat in ("Strawberry", "Blueberry", "Gumdrops", "Royal Jelly", "Neonberry"):
+                    assert mat in raw_text, f"Missing {mat} in {raw_text}"
+                assert page.locator("#bss-recipe-time").text_content() == "50m"
+
+                assert console_errors == [], console_errors
+                assert page_errors == [], page_errors
+            finally:
+                context.close()
+        finally:
+            browser.close()
+
 

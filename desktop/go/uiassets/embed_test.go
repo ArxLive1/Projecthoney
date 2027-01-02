@@ -18,13 +18,14 @@ func TestBuildNativeHTML(t *testing.T) {
 	if len(doc) == 0 {
 		t.Fatal("BuildNativeHTML() returned empty document")
 	}
-	if len(doc) >= 400000 {
-		t.Fatalf("BuildNativeHTML() document too large: %d bytes (limit < 400000)", len(doc))
+	if len(doc) >= 750000 {
+		t.Fatalf("BuildNativeHTML() document too large: %d bytes (limit < 750000)", len(doc))
 	}
 
 	forbiddenTags := []string{
 		`/styles.css`,
 		`/app.js`,
+		`url("/fonts/`,
 	}
 	for _, tag := range forbiddenTags {
 		if strings.Contains(doc, tag) {
@@ -50,12 +51,15 @@ func TestBuildNativeHTML(t *testing.T) {
 		"Gather &amp; Presets",
 		"Timers &amp; Beesmas",
 		"Vision &amp; AI",
+		"BSS Tools",
 		"Settings",
 		"Troubleshooting Guide",
 		"headless-network-row",
 		"local-auth-lock-dialog",
+		"link-start-splash",
 		"btn-autofix-all",
 		"switch-state-pill",
+		"data:font/woff2;base64,",
 		"window.__PH_NATIVE_APP = true;",
 		"__phBridgeCall",
 		"__phReceiveStatus",
@@ -81,7 +85,14 @@ func TestSubFS(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SubFS() failed: %v", err)
 	}
-	for _, name := range []string{"index.html", "styles.css", "app.js"} {
+	for _, name := range []string{
+		"index.html",
+		"styles.css",
+		"app.js",
+		"fonts/fredoka-latin.woff2",
+		"fonts/fira-code-latin.woff2",
+		"fonts/jetbrains-mono-latin.woff2",
+	} {
 		f, err := sub.Open(name)
 		if err != nil {
 			t.Errorf("SubFS().Open(%q) failed: %v", name, err)

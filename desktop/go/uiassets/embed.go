@@ -6,6 +6,7 @@ package uiassets
 
 import (
 	"embed"
+	"encoding/base64"
 	"fmt"
 	"io/fs"
 	"strings"
@@ -16,14 +17,38 @@ const (
 	nativeScriptPlaceholder = `<script src="/app.js" defer></script>`
 )
 
+var bundledFontFiles = []string{
+	"fredoka-latin.woff2",
+	"fira-code-latin.woff2",
+	"jetbrains-mono-latin.woff2",
+}
+
 // StaticFS embeds the desktop GUI static files under static/.
 //
-//go:embed static/*
+//go:embed static
 var StaticFS embed.FS
 
 // SubFS returns an fs.FS rooted at the embedded static directory.
 func SubFS() (fs.FS, error) {
 	return fs.Sub(StaticFS, "static")
+}
+
+func inlineNativeFonts(css string) (string, error) {
+	out := css
+	for _, name := range bundledFontFiles {
+		fontPath := "static/fonts/" + name
+		data, err := StaticFS.ReadFile(fontPath)
+		if err != nil {
+			return "", fmt.Errorf("uiassets: read %s: %w", fontPath, err)
+		}
+		target := `url("/fonts/` + name + `")`
+		replacement := `url("data:font/woff2;base64,` + base64.StdEncoding.EncodeToString(data) + `")`
+		out = strings.ReplaceAll(out, target, replacement)
+	}
+	if strings.Contains(out, `url("/fonts/`) {
+		return "", fmt.Errorf("uiassets: static/styles.css contains unresolved /fonts/ URL after inlining")
+	}
+	return out, nil
 }
 
 // BuildNativeHTML returns a self-contained HTML document with styles.css and
@@ -43,7 +68,10 @@ func BuildNativeHTML() (string, error) {
 	}
 
 	html := string(htmlBytes)
-	css := string(cssBytes)
+	css, err := inlineNativeFonts(string(cssBytes))
+	if err != nil {
+		return "", err
+	}
 	js := string(jsBytes)
 
 	if strings.Contains(strings.ToLower(css), "</style") {

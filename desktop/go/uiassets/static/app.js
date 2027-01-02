@@ -439,17 +439,192 @@
   const ANIM_SET = new Set(['none', ...ANIM_LIST.map((a) => a.id)]);
   const ANIM_CAT_MAP = new Map(ANIM_LIST.map((a) => [a.id, a.cat]));
   const THEME_PALETTES = {
-    obsidian_amber: { bg: '#0f0e0c', bg2: '#1c1610', accent: '#f59e0b', accent2: '#ffd475', cool: '#6b9bd2' },
-    midnight_blue: { bg: '#080d17', bg2: '#101d33', accent: '#5aa6ff', accent2: '#a8d5ff', cool: '#4ee0c8' },
-    crimson_scorch: { bg: '#13080a', bg2: '#271014', accent: '#ff5c5c', accent2: '#ffb07c', cool: '#c084fc' },
+    obsidian_amber: { bg: '#0b0e14', bg2: '#121826', accent: '#22d3ee', accent2: '#a3e635', cool: '#c084fc' },
+    midnight_blue: { bg: '#080d17', bg2: '#101d33', accent: '#38bdf8', accent2: '#a8d5ff', cool: '#4ee0c8' },
+    crimson_scorch: { bg: '#13080a', bg2: '#271014', accent: '#fb7185', accent2: '#ffb07c', cool: '#c084fc' },
     gummy_nebula: { bg: '#0f0816', bg2: '#1e102b', accent: '#c084fc', accent2: '#ff8cd8', cool: '#5eead4' },
-    emerald_clover: { bg: '#07130d', bg2: '#0f261b', accent: '#3dd598', accent2: '#9ef0c8', cool: '#60a5fa' },
+    emerald_clover: { bg: '#07130d', bg2: '#0f261b', accent: '#a3e635', accent2: '#9ef0c8', cool: '#22d3ee' },
   };
   const BG_ALLOWED_IMG_MIMES = new Set(['image/gif', 'image/webp', 'image/png', 'image/jpeg']);
   const BG_ALLOWED_VID_MIMES = new Set(['video/webm', 'video/mp4']);
   const BG_MAX_BYTES = 8 * 1024 * 1024;
   const SPRITE_MAX_COUNT = 4;
   const SPRITE_MAX_BYTES = 512 * 1024;
+
+  // Canonical Columnar Gather & Behavior Preset Definitions (shared contract with Tab 2)
+  const FIELD_PRESETS = {
+    'Pine Tree': { id: 'Pine Tree', label: 'Pine', pattern: 'ai_gather', behavior: 'balanced', durationMode: 'timed', gatherMins: 25, backpackPct: 80 },
+    Sunflower: { id: 'Sunflower', label: 'Sunflower', pattern: 'kettle', behavior: 'eco_calm', durationMode: 'timed', gatherMins: 25, backpackPct: 50 },
+    Pineapple: { id: 'Pineapple', label: 'Pineapple', pattern: 'e_lol', behavior: 'balanced', durationMode: 'timed', gatherMins: 25, backpackPct: 80 },
+    Stump: { id: 'Stump', label: 'Stump', pattern: 'kettle', behavior: 'eco_calm', durationMode: 'unlimited', gatherMins: 60, backpackPct: 50 },
+  };
+  const PATTERN_DEFS = {
+    ai_gather: { id: 'ai_gather', label: 'AI Gather', incompatiblePresets: [] },
+    kettle: { id: 'kettle', label: 'Kettle', incompatiblePresets: ['loot_priority', 'token_hunter'] },
+    e_lol: { id: 'e_lol', label: 'E-Law', incompatiblePresets: [] },
+  };
+  const BEHAVIOR_PRESETS = {
+    balanced: {
+      id: 'balanced',
+      label: 'Balanced',
+      flags: { eco_mode: false, loot_mode: false, duped_token_priority: true, precise_target_hold: false, bubble_mark_chain: true, hazard_dodge: true, seek_detected_tokens: true },
+    },
+    loot_priority: {
+      id: 'loot_priority',
+      label: 'Loop / Loot Priority',
+      flags: { eco_mode: false, loot_mode: true, duped_token_priority: true, precise_target_hold: false, bubble_mark_chain: true, hazard_dodge: true, seek_detected_tokens: true },
+    },
+    token_hunter: {
+      id: 'token_hunter',
+      label: 'Token Hunter',
+      flags: { eco_mode: false, loot_mode: false, duped_token_priority: true, precise_target_hold: true, bubble_mark_chain: true, hazard_dodge: true, seek_detected_tokens: true },
+    },
+    eco_calm: {
+      id: 'eco_calm',
+      label: 'Eco Calm',
+      flags: { eco_mode: true, loot_mode: false, duped_token_priority: false, precise_target_hold: false, bubble_mark_chain: false, hazard_dodge: true, seek_detected_tokens: false },
+    },
+  };
+
+  let activeBehaviorPreset = 'balanced';
+  let gatherDurationMode = 'timed';
+  try {
+    const savedBeh = localStorage.getItem('ph_behavior_preset');
+    if (savedBeh && BEHAVIOR_PRESETS[savedBeh]) activeBehaviorPreset = savedBeh;
+    const savedDur = localStorage.getItem('ph_gather_duration_mode');
+    if (savedDur === 'unlimited' || savedDur === 'timed') gatherDurationMode = savedDur;
+  } catch { /* ignore */ }
+
+  let priorityMeta = {
+    planters: { enabled: true, thresholdPct: 80, deprioOnFull: true },
+    beesmas: { enabled: true, thresholdPct: 80, deprioOnFull: true },
+    quests: { enabled: true, thresholdPct: 80, deprioOnFull: true },
+    dispensers: { enabled: true, thresholdPct: 80, deprioOnFull: true },
+    bug_runs: { enabled: false, thresholdPct: 80, deprioOnFull: true },
+    gather: { enabled: true, thresholdPct: 50, deprioOnFull: true },
+  };
+  try {
+    const savedPrioMeta = JSON.parse(localStorage.getItem('ph_priority_meta_v1') || 'null');
+    if (savedPrioMeta && typeof savedPrioMeta === 'object') {
+      Object.keys(priorityMeta).forEach((k) => {
+        if (savedPrioMeta[k] && typeof savedPrioMeta[k] === 'object') {
+          priorityMeta[k] = {
+            enabled: savedPrioMeta[k].enabled !== false,
+            thresholdPct: clamp(savedPrioMeta[k].thresholdPct ?? 80, 0, 100),
+            deprioOnFull: savedPrioMeta[k].deprioOnFull !== false,
+          };
+        }
+      });
+    }
+  } catch { /* ignore */ }
+
+  // Link Start Splash State
+  let splashActive = true;
+  let splashPhase = 'ready';
+  let pendingAuthLock = false;
+  let splashDotsTimer = null;
+  let splashDiveRaf = null;
+  let activeSplashAudio = null;
+  let splashAborted = false;
+  let splashSoundMuted = false;
+  try { splashSoundMuted = localStorage.getItem('ph_splash_sound_muted') === 'true'; } catch { /* ignore */ }
+
+  // BSS Tools Constants
+  const BSS_LEVEL_BOND = [
+    0, 10, 40, 200, 750, 4000, 15000, 60000, 270000, 450000,
+    1200000, 2000000, 4000000, 7000000, 15000000, 120000000,
+    450000000, 1900000000, 7500000000, 15000000000, 47500000000,
+    450000000000, 9500000000000, 90000000000000, 900000000000000,
+  ];
+  const BSS_TREAT_BONDS = {
+    treat: { label: 'Treat', bond: 10, honeyCost: 10000 },
+    fav_fruit: { label: 'Favorite Fruit', bond: 50, honeyCost: 0 },
+    fruit: { label: 'Standard Fruit', bond: 25, honeyCost: 0 },
+    bitterberry: { label: 'Bitterberry', bond: 100, honeyCost: 0 },
+    moon_charm: { label: 'Moon Charm', bond: 250, honeyCost: 0 },
+    neonberry: { label: 'Neonberry', bond: 500, honeyCost: 0 },
+    atomic_treat: { label: 'Atomic Treat', bond: 5000, honeyCost: 0 },
+  };
+  const BSS_BEES = [
+    { id: 'basic', name: 'Basic Bee', short: 'Basic', color: 'colorless', rarity: 'Common', bonus: 'x1.2 Pollen' },
+    { id: 'bomber', name: 'Bomber Bee', short: 'Bmbr', color: 'colorless', rarity: 'Rare', bonus: '+10% Bomb Pollen' },
+    { id: 'brave', name: 'Brave Bee', short: 'Brave', color: 'colorless', rarity: 'Rare', bonus: '+1 Bee Attack' },
+    { id: 'bumble', name: 'Bumble Bee', short: 'Bmbl', color: 'blue', rarity: 'Rare', bonus: 'x1.1 Capacity' },
+    { id: 'cool', name: 'Cool Bee', short: 'Cool', color: 'blue', rarity: 'Rare', bonus: '+15% Blue Pollen' },
+    { id: 'hasty', name: 'Hasty Bee', short: 'Hasty', color: 'colorless', rarity: 'Rare', bonus: '+15% Player Movespeed' },
+    { id: 'looker', name: 'Looker Bee', short: 'Look', color: 'colorless', rarity: 'Rare', bonus: '+25% Critical Power' },
+    { id: 'rad', name: 'Rad Bee', short: 'Rad', color: 'red', rarity: 'Rare', bonus: '+15% Red Pollen' },
+    { id: 'rascal', name: 'Rascal Bee', short: 'Rasc', color: 'red', rarity: 'Rare', bonus: 'x1.25 Red Bomb Pollen' },
+    { id: 'stubborn', name: 'Stubborn Bee', short: 'Stub', color: 'colorless', rarity: 'Rare', bonus: '+15% Ability Token Lifespan' },
+    { id: 'bubble', name: 'Bubble Bee', short: 'Bubb', color: 'blue', rarity: 'Epic', bonus: 'x1.25 Bubble Pollen' },
+    { id: 'bucko', name: 'Bucko Bee', short: 'Bucko', color: 'blue', rarity: 'Epic', bonus: '+20% Blue Field Capacity' },
+    { id: 'commander', name: 'Commander Bee', short: 'Cmdr', color: 'colorless', rarity: 'Epic', bonus: '+3% Critical Chance' },
+    { id: 'demo', name: 'Demo Bee', short: 'Demo', color: 'colorless', rarity: 'Epic', bonus: 'x1.25 Buzz Bomb Pollen' },
+    { id: 'exhausted', name: 'Exhausted Bee', short: 'Exh', color: 'colorless', rarity: 'Epic', bonus: '+20% White Field Capacity' },
+    { id: 'fire', name: 'Fire Bee', short: 'Fire', color: 'red', rarity: 'Epic', bonus: 'x1.25 Flame Pollen' },
+    { id: 'frosty', name: 'Frosty Bee', short: 'Frst', color: 'blue', rarity: 'Epic', bonus: 'x1.25 Blue Bomb Pollen' },
+    { id: 'honey', name: 'Honey Bee', short: 'Honey', color: 'colorless', rarity: 'Epic', bonus: 'x1.5 Honey From Tokens' },
+    { id: 'rage', name: 'Rage Bee', short: 'Rage', color: 'red', rarity: 'Epic', bonus: '+10% Bee Attack' },
+    { id: 'riley', name: 'Riley Bee', short: 'Riley', color: 'red', rarity: 'Epic', bonus: '+20% Red Field Capacity' },
+    { id: 'shocked', name: 'Shocked Bee', short: 'Shck', color: 'colorless', rarity: 'Epic', bonus: 'x1.1 White Pollen' },
+    { id: 'baby', name: 'Baby Bee', short: 'Baby', color: 'colorless', rarity: 'Legendary', bonus: '+25% Loot Luck' },
+    { id: 'carpenter', name: 'Carpenter Bee', short: 'Carp', color: 'colorless', rarity: 'Legendary', bonus: '+25% Pollen From Tools' },
+    { id: 'demon', name: 'Demon Bee', short: 'Demon', color: 'red', rarity: 'Legendary', bonus: '+20% Instant Bomb Conversion' },
+    { id: 'diamond', name: 'Diamond Bee', short: 'Diam', color: 'blue', rarity: 'Legendary', bonus: 'x1.2 Convert Rate' },
+    { id: 'lion', name: 'Lion Bee', short: 'Lion', color: 'colorless', rarity: 'Legendary', bonus: '+5% Gifted Bee Pollen' },
+    { id: 'music', name: 'Music Bee', short: 'Music', color: 'colorless', rarity: 'Legendary', bonus: '+25% Pollen From Bees' },
+    { id: 'ninja', name: 'Ninja Bee', short: 'Ninja', color: 'blue', rarity: 'Legendary', bonus: '+5% Bee Movespeed' },
+    { id: 'shy', name: 'Shy Bee', short: 'Shy', color: 'red', rarity: 'Legendary', bonus: '+5% Bee Ability Pollen' },
+    { id: 'buoyant', name: 'Buoyant Bee', short: 'Buoy', color: 'blue', rarity: 'Mythic', bonus: 'x1.2 Capacity' },
+    { id: 'fuzzy', name: 'Fuzzy Bee', short: 'Fuzzy', color: 'colorless', rarity: 'Mythic', bonus: 'x1.1 Bomb Power' },
+    { id: 'precise', name: 'Precise Bee', short: 'Prec', color: 'red', rarity: 'Mythic', bonus: '+3% Super-Crit Chance' },
+    { id: 'spicy', name: 'Spicy Bee', short: 'Spicy', color: 'red', rarity: 'Mythic', bonus: '+25% Flame Duration' },
+    { id: 'tadpole', name: 'Tadpole Bee', short: 'Tad', color: 'blue', rarity: 'Mythic', bonus: '+25% Bubble Duration' },
+    { id: 'vector', name: 'Vector Bee', short: 'Vect', color: 'colorless', rarity: 'Mythic', bonus: '+15% Mark Duration' },
+    { id: 'bear', name: 'Bear Bee', short: 'Bear', color: 'colorless', rarity: 'Event', bonus: '+10% Pollen' },
+    { id: 'cobalt', name: 'Cobalt Bee', short: 'Coblt', color: 'blue', rarity: 'Event', bonus: '+15% Instant Blue Conversion' },
+    { id: 'crimson', name: 'Crimson Bee', short: 'Crim', color: 'red', rarity: 'Event', bonus: '+15% Instant Red Conversion' },
+    { id: 'digital', name: 'Digital Bee', short: 'Digit', color: 'colorless', rarity: 'Event', bonus: '+1% Ability Duplication' },
+    { id: 'festive', name: 'Festive Bee', short: 'Festv', color: 'red', rarity: 'Event', bonus: 'x1.25 Convert Rate At Hive' },
+    { id: 'gummy', name: 'Gummy Bee', short: 'Gummy', color: 'colorless', rarity: 'Event', bonus: '+5% Honey Per Pollen' },
+    { id: 'photon', name: 'Photon Bee', short: 'Photn', color: 'colorless', rarity: 'Event', bonus: '+5% Instant Conversion' },
+    { id: 'puppy', name: 'Puppy Bee', short: 'Puppy', color: 'colorless', rarity: 'Event', bonus: '+20% Bond From Treats' },
+    { id: 'tabby', name: 'Tabby Bee', short: 'Tabby', color: 'colorless', rarity: 'Event', bonus: '+50% Critical Power' },
+    { id: 'vicious', name: 'Vicious Bee', short: 'Vic', color: 'blue', rarity: 'Event', bonus: '-15% Monster Respawn Time' },
+    { id: 'windy', name: 'Windy Bee', short: 'Windy', color: 'colorless', rarity: 'Event', bonus: '+15% Instant White Conversion' },
+  ];
+  const BSS_BEE_MAP = new Map(BSS_BEES.map((b) => [b.id, b]));
+  const BSS_RECIPES = {
+    red_extract: { label: 'Red Extract', timeMin: 5, tickets: 1, items: { Strawberry: 50, 'Royal Jelly': 10 } },
+    blue_extract: { label: 'Blue Extract', timeMin: 5, tickets: 1, items: { Blueberry: 50, 'Royal Jelly': 10 } },
+    enzymes: { label: 'Enzymes', timeMin: 5, tickets: 1, items: { Pineapple: 50, 'Royal Jelly': 10 } },
+    oil: { label: 'Oil', timeMin: 5, tickets: 1, items: { 'Sunflower Seed': 50, 'Royal Jelly': 10 } },
+    glue: { label: 'Glue', timeMin: 5, tickets: 1, items: { Gumdrops: 50, 'Royal Jelly': 10 } },
+    tropical_drink: { label: 'Tropical Drink', timeMin: 5, tickets: 1, items: { Coconut: 10, Enzymes: 2, Oil: 2 } },
+    gumdrops: { label: 'Gumdrops (x3)', timeMin: 5, tickets: 1, items: { Pineapple: 3, Strawberry: 3, Blueberry: 3 } },
+    moon_charm: { label: 'Moon Charm', timeMin: 5, tickets: 1, items: { Pineapple: 5, Gumdrops: 5, 'Royal Jelly': 1 } },
+    glitter: { label: 'Glitter', timeMin: 5, tickets: 1, items: { 'Moon Charm': 25, 'Magic Bean': 1 } },
+    star_jelly: { label: 'Star Jelly', timeMin: 5, tickets: 1, items: { 'Royal Jelly': 100, Glitter: 3 } },
+    purple_potion: { label: 'Purple Potion', timeMin: 5, tickets: 1, items: { 'Neonberry': 3, 'Red Extract': 3, 'Blue Extract': 3, Glue: 3 } },
+    soft_wax: { label: 'Soft Wax', timeMin: 5, tickets: 1, items: { Honeysuckle: 5, Oil: 1, Enzymes: 1, 'Royal Jelly': 10 } },
+    hard_wax: { label: 'Hard Wax', timeMin: 5, tickets: 1, items: { 'Soft Wax': 3, Enzymes: 3, Bitterberry: 33, 'Royal Jelly': 33 } },
+    swirled_wax: { label: 'Swirled Wax', timeMin: 5, tickets: 1, items: { 'Hard Wax': 3, 'Soft Wax': 9, 'Purple Potion': 6, 'Royal Jelly': 3333 } },
+    caustic_wax: { label: 'Caustic Wax', timeMin: 5, tickets: 1, items: { 'Hard Wax': 5, Enzymes: 5, Neonberry: 25, 'Royal Jelly': 5252 } },
+    super_smoothie: { label: 'Super Smoothie', timeMin: 5, tickets: 1, items: { Neonberry: 3, 'Star Jelly': 3, 'Purple Potion': 3, 'Tropical Drink': 6 } },
+    turpentine: { label: 'Turpentine', timeMin: 5, tickets: 1, items: { 'Super Smoothie': 10, 'Caustic Wax': 10, 'Star Jelly': 100, Honeysuckle: 1000 } },
+  };
+  const BSS_RECIPE_LABEL_MAP = new Map(Object.entries(BSS_RECIPES).map(([k, v]) => [v.label, k]));
+
+  function emitAppEvent(name, detail = {}) {
+    try { window.dispatchEvent(new CustomEvent(name, { detail })); } catch { /* ignore */ }
+  }
+
+  function triggerTypewriter(el) {
+    if (!el || prefersReducedMotion) return;
+    el.classList.remove('status-type-in');
+    void el.offsetWidth;
+    el.classList.add('status-type-in');
+  }
 
   function isNativeMode() {
     return Boolean(
@@ -608,6 +783,7 @@
     el.textContent = message;
     el.dataset.kind = kind;
     el.hidden = false;
+    triggerTypewriter(el);
   }
 
   function hideBanner(id) {
@@ -1272,24 +1448,107 @@
     setText('preset-meta-speed-bees', `${Number(entry.move_speed || 28).toFixed(1)} · ${entry.bee_count ?? 45}`);
   }
 
-  // ---- Reorderable Task Priority Queue (moveBefore + append fallback + scoped view transition) ----
-  function moveDomNodes(container, orderedNodes) {
-    const move = Object.hasOwn(Element.prototype, 'moveBefore')
-      ? (node) => container.moveBefore(node, null)
-      : (node) => container.append(node);
-    for (const node of orderedNodes) move(node);
+  // ---- Reorderable Drag-and-Drop Task Priority Queue (modern-web-guidance compliant) ----
+  let activePriorityDrag = null;
+  let priorityAnnounceTimer = null;
+
+  function persistPriorityMeta() {
+    try { localStorage.setItem('ph_priority_meta_v1', JSON.stringify(priorityMeta)); } catch { /* ignore */ }
+  }
+
+  function announcePriority(msg) {
+    const el = byId('priority-status');
+    if (!el) return;
+    if (priorityAnnounceTimer) clearTimeout(priorityAnnounceTimer);
+    el.textContent = '';
+    priorityAnnounceTimer = setTimeout(() => { el.textContent = msg; }, 80);
+  }
+
+  function moveSingleDomNode(container, item, refNode) {
+    if ('moveBefore' in Element.prototype) {
+      try { container.moveBefore(item, refNode || null); return; } catch { /* fallback */ }
+    }
+    if (refNode) refNode.before(item);
+    else container.append(item);
+  }
+
+  function flipAnimateSiblings(list, prevRects, releasedItem, releasedRect) {
+    if (prefersReducedMotion) return;
+    const items = Array.from(list.querySelectorAll('.priority-item'));
+    items.forEach((node) => {
+      const prev = node === releasedItem && releasedRect ? releasedRect : prevRects.get(node);
+      if (!prev) return;
+      node.getAnimations().forEach((a) => a.finish());
+      const next = node.getBoundingClientRect();
+      const dy = prev.top - next.top;
+      if (Math.abs(dy) < 1) return;
+      node.animate(
+        [{ translate: `0px ${dy}px` }, { translate: '0px 0px' }],
+        { duration: 200, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+      );
+    });
+  }
+
+  function syncPrioritySummaryText(order) {
+    const ids = Array.isArray(order) && order.length ? order : sanitizeTaskPriority(currentConfig.gameplay.task_priority);
+    const topLabel = (TASK_DEFS[ids[0]] && TASK_DEFS[ids[0]].label) || ids[0] || 'Planters';
+    setText('priority-top-pill', `#1 ${topLabel}`);
+    const top3 = ids.slice(0, 3).map((id, i) => `${i + 1}. ${(TASK_DEFS[id] && TASK_DEFS[id].label) || id}`).join(' · ');
+    setText('timers-priority-summary', top3);
   }
 
   function syncPriorityMetadata(list) {
     const items = Array.from(list.querySelectorAll('.priority-item'));
     items.forEach((li, idx) => {
       const rank = li.querySelector('.priority-rank');
-      if (rank) rank.textContent = String(idx + 1);
+      if (rank) rank.textContent = `#${idx + 1}`;
       const upBtn = li.querySelector('.btn-prio-up');
       const downBtn = li.querySelector('.btn-prio-down');
       if (upBtn) upBtn.disabled = idx === 0;
       if (downBtn) downBtn.disabled = idx === items.length - 1;
+      const id = li.dataset.taskId;
+      const meta = priorityMeta[id] || { enabled: true, thresholdPct: 80, deprioOnFull: true };
+      li.dataset.enabled = String(Boolean(meta.enabled));
     });
+    const order = items.map((n) => n.dataset.taskId);
+    syncPrioritySummaryText(order);
+  }
+
+  function emitPriorityChange(order) {
+    emitAppEvent('ph:priority-queue-change', {
+      order: order.slice(),
+      items: order.map((id, idx) => ({
+        id,
+        rank: idx + 1,
+        enabled: priorityMeta[id]?.enabled !== false,
+        thresholdPct: clamp(priorityMeta[id]?.thresholdPct ?? 80, 0, 100),
+        deprioOnFull: priorityMeta[id]?.deprioOnFull !== false,
+      })),
+    });
+  }
+
+  function commitPriorityDomMove(list, item, refNode, focusEl, releasedRect) {
+    const prevRects = new Map();
+    const siblings = Array.from(list.querySelectorAll('.priority-item'));
+    siblings.forEach((n) => prevRects.set(n, n.getBoundingClientRect()));
+    const oldOrder = siblings.map((n) => n.dataset.taskId);
+    moveSingleDomNode(list, item, refNode);
+    item.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    syncPriorityMetadata(list);
+    const newOrder = Array.from(list.querySelectorAll('.priority-item')).map((n) => n.dataset.taskId);
+    flipAnimateSiblings(list, prevRects, item, releasedRect);
+    if (focusEl && typeof focusEl.focus === 'function') {
+      try { focusEl.focus({ preventScroll: true }); } catch { focusEl.focus(); }
+    }
+    const changed = oldOrder.join(',') !== newOrder.join(',');
+    if (changed) {
+      currentConfig.gameplay.task_priority = newOrder;
+      setDirtyFlag('gather', true);
+      setDirtyFlag('timers', true);
+      emitPriorityChange(newOrder);
+      scheduleAutoSaveConfig('gather');
+    }
+    return { changed, newIndex: newOrder.indexOf(item.dataset.taskId), total: newOrder.length };
   }
 
   function reorderPriorityItem(taskId, delta, triggerBtn) {
@@ -1299,68 +1558,312 @@
     const idx = nodes.findIndex((n) => n.dataset.taskId === taskId);
     const nextIdx = idx + delta;
     if (idx < 0 || nextIdx < 0 || nextIdx >= nodes.length) return;
-
-    const reordered = nodes.slice();
-    const [moved] = reordered.splice(idx, 1);
-    reordered.splice(nextIdx, 0, moved);
-
-    const applyUpdate = () => {
-      moveDomNodes(list, reordered);
-      syncPriorityMetadata(list);
-      currentConfig.gameplay.task_priority = reordered.map((n) => n.dataset.taskId);
-      setDirtyFlag('timers', true);
-      if (triggerBtn && !triggerBtn.disabled) {
-        triggerBtn.focus();
-      } else if (moved) {
-        const alt = moved.querySelector(delta < 0 ? '.btn-prio-down' : '.btn-prio-up');
-        if (alt && !alt.disabled) alt.focus();
-      }
-    };
-
-    if (!prefersReducedMotion && typeof list.startViewTransition === 'function') {
-      list.startViewTransition(applyUpdate);
-    } else if (!prefersReducedMotion && typeof document.startViewTransition === 'function') {
-      document.startViewTransition(applyUpdate);
-    } else {
-      applyUpdate();
+    const item = nodes[idx];
+    const refNode = delta > 0 ? (nodes[nextIdx + 1] || null) : nodes[nextIdx];
+    const res = commitPriorityDomMove(list, item, refNode, triggerBtn && !triggerBtn.disabled ? triggerBtn : null, null);
+    if (triggerBtn && triggerBtn.disabled) {
+      const alt = item.querySelector(delta < 0 ? '.btn-prio-down' : '.btn-prio-up');
+      if (alt && !alt.disabled) alt.focus({ preventScroll: true });
     }
+    if (res.changed) {
+      const label = (TASK_DEFS[taskId] && TASK_DEFS[taskId].label) || taskId;
+      announcePriority(`Moved ${label} to priority #${res.newIndex + 1} of ${res.total}.`);
+    }
+  }
 
-    const label = (TASK_DEFS[taskId] && TASK_DEFS[taskId].label) || taskId;
-    setText('priority-status', `Moved ${label} to position ${nextIdx + 1} of ${reordered.length}.`);
+  function clearDropMarker(list) {
+    if (!list) return;
+    delete list.dataset.drop;
+    list.style.removeProperty('--drop-x');
+    list.style.removeProperty('--drop-y');
+    list.style.removeProperty('--drop-w');
+    list.style.removeProperty('--drop-h');
+  }
+
+  function findDropRefNode(list, draggedItem, pointerY) {
+    const items = Array.from(list.querySelectorAll('.priority-item')).filter((n) => n !== draggedItem);
+    for (const sib of items) {
+      const rect = sib.getBoundingClientRect();
+      if (pointerY < rect.top + rect.height / 2) return sib;
+    }
+    return null;
+  }
+
+  function updateDropMarker(list, draggedItem, refNode) {
+    const listRect = list.getBoundingClientRect();
+    const isNoOp = refNode === draggedItem.nextElementSibling ||
+      (!refNode && draggedItem === list.lastElementChild);
+    if (isNoOp) { clearDropMarker(list); return; }
+    let y = listRect.bottom - 2;
+    const siblings = Array.from(list.querySelectorAll('.priority-item')).filter((n) => n !== draggedItem);
+    if (refNode) {
+      const r = refNode.getBoundingClientRect();
+      const prev = refNode.previousElementSibling;
+      y = prev && prev !== draggedItem ? (prev.getBoundingClientRect().bottom + r.top) / 2 : r.top - 3;
+    } else if (siblings.length > 0) {
+      y = siblings[siblings.length - 1].getBoundingClientRect().bottom + 3;
+    }
+    list.dataset.drop = 'true';
+    list.style.setProperty('--drop-x', `${Math.round(listRect.left + 6)}px`);
+    list.style.setProperty('--drop-y', `${Math.round(y)}px`);
+    list.style.setProperty('--drop-w', `${Math.max(40, Math.round(listRect.width - 12))}px`);
+    list.style.setProperty('--drop-h', '3px');
+  }
+
+  function endPriorityPointerDrag(cancel) {
+    const drag = activePriorityDrag;
+    if (!drag) return;
+    activePriorityDrag = null;
+    if (drag.rafId) cancelAnimationFrame(drag.rafId);
+    document.removeEventListener('pointermove', onPriorityPointerMove);
+    document.removeEventListener('pointerup', onPriorityPointerUp);
+    document.removeEventListener('pointercancel', onPriorityPointerCancel);
+    document.removeEventListener('keydown', onPriorityDragKeydown);
+    document.documentElement.classList.remove('is-dragging-priority');
+    clearDropMarker(drag.list);
+    try {
+      if (drag.handle.hasPointerCapture && drag.handle.hasPointerCapture(drag.pointerId)) {
+        drag.handle.releasePointerCapture(drag.pointerId);
+      }
+    } catch { /* ignore */ }
+    const releasedRect = drag.item.getBoundingClientRect();
+    drag.item.classList.remove('is-dragging');
+    drag.item.style.translate = '';
+    if (cancel) {
+      const prevRects = new Map([[drag.item, releasedRect]]);
+      flipAnimateSiblings(drag.list, prevRects, drag.item, releasedRect);
+      announcePriority('Reordering cancelled.');
+      return;
+    }
+    if (!drag.item.isConnected || drag.item.parentElement !== drag.list) {
+      return;
+    }
+    if (drag.refNode && drag.refNode.parentElement !== drag.list) {
+      drag.refNode = findDropRefNode(drag.list, drag.item, drag.lastY);
+    }
+    const isNoOp = drag.refNode === drag.item.nextElementSibling ||
+      (!drag.refNode && drag.item === drag.list.lastElementChild);
+    if (!isNoOp) {
+      const res = commitPriorityDomMove(drag.list, drag.item, drag.refNode, drag.handle, releasedRect);
+      if (res.changed) {
+        const label = (TASK_DEFS[drag.item.dataset.taskId] && TASK_DEFS[drag.item.dataset.taskId].label) || drag.item.dataset.taskId;
+        announcePriority(`Moved ${label} to priority #${res.newIndex + 1} of ${res.total}.`);
+      }
+    }
+  }
+
+  function onPriorityPointerMove(e) {
+    const drag = activePriorityDrag;
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    drag.lastY = e.clientY;
+    const dy = e.clientY - drag.startY;
+    drag.item.style.translate = `0px ${dy}px`;
+    drag.refNode = findDropRefNode(drag.list, drag.item, e.clientY);
+    updateDropMarker(drag.list, drag.item, drag.refNode);
+  }
+
+  function onPriorityPointerUp(e) {
+    if (!activePriorityDrag || e.pointerId !== activePriorityDrag.pointerId) return;
+    endPriorityPointerDrag(false);
+  }
+
+  function onPriorityPointerCancel(e) {
+    if (!activePriorityDrag || e.pointerId !== activePriorityDrag.pointerId) return;
+    endPriorityPointerDrag(true);
+  }
+
+  function onPriorityDragKeydown(e) {
+    if (activePriorityDrag && e.key === 'Escape') {
+      e.preventDefault();
+      endPriorityPointerDrag(true);
+    }
+  }
+
+  function startPriorityPointerDrag(e, list, item, handle) {
+    if (e.button !== 0 || activePriorityDrag) return;
+    e.preventDefault();
+    try { handle.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    document.documentElement.classList.add('is-dragging-priority');
+    item.classList.add('is-dragging');
+    activePriorityDrag = {
+      list,
+      item,
+      handle,
+      pointerId: e.pointerId,
+      startY: e.clientY,
+      lastY: e.clientY,
+      refNode: item.nextElementSibling,
+      rafId: 0,
+    };
+    const autoScrollTick = () => {
+      if (!activePriorityDrag) return;
+      const edge = 48;
+      const vh = window.innerHeight || 600;
+      if (activePriorityDrag.lastY < edge) window.scrollBy(0, -6);
+      else if (activePriorityDrag.lastY > vh - edge) window.scrollBy(0, 6);
+      activePriorityDrag.rafId = requestAnimationFrame(autoScrollTick);
+    };
+    activePriorityDrag.rafId = requestAnimationFrame(autoScrollTick);
+    document.addEventListener('pointermove', onPriorityPointerMove);
+    document.addEventListener('pointerup', onPriorityPointerUp);
+    document.addEventListener('pointercancel', onPriorityPointerCancel);
+    document.addEventListener('keydown', onPriorityDragKeydown);
+  }
+
+  function syncTaskEnabledFromConfig() {
+    const gp = currentConfig.gameplay || {};
+    if (priorityMeta.planters) priorityMeta.planters.enabled = gp.planters?.enabled !== false;
+    if (priorityMeta.beesmas) priorityMeta.beesmas.enabled = gp.beesmas?.enabled !== false;
+    if (priorityMeta.quests) priorityMeta.quests.enabled = gp.quests?.enabled !== false;
+    if (priorityMeta.dispensers) priorityMeta.dispensers.enabled = gp.dispensers?.enabled !== false;
+    if (priorityMeta.bug_runs) priorityMeta.bug_runs.enabled = Boolean(gp.dispensers?.bug_runs);
   }
 
   function buildPriorityList() {
     const list = byId('task-priority-list');
-    if (!list) return;
+    if (!list || activePriorityDrag) return;
     clearChildren(list);
+    syncTaskEnabledFromConfig();
     const order = sanitizeTaskPriority(currentConfig.gameplay.task_priority);
     order.forEach((id, idx) => {
-      const def = TASK_DEFS[id];
+      const def = TASK_DEFS[id] || { label: id, desc: '' };
+      const meta = priorityMeta[id] || (priorityMeta[id] = { enabled: true, thresholdPct: 80, deprioOnFull: true });
       const li = document.createElement('li');
       li.className = 'priority-item';
       li.dataset.taskId = id;
+      li.dataset.enabled = String(Boolean(meta.enabled));
 
-      const main = makeEl('div', 'priority-item-main');
-      main.appendChild(makeEl('span', 'priority-rank', String(idx + 1)));
-      const copy = document.createElement('div');
+      const handle = makeEl('button', 'prio-drag-handle', '⋮⋮');
+      handle.type = 'button';
+      handle.setAttribute('aria-pressed', 'false');
+      handle.setAttribute('aria-label', `Reorder ${def.label}. Drag or press Space to grab.`);
+      let grabStartIndex = -1;
+      let movingByKey = false;
+      handle.addEventListener('pointerdown', (e) => startPriorityPointerDrag(e, list, li, handle));
+      handle.addEventListener('lostpointercapture', () => {
+        if (activePriorityDrag && activePriorityDrag.handle === handle) endPriorityPointerDrag(true);
+      });
+      handle.addEventListener('keydown', (e) => {
+        const grabbed = handle.getAttribute('aria-pressed') === 'true';
+        if (e.key === ' ' || e.key === 'Enter') {
+          e.preventDefault();
+          if (!grabbed) {
+            grabStartIndex = Array.from(list.querySelectorAll('.priority-item')).indexOf(li);
+            handle.setAttribute('aria-pressed', 'true');
+            li.classList.add('is-grabbed');
+            hint.textContent = 'Arrows to move · Space to drop · Esc to cancel';
+            announcePriority(`${def.label} grabbed at priority #${grabStartIndex + 1}. Use Up or Down arrows to move.`);
+          } else {
+            handle.setAttribute('aria-pressed', 'false');
+            li.classList.remove('is-grabbed');
+            hint.textContent = 'Space to reorder';
+            const pos = Array.from(list.querySelectorAll('.priority-item')).indexOf(li) + 1;
+            announcePriority(`${def.label} dropped at priority #${pos}.`);
+          }
+        } else if (grabbed && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+          e.preventDefault();
+          movingByKey = true;
+          reorderPriorityItem(id, e.key === 'ArrowUp' ? -1 : 1, handle);
+          movingByKey = false;
+        } else if (grabbed && e.key === 'Escape') {
+          e.preventDefault();
+          handle.setAttribute('aria-pressed', 'false');
+          li.classList.remove('is-grabbed');
+          hint.textContent = 'Space to reorder';
+          const items = Array.from(list.querySelectorAll('.priority-item'));
+          if (grabStartIndex >= 0 && items.indexOf(li) !== grabStartIndex) {
+            const ref = grabStartIndex >= items.length - 1 ? null : items[grabStartIndex + (items.indexOf(li) < grabStartIndex ? 1 : 0)];
+            commitPriorityDomMove(list, li, ref, handle, null);
+          }
+          announcePriority(`Cancelled moving ${def.label}.`);
+        }
+      });
+      handle.addEventListener('blur', () => {
+        if (movingByKey) return;
+        if (handle.getAttribute('aria-pressed') === 'true') {
+          handle.setAttribute('aria-pressed', 'false');
+          li.classList.remove('is-grabbed');
+          hint.textContent = 'Space to reorder';
+        }
+      });
+
+      const rank = makeEl('span', 'priority-rank', `#${idx + 1}`);
+
+      const copy = makeEl('div', 'prio-meta-col');
       copy.appendChild(makeEl('div', 'keybind-label', def.label));
       copy.appendChild(makeEl('div', 'muted', def.desc));
-      main.appendChild(copy);
+      const hint = makeEl('div', 'prio-key-hint mono', 'Space to reorder');
+      hint.setAttribute('aria-hidden', 'true');
+      copy.appendChild(hint);
 
-      const controls = makeEl('div', 'priority-controls');
-      const upBtn = makeEl('button', 'btn btn-sm btn-prio-up', 'Up');
+      const controls = makeEl('div', 'prio-controls-wrap');
+
+      const threshWrap = makeEl('label', 'prio-thresh-wrap mono');
+      const threshInput = document.createElement('input');
+      threshInput.type = 'number';
+      threshInput.className = 'prio-threshold-input mono';
+      threshInput.min = '0';
+      threshInput.max = '100';
+      threshInput.step = '5';
+      threshInput.value = String(Math.round(clamp(meta.thresholdPct ?? 80, 0, 100)));
+      threshInput.setAttribute('aria-label', `${def.label} trigger threshold percent`);
+      threshInput.addEventListener('change', () => {
+        meta.thresholdPct = Math.round(clamp(threshInput.value, 0, 100));
+        threshInput.value = String(meta.thresholdPct);
+        persistPriorityMeta();
+        emitPriorityChange(Array.from(list.querySelectorAll('.priority-item')).map((n) => n.dataset.taskId));
+      });
+      threshWrap.appendChild(threshInput);
+      threshWrap.appendChild(document.createTextNode('%'));
+
+      const deprioBtn = makeEl('button', 'btn btn-sm prio-deprio-btn mono', 'Deprio @ Full');
+      deprioBtn.type = 'button';
+      deprioBtn.setAttribute('aria-pressed', String(Boolean(meta.deprioOnFull)));
+      deprioBtn.addEventListener('click', () => {
+        meta.deprioOnFull = !meta.deprioOnFull;
+        deprioBtn.setAttribute('aria-pressed', String(meta.deprioOnFull));
+        persistPriorityMeta();
+        emitPriorityChange(Array.from(list.querySelectorAll('.priority-item')).map((n) => n.dataset.taskId));
+      });
+
+      const enChk = document.createElement('input');
+      enChk.type = 'checkbox';
+      enChk.className = 'prio-enable-toggle';
+      enChk.checked = Boolean(meta.enabled);
+      enChk.setAttribute('aria-label', `Enable ${def.label}`);
+      enChk.addEventListener('change', () => {
+        meta.enabled = enChk.checked;
+        li.dataset.enabled = String(meta.enabled);
+        persistPriorityMeta();
+        if (id === 'planters') setSwitchChecked(byId('planters-enabled'), meta.enabled);
+        else if (id === 'beesmas') setSwitchChecked(byId('beesmas-enabled'), meta.enabled);
+        else if (id === 'quests') setSwitchChecked(byId('quests-enabled'), meta.enabled);
+        else if (id === 'dispensers') setSwitchChecked(byId('disp-enabled'), meta.enabled);
+        else if (id === 'bug_runs') setSwitchChecked(byId('disp-bug-runs'), meta.enabled);
+        setDirtyFlag('gather', true);
+        scheduleAutoSaveConfig('gather');
+        emitPriorityChange(Array.from(list.querySelectorAll('.priority-item')).map((n) => n.dataset.taskId));
+      });
+
+      const upBtn = makeEl('button', 'btn btn-sm btn-prio-up', '▲');
       upBtn.type = 'button';
       upBtn.setAttribute('aria-label', `Move ${def.label} up`);
       upBtn.addEventListener('click', () => reorderPriorityItem(id, -1, upBtn));
 
-      const downBtn = makeEl('button', 'btn btn-sm btn-prio-down', 'Down');
+      const downBtn = makeEl('button', 'btn btn-sm btn-prio-down', '▼');
       downBtn.type = 'button';
       downBtn.setAttribute('aria-label', `Move ${def.label} down`);
       downBtn.addEventListener('click', () => reorderPriorityItem(id, 1, downBtn));
 
+      controls.appendChild(threshWrap);
+      controls.appendChild(deprioBtn);
+      controls.appendChild(enChk);
       controls.appendChild(upBtn);
       controls.appendChild(downBtn);
-      li.appendChild(main);
+
+      li.appendChild(handle);
+      li.appendChild(rank);
+      li.appendChild(copy);
       li.appendChild(controls);
       list.appendChild(li);
     });
@@ -2379,62 +2882,12 @@
     }
 
     if (!gatherDirty) {
-      syncHiveCards(auto.hive_color || 'blue');
-      renderPresetSelector();
-      const fieldSel = byId('gather-field');
-      if (fieldSel) populateSelectOptions(fieldSel, BSS_FIELDS, auto.field || 'Pine Tree');
-      const beeSlider = byId('gather-bee-count');
-      if (beeSlider) {
-        beeSlider.value = String(clamp(auto.bee_count ?? 45, 0, 50));
-        setText('gather-bee-count-val', beeSlider.value);
-        setRangeProgress(beeSlider);
-      }
-      const patEl = byId('gather-pattern');
-      if (patEl) patEl.value = auto.pattern || 'ai_gather';
-      const pwEl = byId('gather-pattern-width');
-      if (pwEl) pwEl.value = String(auto.pattern_width ?? 5);
-      const msEl = byId('gather-move-speed');
-      if (msEl) msEl.value = String(auto.move_speed ?? 28.0);
-      const hsEl = byId('gather-hive-slot');
-      if (hsEl) hsEl.value = String(clamp(auto.hive_slot ?? 1, 1, 6));
-      const rmEl = byId('gather-return-mode');
-      if (rmEl) rmEl.value = auto.convert_return_mode === 'walk' ? 'walk' : 'reset';
-      const gmEl = byId('gather-mins');
-      if (gmEl) gmEl.value = String(clamp(auto.gather_mins ?? 10, 1, 60));
-      setSwitchChecked(byId('gather-haste-comp'), auto.haste_compensation);
-      setSwitchChecked(byId('cfg-mouse-gather'), auto.mouse_hold_gather);
-      setSwitchChecked(byId('cfg-seek-tokens'), auto.seek_detected_tokens);
+      syncGatherControlsFromConfig(auto);
+      buildHotbarToysGrid();
+      buildPriorityList();
 
-      setSwitchChecked(byId('ai-eco-mode'), auto.eco_mode);
-      setSwitchChecked(byId('ai-loot-mode'), auto.loot_mode);
-      setSwitchChecked(byId('ai-duped-priority'), auto.duped_token_priority !== false);
-      setSwitchChecked(byId('ai-precise-hold'), auto.precise_target_hold !== false);
-      setSwitchChecked(byId('ai-bubble-mark-chain'), auto.bubble_mark_chain !== false);
-      setSwitchChecked(byId('ai-hazard-dodge'), auto.hazard_dodge !== false);
-      setSwitchChecked(byId('ai-auto-sprinkler'), auto.auto_sprinkler !== false);
-      setSwitchChecked(byId('ai-drift-comp'), auto.drift_compensation !== false);
-      setSwitchChecked(byId('ai-auto-convert'), auto.auto_convert_bag !== false);
-
-      const spEl = byId('ai-sprinkler-slot');
-      if (spEl) spEl.value = String(clamp(auto.sprinkler_slot ?? 1, 1, 7));
-      const stEl = byId('ai-sprinkler-type');
-      if (stEl) stEl.value = ['auto', 'supreme', 'diamond', 'golden', 'silver', 'basic'].includes(auto.sprinkler_type) ? auto.sprinkler_type : 'auto';
-      const lcmEl = byId('cfg-left-click-mode');
-      if (lcmEl) lcmEl.value = ['hold_reengage', 'rapid_click', 'off'].includes(auto.left_click_mode) ? auto.left_click_mode : 'hold_reengage';
-      const ancEl = byId('ai-field-anchor');
-      if (ancEl) ancEl.value = auto.field_anchor || 'center';
-      const drEl = byId('ai-max-drift');
-      if (drEl) drEl.value = String(clamp(auto.max_drift_studs ?? 18, 4, 60));
-      const bpEl = byId('ai-backpack-pct');
-      if (bpEl) bpEl.value = String(clamp(auto.backpack_convert_pct ?? 95, 50, 100));
-
-      const prioEl = byId('cfg-target-priority');
-      if (prioEl) prioEl.value = (auto.target_priority || []).join(', ');
       const dslEl = byId('gather-pattern-dsl');
       if (dslEl) dslEl.value = auto.custom_pattern_dsl || '';
-
-      buildTokenCategoriesGrid();
-      buildHotbarToysGrid();
 
       const tools = cfg.gameplay.tools || {};
       setSwitchChecked(byId('tool-jelly-enabled'), tools.auto_jelly_enabled);
@@ -2453,11 +2906,9 @@
       setSwitchChecked(byId('tool-buy-treats-walk'), tools.auto_buy_treats_walk !== false);
       setSwitchChecked(byId('tool-buy-treats-feed'), Boolean(tools.auto_buy_treats_feed_after));
       setSwitchChecked(byId('tool-mm-enabled'), tools.memory_match_enabled);
-      setText('route-cost-readout', `Hive → ${auto.field || 'Pine Tree'}`);
     }
 
     if (!timersDirty) {
-      buildPriorityList();
       const pl = cfg.gameplay.planters || {};
       setSwitchChecked(byId('planters-enabled'), pl.enabled);
       const maxSlotsEl = byId('planters-max-slots');
@@ -2610,41 +3061,45 @@
     cfg.vision.live_preview_enabled = Boolean(byId('vis-live-preview-switch')?.checked);
     cfg.vision.overlay_opacity = Number(clamp(byId('vis-opacity-slider')?.value ?? 0.88, 0.1, 1.0).toFixed(2));
 
-    // Gather & Automation & Tools
-    cfg.automation.field = byId('gather-field')?.value || 'Pine Tree';
-    cfg.automation.bee_count = Math.round(clamp(byId('gather-bee-count')?.value ?? 45, 0, 50));
-    cfg.automation.pattern = byId('gather-pattern')?.value || 'ai_gather';
-    cfg.automation.pattern_width = Math.round(clamp(byId('gather-pattern-width')?.value ?? 5, 1, 20));
-    cfg.automation.move_speed = clamp(byId('gather-move-speed')?.value ?? 28.0, 1, 100);
-    cfg.automation.hive_slot = Math.round(clamp(byId('gather-hive-slot')?.value ?? 1, 1, 6));
-    cfg.automation.convert_return_mode = byId('gather-return-mode')?.value === 'walk' ? 'walk' : 'reset';
-    cfg.automation.gather_mins = Math.round(clamp(byId('gather-mins')?.value ?? 10, 1, 60));
-    cfg.automation.haste_compensation = Boolean(byId('gather-haste-comp')?.checked);
-    cfg.automation.mouse_hold_gather = Boolean(byId('cfg-mouse-gather')?.checked);
-    cfg.automation.left_click_mode = byId('cfg-left-click-mode')?.value || 'hold_reengage';
-    cfg.automation.seek_detected_tokens = Boolean(byId('cfg-seek-tokens')?.checked);
-    cfg.automation.eco_mode = Boolean(byId('ai-eco-mode')?.checked);
-    cfg.automation.loot_mode = Boolean(byId('ai-loot-mode')?.checked);
-    cfg.automation.duped_token_priority = Boolean(byId('ai-duped-priority')?.checked);
-    cfg.automation.precise_target_hold = Boolean(byId('ai-precise-hold')?.checked);
-    cfg.automation.bubble_mark_chain = Boolean(byId('ai-bubble-mark-chain')?.checked);
-    cfg.automation.hazard_dodge = Boolean(byId('ai-hazard-dodge')?.checked);
-    cfg.automation.auto_sprinkler = Boolean(byId('ai-auto-sprinkler')?.checked);
-    cfg.automation.sprinkler_slot = Math.round(clamp(byId('ai-sprinkler-slot')?.value ?? 1, 1, 7));
-    cfg.automation.sprinkler_type = byId('ai-sprinkler-type')?.value || 'auto';
-    cfg.automation.drift_compensation = Boolean(byId('ai-drift-comp')?.checked);
-    cfg.automation.field_anchor = byId('ai-field-anchor')?.value || 'center';
-    cfg.automation.max_drift_studs = Math.round(clamp(byId('ai-max-drift')?.value ?? 18, 4, 60));
-    cfg.automation.auto_convert_bag = Boolean(byId('ai-auto-convert')?.checked);
-    cfg.automation.backpack_convert_pct = Math.round(clamp(byId('ai-backpack-pct')?.value ?? 95, 50, 100));
-    cfg.automation.target_priority = parseList(byId('cfg-target-priority')?.value);
-    cfg.automation.custom_pattern_dsl = byId('gather-pattern-dsl')?.value || '';
+    // Gather & Automation & Tools (reads minimalistic columns & preserves valid backend fields)
+    const activeFieldEl = document.querySelector('#gather-field-column .col-option-card[aria-checked="true"]');
+    const activePatternEl = document.querySelector('#gather-pattern-column .col-option-card[aria-checked="true"]');
+    const chosenField = activeFieldEl?.dataset.field || cfg.automation.field || 'Pine Tree';
+    const chosenPattern = activePatternEl?.dataset.pattern || cfg.automation.pattern || 'ai_gather';
+    const behFlags = (BEHAVIOR_PRESETS[activeBehaviorPreset] || BEHAVIOR_PRESETS.balanced).flags;
 
-    const tokCats = {};
-    document.querySelectorAll('#token-categories-grid input[data-tok-cat]').forEach((el) => {
-      tokCats[el.dataset.tokCat] = Boolean(el.checked);
-    });
-    if (Object.keys(tokCats).length > 0) cfg.automation.token_category_toggles = tokCats;
+    cfg.automation.field = chosenField;
+    cfg.automation.pattern = chosenPattern;
+    cfg.automation.bee_count = Math.round(clamp(cfg.automation.bee_count ?? 45, 0, 50));
+    cfg.automation.pattern_width = Math.round(clamp(cfg.automation.pattern_width ?? 5, 1, 30));
+    cfg.automation.move_speed = clamp(cfg.automation.move_speed ?? 28.0, 1, 200);
+    cfg.automation.hive_color = ['blue', 'red', 'white', 'mixed'].includes(cfg.automation.hive_color) ? cfg.automation.hive_color : 'blue';
+    cfg.automation.hive_slot = Math.round(clamp(byId('gather-hive-slot')?.value ?? cfg.automation.hive_slot ?? 1, 1, 6));
+    cfg.automation.convert_return_mode = byId('gather-return-mode')?.value === 'walk' ? 'walk' : 'reset';
+    cfg.automation.gather_mins = gatherDurationMode === 'unlimited'
+      ? 60
+      : Math.round(clamp(byId('gather-mins')?.value ?? cfg.automation.gather_mins ?? 25, 1, 60));
+    cfg.automation.haste_compensation = cfg.automation.haste_compensation !== false;
+    cfg.automation.mouse_hold_gather = cfg.automation.mouse_hold_gather !== false;
+    cfg.automation.left_click_mode = byId('cfg-left-click-mode')?.value || cfg.automation.left_click_mode || 'hold_reengage';
+    cfg.automation.auto_sprinkler = cfg.automation.auto_sprinkler !== false;
+    cfg.automation.sprinkler_slot = Math.round(clamp(byId('ai-sprinkler-slot')?.value ?? cfg.automation.sprinkler_slot ?? 1, 1, 7));
+    cfg.automation.sprinkler_type = byId('ai-sprinkler-type')?.value || cfg.automation.sprinkler_type || 'auto';
+    cfg.automation.drift_compensation = cfg.automation.drift_compensation !== false;
+    cfg.automation.field_anchor = ['center', 'top_left', 'top_right', 'bottom_left', 'bottom_right'].includes(cfg.automation.field_anchor)
+      ? cfg.automation.field_anchor
+      : 'center';
+    cfg.automation.max_drift_studs = Math.round(clamp(cfg.automation.max_drift_studs ?? 18, 4, 60));
+    cfg.automation.auto_convert_bag = cfg.automation.auto_convert_bag !== false;
+    cfg.automation.backpack_convert_pct = Math.round(clamp(byId('ai-backpack-pct')?.value ?? cfg.automation.backpack_convert_pct ?? 80, 50, 100));
+    cfg.automation.seek_detected_tokens = chosenPattern === 'kettle' ? false : Boolean(behFlags.seek_detected_tokens);
+    cfg.automation.eco_mode = Boolean(behFlags.eco_mode);
+    cfg.automation.loot_mode = chosenPattern === 'kettle' ? false : Boolean(behFlags.loot_mode);
+    cfg.automation.duped_token_priority = chosenPattern === 'kettle' ? false : Boolean(behFlags.duped_token_priority);
+    cfg.automation.precise_target_hold = Boolean(behFlags.precise_target_hold);
+    cfg.automation.bubble_mark_chain = Boolean(behFlags.bubble_mark_chain);
+    cfg.automation.hazard_dodge = Boolean(behFlags.hazard_dodge);
+    cfg.automation.custom_pattern_dsl = byId('gather-pattern-dsl')?.value || '';
 
     const toys = {};
     document.querySelectorAll('#hotbar-toys-grid .toy-card[data-toy-key]').forEach((card) => {
@@ -3302,14 +3757,20 @@
     if (locked) {
       const unlockUser = byId('unlock-username');
       if (unlockUser && !unlockUser.value && auth.username) unlockUser.value = auth.username;
-      if (!dlg.open && typeof dlg.showModal === 'function') {
+      if (splashActive) {
+        pendingAuthLock = true;
+      } else if (!dlg.open && typeof dlg.showModal === 'function') {
+        pendingAuthLock = false;
         dlg.showModal();
       }
-    } else if (dlg.open && typeof dlg.close === 'function') {
-      dlg.close();
-      hideBanner('unlock-error-msg');
-      const pw = byId('unlock-password');
-      if (pw) pw.value = '';
+    } else {
+      pendingAuthLock = false;
+      if (dlg.open && typeof dlg.close === 'function') {
+        dlg.close();
+        hideBanner('unlock-error-msg');
+        const pw = byId('unlock-password');
+        if (pw) pw.value = '';
+      }
     }
   }
 
@@ -3339,12 +3800,11 @@
     const gp = snap.gameplay || {};
     const ag = gp.ai_guidance || snap.ai_guidance || {};
     const input = snap.input || {};
-    const hive = String(ag.hive_color || input.active_hive_mode || currentConfig.automation.hive_color || 'blue').toLowerCase();
-    const badge = byId('dash-hive-badge');
-    if (badge) {
-      badge.dataset.hive = hive;
-      badge.textContent = `${hive.toUpperCase()} HIVE AI`;
-    }
+    const fieldName = currentConfig.automation.field || 'Pine Tree';
+    const fieldLabel = (FIELD_PRESETS[fieldName] && FIELD_PRESETS[fieldName].label) || fieldName;
+    const patKey = currentConfig.automation.pattern || 'ai_gather';
+    const patLabel = (PATTERN_DEFS[patKey] && PATTERN_DEFS[patKey].label) || patKey;
+    setText('dash-active-setup-pill', `${fieldLabel} · ${patLabel}`);
     const locked = ag.locked_label || input.last_target || 'Scanning…';
     setText('dash-ai-target', locked);
     const confVal = ag.locked_target && typeof ag.locked_target.confidence === 'number'
@@ -3652,7 +4112,12 @@
     if (dashBadge) dashBadge.dataset.state = stateKey;
     setText('dash-state-symbol', meta.symbol);
     setText('dash-state-label', meta.label);
-    setText('dash-state-reason', snap.state_reason || 'Active telemetry connected.');
+    const reasonText = snap.state_reason || 'Active telemetry connected.';
+    const reasonEl = byId('dash-state-reason');
+    if (reasonEl && reasonEl.textContent !== reasonText) {
+      reasonEl.textContent = reasonText;
+      triggerTypewriter(reasonEl);
+    }
     if (snap.config_path) {
       setText('dash-config-path', snap.config_path);
       setText('settings-config-path', snap.config_path);
@@ -3912,6 +4377,961 @@
   }
 
   // ---- Wire Controls ----
+  // ---- Minimalistic Gather Columns, Behavior Presets & Limits ----
+  function inferBehaviorPresetFromConfig(auto) {
+    if (auto && auto.eco_mode) return 'eco_calm';
+    if (auto && auto.loot_mode) return 'loot_priority';
+    if (auto && auto.precise_target_hold) return 'token_hunter';
+    return 'balanced';
+  }
+
+  function updateDashSetupPill() {
+    const fieldName = currentConfig.automation.field || 'Pine Tree';
+    const fieldLabel = (FIELD_PRESETS[fieldName] && FIELD_PRESETS[fieldName].label) || fieldName;
+    const patKey = currentConfig.automation.pattern || 'ai_gather';
+    const patLabel = (PATTERN_DEFS[patKey] && PATTERN_DEFS[patKey].label) || patKey;
+    setText('dash-active-setup-pill', `${fieldLabel} · ${patLabel}`);
+    setText('gather-field-pill', fieldLabel);
+    setText('gather-pattern-pill', patLabel);
+  }
+
+  function syncPatternBehaviorConstraints(patternId) {
+    const def = PATTERN_DEFS[patternId] || PATTERN_DEFS.ai_gather;
+    const locked = new Set(def.incompatiblePresets || []);
+    let switchedFallback = false;
+
+    document.querySelectorAll('#behavior-preset-grid .behavior-preset-btn').forEach((btn) => {
+      const pid = btn.dataset.behaviorPreset || 'balanced';
+      const isDisabled = locked.has(pid);
+      btn.disabled = isDisabled;
+      btn.setAttribute('aria-disabled', String(isDisabled));
+      const lockPill = btn.querySelector('.behavior-lock-pill');
+      if (lockPill) lockPill.hidden = !isDisabled;
+    });
+
+    if (locked.has(activeBehaviorPreset)) {
+      activeBehaviorPreset = 'balanced';
+      try { localStorage.setItem('ph_behavior_preset', activeBehaviorPreset); } catch { /* ignore */ }
+      switchedFallback = true;
+    }
+
+    document.querySelectorAll('#behavior-preset-grid .behavior-preset-btn').forEach((btn) => {
+      const pid = btn.dataset.behaviorPreset || 'balanced';
+      btn.setAttribute('aria-checked', String(pid === activeBehaviorPreset));
+    });
+    const behLabel = (BEHAVIOR_PRESETS[activeBehaviorPreset] && BEHAVIOR_PRESETS[activeBehaviorPreset].label) || activeBehaviorPreset;
+    setText('behavior-active-pill', behLabel);
+
+    const compatNote = byId('pattern-compat-note');
+    if (compatNote) {
+      if (patternId === 'kettle') {
+        compatNote.textContent = switchedFallback
+          ? 'Kettle locks Loop/Loot Priority & Token Hunter — auto-switched to Balanced.'
+          : 'Kettle active: Loop/Loot Priority and Token Hunter are disabled for tight anchored loops.';
+      } else {
+        compatNote.textContent = `All behavior presets are compatible with ${def.label}.`;
+      }
+      triggerTypewriter(compatNote);
+    }
+  }
+
+  function setGatherDuration(mode, mins, { autoSave = true } = {}) {
+    const nextMode = mode === 'unlimited' ? 'unlimited' : 'timed';
+    const nextMins = Math.round(clamp(mins ?? 25, 1, 60));
+    gatherDurationMode = nextMode;
+    try { localStorage.setItem('ph_gather_duration_mode', gatherDurationMode); } catch { /* ignore */ }
+
+    const minsInput = byId('gather-mins');
+    if (minsInput) minsInput.value = String(nextMode === 'unlimited' ? 60 : nextMins);
+    currentConfig.automation.gather_mins = nextMode === 'unlimited' ? 60 : nextMins;
+
+    setText('gather-duration-readout', nextMode === 'unlimited' ? 'Unlimited' : `${nextMins}m`);
+    document.querySelectorAll('#gather-duration-chips .limit-chip').forEach((chip) => {
+      const dv = chip.dataset.duration;
+      const active = (nextMode === 'unlimited' && dv === 'unlimited') ||
+        (nextMode === 'timed' && Number(dv) === nextMins);
+      chip.setAttribute('aria-pressed', String(active));
+    });
+
+    if (autoSave) {
+      setDirtyFlag('gather', true);
+      emitAppEvent('ph:gather-limits-change', {
+        durationMode: gatherDurationMode,
+        gatherMins: currentConfig.automation.gather_mins,
+        backpackPct: currentConfig.automation.backpack_convert_pct,
+      });
+      scheduleAutoSaveConfig('gather');
+    }
+  }
+
+  function setBackpackThreshold(pct, { autoSave = true } = {}) {
+    const v = Math.round(clamp(pct ?? 80, 50, 100));
+    currentConfig.automation.backpack_convert_pct = v;
+    const rangeEl = byId('ai-backpack-pct-range');
+    const numEl = byId('ai-backpack-pct');
+    if (rangeEl) { rangeEl.value = String(v); setRangeProgress(rangeEl); }
+    if (numEl) numEl.value = String(v);
+    setText('backpack-pct-readout', `Return at ${v}%`);
+    document.querySelectorAll('#backpack-pct-chips .limit-chip').forEach((chip) => {
+      chip.setAttribute('aria-pressed', String(Number(chip.dataset.pct) === v));
+    });
+
+    if (autoSave) {
+      setDirtyFlag('gather', true);
+      emitAppEvent('ph:gather-limits-change', {
+        durationMode: gatherDurationMode,
+        gatherMins: currentConfig.automation.gather_mins,
+        backpackPct: v,
+      });
+      scheduleAutoSaveConfig('gather');
+    }
+  }
+
+  function selectBehaviorPreset(presetId, { autoSave = true } = {}) {
+    const preset = BEHAVIOR_PRESETS[presetId];
+    if (!preset) return;
+    const curPat = currentConfig.automation.pattern || 'ai_gather';
+    const patDef = PATTERN_DEFS[curPat] || PATTERN_DEFS.ai_gather;
+    if ((patDef.incompatiblePresets || []).includes(presetId)) return;
+
+    activeBehaviorPreset = presetId;
+    try { localStorage.setItem('ph_behavior_preset', presetId); } catch { /* ignore */ }
+    Object.assign(currentConfig.automation, preset.flags);
+    syncPatternBehaviorConstraints(curPat);
+    setSwitchChecked(byId('dash-sw-ai-gather'), curPat === 'ai_gather' && currentConfig.automation.seek_detected_tokens !== false);
+
+    if (autoSave) {
+      setDirtyFlag('gather', true);
+      emitAppEvent('ph:behavior-preset-select', { presetId, label: preset.label, pattern: curPat });
+      showBanner('gather-feedback', `Behavior preset set to ${preset.label}.`, 'ok');
+      scheduleAutoSaveConfig('gather');
+    }
+  }
+
+  function selectGatherPattern(patternId, { autoSave = true } = {}) {
+    const normalized = PATTERN_DEFS[patternId] ? patternId : 'ai_gather';
+    currentConfig.automation.pattern = normalized;
+    document.querySelectorAll('#gather-pattern-column .col-option-card').forEach((btn) => {
+      btn.setAttribute('aria-checked', String(btn.dataset.pattern === normalized));
+    });
+    syncPatternBehaviorConstraints(normalized);
+    if (normalized === 'kettle') {
+      currentConfig.automation.loot_mode = false;
+      currentConfig.automation.duped_token_priority = false;
+      currentConfig.automation.seek_detected_tokens = false;
+    }
+    setSwitchChecked(byId('dash-sw-ai-gather'), normalized === 'ai_gather' && currentConfig.automation.seek_detected_tokens !== false);
+    updateDashSetupPill();
+
+    if (autoSave) {
+      setDirtyFlag('gather', true);
+      emitAppEvent('ph:pattern-select', { pattern: normalized, label: PATTERN_DEFS[normalized].label, field: currentConfig.automation.field });
+      showBanner('gather-feedback', `Pattern set to ${PATTERN_DEFS[normalized].label}.`, 'ok');
+      scheduleAutoSaveConfig('gather');
+    }
+  }
+
+  function selectGatherField(fieldName, { applyPreset = true, autoSave = true } = {}) {
+    const preset = FIELD_PRESETS[fieldName] || FIELD_PRESETS['Pine Tree'];
+    currentConfig.automation.field = preset.id;
+    document.querySelectorAll('#gather-field-column .col-option-card').forEach((btn) => {
+      btn.setAttribute('aria-checked', String(btn.dataset.field === preset.id));
+    });
+    if (applyPreset) {
+      currentConfig.automation.pattern = preset.pattern;
+      activeBehaviorPreset = preset.behavior;
+      try { localStorage.setItem('ph_behavior_preset', activeBehaviorPreset); } catch { /* ignore */ }
+      Object.assign(currentConfig.automation, (BEHAVIOR_PRESETS[preset.behavior] || BEHAVIOR_PRESETS.balanced).flags);
+      selectGatherPattern(preset.pattern, { autoSave: false });
+      setGatherDuration(preset.durationMode, preset.gatherMins, { autoSave: false });
+      setBackpackThreshold(preset.backpackPct, { autoSave: false });
+    }
+    updateDashSetupPill();
+
+    if (autoSave) {
+      setDirtyFlag('gather', true);
+      emitAppEvent('ph:field-select', { field: preset.id, label: preset.label, pattern: currentConfig.automation.pattern, presetApplied: applyPreset });
+      showBanner('gather-feedback', `Loaded ${preset.label} preset (${PATTERN_DEFS[preset.pattern].label}, ${preset.durationMode === 'unlimited' ? 'Unlimited' : `${preset.gatherMins}m`}, convert ${preset.backpackPct}%).`, 'ok');
+      scheduleAutoSaveConfig('gather');
+    }
+  }
+
+  function syncGatherControlsFromConfig(auto) {
+    const fieldName = FIELD_PRESETS[auto.field] ? auto.field : 'Pine Tree';
+    const patternId = PATTERN_DEFS[auto.pattern] ? auto.pattern : 'ai_gather';
+    if (!BEHAVIOR_PRESETS[activeBehaviorPreset]) {
+      activeBehaviorPreset = inferBehaviorPresetFromConfig(auto);
+    }
+
+    document.querySelectorAll('#gather-field-column .col-option-card').forEach((btn) => {
+      btn.setAttribute('aria-checked', String(btn.dataset.field === fieldName));
+    });
+    document.querySelectorAll('#gather-pattern-column .col-option-card').forEach((btn) => {
+      btn.setAttribute('aria-checked', String(btn.dataset.pattern === patternId));
+    });
+    syncPatternBehaviorConstraints(patternId);
+    setGatherDuration(gatherDurationMode, auto.gather_mins ?? 25, { autoSave: false });
+    setBackpackThreshold(auto.backpack_convert_pct ?? 80, { autoSave: false });
+    updateDashSetupPill();
+
+    const hsEl = byId('gather-hive-slot');
+    if (hsEl) hsEl.value = String(clamp(auto.hive_slot ?? 1, 1, 6));
+    const rmEl = byId('gather-return-mode');
+    if (rmEl) rmEl.value = auto.convert_return_mode === 'walk' ? 'walk' : 'reset';
+    const stEl = byId('ai-sprinkler-type');
+    if (stEl) stEl.value = ['auto', 'supreme', 'diamond', 'golden', 'silver', 'basic'].includes(auto.sprinkler_type) ? auto.sprinkler_type : 'auto';
+    const lcmEl = byId('cfg-left-click-mode');
+    if (lcmEl) lcmEl.value = ['hold_reengage', 'rapid_click', 'off'].includes(auto.left_click_mode) ? auto.left_click_mode : 'hold_reengage';
+    const spEl = byId('ai-sprinkler-slot');
+    if (spEl) spEl.value = String(clamp(auto.sprinkler_slot ?? 1, 1, 7));
+  }
+
+  // ---- Project Honey x SAO "Link Start" Splash Sequence & TARDIS Whoosh ----
+  function syncSplashMuteButton() {
+    const btn = byId('btn-splash-mute');
+    if (!btn) return;
+    btn.setAttribute('aria-pressed', String(splashSoundMuted));
+    btn.textContent = splashSoundMuted ? 'SFX MUTED' : 'SFX ON';
+  }
+
+  function stopSplashAudio(fadeSec = 0.06) {
+    if (!activeSplashAudio) return;
+    const handle = activeSplashAudio;
+    activeSplashAudio = null;
+    try {
+      const now = handle.ctx.currentTime;
+      handle.master.gain.cancelScheduledValues(now);
+      handle.master.gain.setValueAtTime(Math.max(0.0001, handle.master.gain.value || 0.2), now);
+      handle.master.gain.exponentialRampToValueAtTime(0.0001, now + fadeSec);
+      setTimeout(() => {
+        handle.nodes.forEach((n) => { try { n.stop(); } catch { /* ignore */ } });
+        try { handle.ctx.close(); } catch { /* ignore */ }
+      }, Math.ceil(fadeSec * 1000) + 40);
+    } catch {
+      try { handle.ctx.close(); } catch { /* ignore */ }
+    }
+  }
+
+  function playTardisWhoosh() {
+    if (splashSoundMuted) return;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    stopSplashAudio(0.03);
+    try {
+      const ctx = new AudioCtx();
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      const now = ctx.currentTime;
+      const dur = 1.92;
+      const master = ctx.createGain();
+      master.gain.setValueAtTime(0.0001, now);
+      master.gain.linearRampToValueAtTime(0.26, now + 0.14);
+      master.gain.setValueAtTime(0.24, now + 1.35);
+      master.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      master.connect(ctx.destination);
+
+      // Noise buffer through dual resonant bandpass filters (TARDIS-style wheeze sweep)
+      const bufSize = Math.floor(ctx.sampleRate * dur);
+      const noiseBuf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+      const ch = noiseBuf.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) ch[i] = Math.random() * 2 - 1;
+      const noise = ctx.createBufferSource();
+      noise.buffer = noiseBuf;
+
+      const bp1 = ctx.createBiquadFilter();
+      bp1.type = 'bandpass';
+      bp1.Q.value = 5.5;
+      bp1.frequency.setValueAtTime(180, now);
+      bp1.frequency.exponentialRampToValueAtTime(1450, now + 0.42);
+      bp1.frequency.exponentialRampToValueAtTime(320, now + 0.88);
+      bp1.frequency.exponentialRampToValueAtTime(1950, now + 1.38);
+      bp1.frequency.exponentialRampToValueAtTime(260, now + dur);
+
+      const bp2 = ctx.createBiquadFilter();
+      bp2.type = 'bandpass';
+      bp2.Q.value = 2.8;
+      bp2.frequency.setValueAtTime(240, now);
+      bp2.frequency.exponentialRampToValueAtTime(1250, now + 0.48);
+      bp2.frequency.exponentialRampToValueAtTime(420, now + 1.0);
+      bp2.frequency.exponentialRampToValueAtTime(1500, now + 1.48);
+
+      const lfo = ctx.createOscillator();
+      const lfoGain = ctx.createGain();
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(3.2, now);
+      lfoGain.gain.value = 220;
+      lfo.connect(lfoGain);
+      lfoGain.connect(bp1.frequency);
+
+      const noiseGain = ctx.createGain();
+      noiseGain.gain.value = 0.55;
+      noise.connect(bp1);
+      bp1.connect(bp2);
+      bp2.connect(noiseGain);
+      noiseGain.connect(master);
+
+      // Modulated low-end warp hum
+      const osc1 = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      const humFilter = ctx.createBiquadFilter();
+      const humGain = ctx.createGain();
+      const amLfo = ctx.createOscillator();
+      const amGain = ctx.createGain();
+      osc1.type = 'sawtooth';
+      osc2.type = 'triangle';
+      osc1.frequency.setValueAtTime(58, now);
+      osc1.frequency.exponentialRampToValueAtTime(112, now + 1.1);
+      osc1.frequency.exponentialRampToValueAtTime(64, now + dur);
+      osc2.frequency.setValueAtTime(87, now);
+      osc2.frequency.exponentialRampToValueAtTime(168, now + 1.1);
+      osc2.frequency.exponentialRampToValueAtTime(96, now + dur);
+      humFilter.type = 'lowpass';
+      humFilter.frequency.setValueAtTime(340, now);
+      humFilter.frequency.exponentialRampToValueAtTime(760, now + 1.15);
+      humGain.gain.value = 0.22;
+      amLfo.type = 'sine';
+      amLfo.frequency.setValueAtTime(2.8, now);
+      amGain.gain.value = 0.08;
+      amLfo.connect(amGain);
+      amGain.connect(humGain.gain);
+      osc1.connect(humFilter);
+      osc2.connect(humFilter);
+      humFilter.connect(humGain);
+      humGain.connect(master);
+
+      // Synced "LINK START" chime at t + 1.15s
+      const chime1 = ctx.createOscillator();
+      const chime2 = ctx.createOscillator();
+      const chimeGain = ctx.createGain();
+      chime1.type = 'sine';
+      chime2.type = 'triangle';
+      chime1.frequency.setValueAtTime(880, now + 1.12);
+      chime2.frequency.setValueAtTime(1320, now + 1.12);
+      chimeGain.gain.setValueAtTime(0.0001, now);
+      chimeGain.gain.setValueAtTime(0.0001, now + 1.11);
+      chimeGain.gain.linearRampToValueAtTime(0.18, now + 1.16);
+      chimeGain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      chime1.connect(chimeGain);
+      chime2.connect(chimeGain);
+      chimeGain.connect(master);
+
+      const nodes = [noise, lfo, osc1, osc2, amLfo, chime1, chime2];
+      nodes.forEach((n) => n.start(now));
+      nodes.forEach((n) => n.stop(now + dur + 0.05));
+      activeSplashAudio = { ctx, master, nodes };
+      setTimeout(() => {
+        if (activeSplashAudio && activeSplashAudio.ctx === ctx) {
+          activeSplashAudio = null;
+          try { ctx.close(); } catch { /* ignore */ }
+        }
+      }, Math.ceil((dur + 0.25) * 1000));
+    } catch { /* ignore Web Audio errors */ }
+  }
+
+  function finishLinkStartSplash(skipped = false) {
+    if (!splashActive) return;
+    splashActive = false;
+    splashAborted = true;
+    splashPhase = 'done';
+    if (splashDotsTimer) { clearInterval(splashDotsTimer); splashDotsTimer = null; }
+    if (splashDiveRaf) { cancelAnimationFrame(splashDiveRaf); splashDiveRaf = null; }
+    stopSplashAudio(0.05);
+    const splash = byId('link-start-splash');
+    if (splash) {
+      splash.dataset.phase = 'done';
+      splash.classList.add('is-exiting');
+      splash.hidden = true;
+    }
+    emitAppEvent('ph:link-start-complete', { skipped });
+    if (pendingAuthLock || (latestAuthStatus && latestAuthStatus.configured && !latestAuthStatus.unlocked)) {
+      pendingAuthLock = false;
+      renderAuthStatus(latestAuthStatus);
+    }
+  }
+
+  function appendSplashDiagRow(ok, label, detail) {
+    const ul = byId('splash-diag-lines');
+    if (!ul) return;
+    const li = document.createElement('li');
+    li.className = `splash-diag-row ${ok ? 'diag-pass' : 'diag-warn'}`;
+    li.appendChild(makeEl('span', '', ok ? '[✓]' : '[⚠]'));
+    li.appendChild(makeEl('strong', '', `${label}:`));
+    li.appendChild(makeEl('span', '', detail));
+    ul.appendChild(li);
+  }
+
+  async function runSplashDiagnostics() {
+    if (splashAborted || !splashActive) return;
+    splashPhase = 'diagnostics';
+    const splash = byId('link-start-splash');
+    if (splash) splash.dataset.phase = 'diagnostics';
+    const flash = byId('link-start-flash');
+    const panel = byId('splash-diag-panel');
+    if (flash) flash.hidden = true;
+    if (panel) panel.hidden = false;
+    const ul = byId('splash-diag-lines');
+    if (ul) clearChildren(ul);
+
+    const setProg = (pct) => {
+      setText('splash-diag-pct', `${pct}%`);
+      const bar = byId('splash-diag-bar');
+      if (bar) bar.setAttribute('aria-valuenow', String(pct));
+      const fill = byId('splash-diag-fill');
+      if (fill) fill.style.inlineSize = `${pct}%`;
+    };
+    const pause = (ms) => new Promise((r) => setTimeout(r, prefersReducedMotion ? Math.min(40, ms) : ms));
+
+    const checks = [
+      async () => {
+        const hasFonts = Boolean(document.fonts);
+        let loaded = 0;
+        if (hasFonts) {
+          try { await Promise.race([document.fonts.ready, pause(150)]); } catch { /* ignore */ }
+          loaded = Array.from(document.fonts).filter((f) => f.status === 'loaded').length;
+        }
+        return { ok: true, label: 'Fonts & Assets', detail: loaded > 0 ? `${loaded} offline font face(s) ready` : 'Bundled offline fonts staged' };
+      },
+      async () => {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        return {
+          ok: Boolean(AudioCtx),
+          label: 'Audio Subsystem',
+          detail: AudioCtx ? (splashSoundMuted ? 'Web Audio ready (Muted)' : 'Web Audio synth ready') : 'Web Audio unavailable (silent fallback)',
+        };
+      },
+      async () => {
+        const found = Boolean(latestStatus?.window?.found);
+        return {
+          ok: found,
+          label: 'Capture / Roblox',
+          detail: found
+            ? `Window ready (${latestStatus.window.client_w || latestStatus.window.width || 0}x${latestStatus.window.client_h || latestStatus.window.height || 0})`
+            : 'Roblox not detected yet (non-blocking)',
+        };
+      },
+      async () => {
+        const ch = currentConfig.updates?.channel || 'alpha';
+        return {
+          ok: APP_VERSION === '0.9.0-alpha',
+          label: 'Version / Updater',
+          detail: `v${APP_VERSION} · ${ch} channel`,
+        };
+      },
+      async () => {
+        const conflicts = detectInternalKeybindConflicts(currentConfig.keybinds);
+        const field = currentConfig.automation?.field || 'Pine Tree';
+        return {
+          ok: conflicts.length === 0,
+          label: 'Config Sanity',
+          detail: conflicts.length === 0 ? `${field} loaded · 0 keybind conflicts` : `${conflicts.length} keybind conflict(s) detected`,
+        };
+      },
+    ];
+
+    for (let i = 0; i < checks.length; i++) {
+      if (splashAborted || !splashActive) return;
+      let res;
+      try { res = await checks[i](); } catch { res = { ok: false, label: `Check ${i + 1}`, detail: 'Skipped (warning)' }; }
+      if (splashAborted || !splashActive) return;
+      appendSplashDiagRow(res.ok, res.label, res.detail);
+      setProg(Math.round(((i + 1) / checks.length) * 100));
+      await pause(110);
+    }
+    await pause(210);
+    if (!splashAborted && splashActive) finishLinkStartSplash(false);
+  }
+
+  function runLinkStartDive() {
+    if (splashPhase !== 'ready' || !splashActive) return;
+    splashPhase = 'diving';
+    emitAppEvent('ph:link-start-initiated', { muted: splashSoundMuted, reducedMotion: prefersReducedMotion });
+    const splash = byId('link-start-splash');
+    if (splash) splash.dataset.phase = 'diving';
+    const readyStage = byId('splash-ready-stage');
+    const flash = byId('link-start-flash');
+    if (readyStage) readyStage.hidden = true;
+    if (splashDotsTimer) { clearInterval(splashDotsTimer); splashDotsTimer = null; }
+    playTardisWhoosh();
+
+    if (prefersReducedMotion) {
+      if (flash) flash.hidden = false;
+      setTimeout(() => { if (!splashAborted && splashActive) runSplashDiagnostics(); }, 250);
+      return;
+    }
+
+    const canvas = byId('link-start-canvas');
+    const ctx = canvas ? canvas.getContext('2d') : null;
+    const streaks = Array.from({ length: 56 }, (_, i) => ({
+      angle: (i / 56) * Math.PI * 2 + (Math.sin(i * 17) * 0.08),
+      offset: (i * 0.13) % 1,
+      speed: 0.7 + ((i * 37) % 10) * 0.14,
+      color: i % 3 === 0 ? '#22d3ee' : i % 3 === 1 ? '#fbbf24' : '#c084fc',
+    }));
+    const durMs = 1800;
+    const startTs = performance.now();
+
+    const drawHex = (cx, cy, r, rot) => {
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = rot + (i * Math.PI) / 3;
+        const px = cx + Math.cos(a) * r;
+        const py = cy + Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+    };
+
+    const tick = (now) => {
+      if (splashAborted || !splashActive) return;
+      const p = Math.min(1, (now - startTs) / durMs);
+      if (flash && p >= 0.56) flash.hidden = false;
+
+      if (canvas && ctx) {
+        const w = canvas.clientWidth || window.innerWidth || 720;
+        const h = canvas.clientHeight || window.innerHeight || 500;
+        if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+        const cx = w / 2;
+        const cy = h / 2;
+        const maxR = Math.hypot(cx, cy) * 1.15;
+        ctx.fillStyle = `rgba(5, 8, 15, ${0.34 + p * 0.2})`;
+        ctx.fillRect(0, 0, w, h);
+
+        // Concentric honeycomb tunnel rings rushing outward
+        for (let rIdx = 0; rIdx < 10; rIdx++) {
+          const z = (rIdx / 10 + p * 2.25) % 1;
+          const radius = Math.pow(z, 2.15) * maxR + 14;
+          drawHex(cx, cy, radius, p * 0.45 + rIdx * 0.08);
+          ctx.lineWidth = 1.2 + z * 2.6;
+          ctx.strokeStyle = rIdx % 2 === 0
+            ? `rgba(34, 211, 238, ${Math.min(0.9, z * 1.1)})`
+            : `rgba(192, 132, 252, ${Math.min(0.85, z)})`;
+          ctx.stroke();
+        }
+
+        // Cyan/amber/purple radial speed streaks
+        for (const s of streaks) {
+          const t0 = (s.offset + p * s.speed * 2.1) % 1;
+          const t1 = Math.min(1, t0 + 0.14 + p * 0.08);
+          const r0 = Math.pow(t0, 2.0) * maxR;
+          const r1 = Math.pow(t1, 2.0) * maxR;
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(s.angle) * r0, cy + Math.sin(s.angle) * r0);
+          ctx.lineTo(cx + Math.cos(s.angle) * r1, cy + Math.sin(s.angle) * r1);
+          ctx.lineWidth = 1 + t1 * 2.2;
+          ctx.strokeStyle = s.color;
+          ctx.globalAlpha = 0.25 + t0 * 0.7;
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      if (p < 1) {
+        splashDiveRaf = requestAnimationFrame(tick);
+      } else {
+        splashDiveRaf = null;
+        runSplashDiagnostics();
+      }
+    };
+    splashDiveRaf = requestAnimationFrame(tick);
+  }
+
+  function initLinkStartSplash() {
+    const splash = byId('link-start-splash');
+    if (!splash) { splashActive = false; return; }
+    splashActive = true;
+    splashAborted = false;
+    splashPhase = 'ready';
+    syncSplashMuteButton();
+
+    const dotFrames = ['', '.', '..', '...', '..', '.'];
+    let dotIdx = 2;
+    const dotsEl = byId('splash-start-dots');
+    if (dotsEl && !prefersReducedMotion) {
+      splashDotsTimer = setInterval(() => {
+        dotIdx = (dotIdx + 1) % dotFrames.length;
+        dotsEl.textContent = dotFrames[dotIdx];
+      }, 340);
+    }
+
+    byId('btn-link-start')?.addEventListener('click', runLinkStartDive);
+    byId('btn-splash-skip')?.addEventListener('click', () => finishLinkStartSplash(true));
+    byId('btn-splash-mute')?.addEventListener('click', () => {
+      splashSoundMuted = !splashSoundMuted;
+      try { localStorage.setItem('ph_splash_sound_muted', String(splashSoundMuted)); } catch { /* ignore */ }
+      syncSplashMuteButton();
+      if (splashSoundMuted) stopSplashAudio(0.05);
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (!splashActive) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        finishLinkStartSplash(true);
+      } else if (e.key === ' ' && document.activeElement !== byId('btn-splash-mute')) {
+        e.preventDefault();
+        finishLinkStartSplash(true);
+      }
+    });
+  }
+
+  // ---- BSS Tools Module (Offline Hive Builder, Bond Calc, Blender Recipes & Live Fallback) ----
+  let bssHiveSlots = Array(50).fill(null);
+  let bssSelectedBeeId = 'buoyant';
+  let bssBeeFilter = 'all';
+  let bssEraseMode = false;
+
+  try {
+    const savedHive = JSON.parse(localStorage.getItem('ph_bss_hive_v1') || 'null');
+    if (Array.isArray(savedHive) && savedHive.length === 50) bssHiveSlots = savedHive;
+  } catch { /* ignore */ }
+
+  function formatCompactNumber(n) {
+    const val = Number(n || 0);
+    if (!Number.isFinite(val)) return '0';
+    if (val >= 1e15) return `${(val / 1e15).toFixed(2)}Qd`;
+    if (val >= 1e12) return `${(val / 1e12).toFixed(2)}T`;
+    if (val >= 1e9) return `${(val / 1e9).toFixed(2)}B`;
+    if (val >= 1e6) return `${(val / 1e6).toFixed(2)}M`;
+    if (val >= 1e3) return `${(val / 1e3).toFixed(1)}K`;
+    return Math.round(val).toLocaleString();
+  }
+
+  function saveBssHive() {
+    try { localStorage.setItem('ph_bss_hive_v1', JSON.stringify(bssHiveSlots)); } catch { /* ignore */ }
+  }
+
+  function renderBssHiveSummary() {
+    let total = 0;
+    let gifted = 0;
+    let lvlSum = 0;
+    let blue = 0;
+    let red = 0;
+    let white = 0;
+    const bonusSet = new Set();
+
+    bssHiveSlots.forEach((slot) => {
+      if (!slot || !BSS_BEE_MAP.has(slot.id)) return;
+      const bee = BSS_BEE_MAP.get(slot.id);
+      total += 1;
+      lvlSum += clamp(slot.level ?? 18, 1, 25);
+      if (slot.gifted) {
+        gifted += 1;
+        bonusSet.add(`${bee.name}: ${bee.bonus}`);
+      }
+      if (bee.color === 'blue') blue += 1;
+      else if (bee.color === 'red') red += 1;
+      else white += 1;
+    });
+
+    const avg = total > 0 ? (lvlSum / total).toFixed(1) : '0.0';
+    setText('bss-hive-count-pill', `${total} / 50 Bees`);
+    setText('bss-stat-total', `${total} / 50`);
+    setText('bss-stat-gifted', String(gifted));
+    setText('bss-stat-colors', `${blue} / ${red} / ${white}`);
+    setText('bss-stat-avg-lvl', avg);
+    setText('bss-hive-avg-level', total > 0 ? `Avg Level: ${avg}` : 'Avg Level: —');
+
+    const bonusBox = byId('bss-gifted-bonuses');
+    if (bonusBox) {
+      clearChildren(bonusBox);
+      if (bonusSet.size === 0) {
+        bonusBox.appendChild(makeEl('span', 'muted', 'Paint gifted bees to preview active hive bonuses.'));
+      } else {
+        Array.from(bonusSet).forEach((text) => bonusBox.appendChild(makeEl('span', 'key-chip', text)));
+      }
+    }
+  }
+
+  function renderBssHiveGrid() {
+    const grid = byId('bss-hive-grid');
+    if (!grid) return;
+    clearChildren(grid);
+    bssHiveSlots.forEach((slot, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'bss-hive-slot';
+      btn.dataset.slotIndex = String(idx);
+      const bee = slot ? BSS_BEE_MAP.get(slot.id) : null;
+      if (bee) {
+        btn.dataset.color = bee.color;
+        btn.dataset.gifted = String(Boolean(slot.gifted));
+        btn.setAttribute('aria-label', `Slot ${idx + 1}: ${slot.gifted ? 'Gifted ' : ''}${bee.name} level ${slot.level}`);
+        if (slot.gifted) btn.appendChild(makeEl('span', 'bss-slot-star', '★'));
+        btn.appendChild(makeEl('span', '', bee.short));
+        btn.appendChild(makeEl('span', 'bss-slot-lvl', `L${slot.level}`));
+      } else {
+        btn.setAttribute('aria-label', `Slot ${idx + 1}: empty`);
+        btn.appendChild(makeEl('span', '', String(idx + 1)));
+      }
+      btn.addEventListener('click', () => {
+        if (bssEraseMode) {
+          bssHiveSlots[idx] = null;
+        } else {
+          const gifted = Boolean(byId('bss-brush-gifted')?.checked);
+          const level = Math.round(clamp(byId('bss-brush-level')?.value ?? 18, 1, 25));
+          bssHiveSlots[idx] = { id: bssSelectedBeeId, gifted, level };
+        }
+        saveBssHive();
+        renderBssHiveGrid();
+        renderBssHiveSummary();
+        emitAppEvent('ph:bss-tools-action', { tool: 'hive_builder', action: 'paint_slot', slot: idx });
+      });
+      btn.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        bssHiveSlots[idx] = null;
+        saveBssHive();
+        renderBssHiveGrid();
+        renderBssHiveSummary();
+      });
+      grid.appendChild(btn);
+    });
+  }
+
+  function renderBssBeePalette() {
+    const box = byId('bss-bee-palette');
+    if (!box) return;
+    clearChildren(box);
+    const list = BSS_BEES.filter((b) => {
+      if (bssBeeFilter === 'all') return true;
+      return b.rarity === bssBeeFilter || b.color === bssBeeFilter;
+    });
+    list.forEach((bee) => {
+      const chip = makeEl('button', 'bss-bee-chip', bee.name);
+      chip.type = 'button';
+      chip.setAttribute('role', 'option');
+      chip.setAttribute('aria-selected', String(bee.id === bssSelectedBeeId));
+      chip.addEventListener('click', () => {
+        bssSelectedBeeId = bee.id;
+        bssEraseMode = false;
+        byId('btn-bss-erase-mode')?.setAttribute('aria-pressed', 'false');
+        setText('bss-selected-bee-pill', bee.name);
+        renderBssBeePalette();
+      });
+      box.appendChild(chip);
+    });
+  }
+
+  function applyHiveTemplate(templateId) {
+    const fill = (entries) => {
+      const next = Array(50).fill(null);
+      let cursor = 0;
+      entries.forEach(([id, count, gifted, level]) => {
+        for (let i = 0; i < count && cursor < 50; i++, cursor++) {
+          next[cursor] = { id, gifted, level };
+        }
+      });
+      bssHiveSlots = next;
+    };
+    if (templateId === 'blue_pine_50') {
+      fill([['buoyant', 18, true, 18], ['tadpole', 10, true, 18], ['music', 4, true, 18], ['basic', 1, true, 18], ['bear', 1, true, 18], ['tabby', 1, true, 18], ['gummy', 1, true, 18], ['festive', 1, true, 18], ['puppy', 1, true, 18], ['vicious', 1, true, 18], ['cobalt', 1, true, 18], ['fuzzy', 1, true, 18], ['bumble', 1, true, 18], ['cool', 1, true, 18], ['bubble', 1, true, 18], ['bucko', 1, true, 18], ['commander', 1, true, 18], ['diamond', 1, true, 18], ['looker', 1, true, 18], ['stubborn', 1, true, 18], ['baby', 1, true, 18]]);
+    } else if (templateId === 'red_scorch_50') {
+      fill([['precise', 12, true, 18], ['spicy', 10, true, 18], ['vector', 8, true, 18], ['tadpole', 4, true, 18], ['carpenter', 2, true, 18], ['music', 2, true, 18], ['basic', 1, true, 18], ['bear', 1, true, 18], ['crimson', 1, true, 18], ['digital', 1, true, 18], ['festive', 1, true, 18], ['gummy', 1, true, 18], ['photon', 1, true, 18], ['tabby', 1, true, 18], ['rad', 1, true, 18], ['riley', 1, true, 18], ['shy', 1, true, 18], ['fuzzy', 1, true, 18]]);
+    } else if (templateId === 'white_vector_50') {
+      fill([['vector', 18, true, 18], ['precise', 9, true, 18], ['tadpole', 4, true, 18], ['carpenter', 3, true, 18], ['music', 2, true, 18], ['fuzzy', 2, true, 18], ['basic', 1, true, 18], ['bear', 1, true, 18], ['digital', 1, true, 18], ['gummy', 1, true, 18], ['photon', 1, true, 18], ['tabby', 1, true, 18], ['windy', 1, true, 18], ['looker', 1, true, 18], ['commander', 1, true, 18], ['stubborn', 1, true, 18], ['honey', 1, true, 18], ['lion', 1, true, 18]]);
+    }
+    saveBssHive();
+    renderBssHiveGrid();
+    renderBssHiveSummary();
+    showBanner('bss-feedback', `Loaded template: ${templateId.replace(/_/g, ' ')}.`, 'ok');
+    emitAppEvent('ph:bss-tools-action', { tool: 'hive_builder', action: 'template', templateId });
+  }
+
+  function updateBssBondCalc() {
+    let from = Math.round(clamp(byId('bss-bond-from')?.value ?? 10, 1, 24));
+    let to = Math.round(clamp(byId('bss-bond-to')?.value ?? 12, 2, 25));
+    if (to <= from) to = Math.min(25, from + 1);
+    const bees = Math.round(clamp(byId('bss-bond-bees')?.value ?? 1, 1, 50));
+    const curBond = Math.max(0, Number(byId('bss-bond-current')?.value ?? 0) || 0);
+    const treatKey = byId('bss-bond-treat')?.value || 'treat';
+    const treat = BSS_TREAT_BONDS[treatKey] || BSS_TREAT_BONDS.treat;
+    const bonusPct = Math.max(100, Number(byId('bss-bond-bonus')?.value ?? 100) || 100);
+
+    let perBee = 0;
+    for (let lvl = from; lvl < to; lvl++) perBee += BSS_LEVEL_BOND[lvl] || 0;
+    const totalBond = Math.max(0, perBee * bees - curBond);
+    const bondPerTreat = treat.bond * (bonusPct / 100);
+    const treatsNeeded = Math.ceil(totalBond / Math.max(0.01, bondPerTreat));
+    const honeyCost = treat.honeyCost > 0 ? treatsNeeded * treat.honeyCost : 0;
+
+    setText('bss-out-bond-needed', formatCompactNumber(totalBond));
+    setText('bss-out-bond-per-treat', bondPerTreat.toFixed(1).replace(/\.0$/, ''));
+    setText('bss-out-treats-needed', treatsNeeded.toLocaleString());
+    setText('bss-out-honey-cost', treat.honeyCost > 0 ? formatCompactNumber(honeyCost) : 'N/A (Drop)');
+    return { treatsNeeded, totalBond };
+  }
+
+  function updateBssRecipeCalc() {
+    const key = byId('bss-recipe-item')?.value || 'purple_potion';
+    const qty = Math.round(clamp(byId('bss-recipe-qty')?.value ?? 1, 1, 1000));
+    const expand = Boolean(byId('bss-recipe-expand')?.checked);
+    const recipe = BSS_RECIPES[key];
+    if (!recipe) return;
+
+    const directList = byId('bss-recipe-ingredients');
+    const rawList = byId('bss-recipe-raw');
+    if (directList) {
+      clearChildren(directList);
+      Object.entries(recipe.items).forEach(([name, count]) => {
+        const li = document.createElement('li');
+        li.appendChild(makeEl('span', '', name));
+        li.appendChild(makeEl('strong', '', (count * qty).toLocaleString()));
+        directList.appendChild(li);
+      });
+    }
+
+    const rawTotals = new Map();
+    let craftOps = 0;
+    const walk = (rKey, mult) => {
+      const r = BSS_RECIPES[rKey];
+      if (!r) return;
+      craftOps += mult;
+      Object.entries(r.items).forEach(([name, count]) => {
+        const total = count * mult;
+        const subKey = expand ? BSS_RECIPE_LABEL_MAP.get(name) : null;
+        if (subKey && subKey !== rKey) {
+          walk(subKey, total);
+        } else {
+          rawTotals.set(name, (rawTotals.get(name) || 0) + total);
+        }
+      });
+    };
+    walk(key, qty);
+
+    const totalMin = craftOps * 5;
+    const hrs = Math.floor(totalMin / 60);
+    const rem = totalMin % 60;
+    setText('bss-recipe-time', hrs > 0 ? `${hrs}h ${rem}m` : `${rem}m`);
+    setText('bss-recipe-tickets', craftOps.toLocaleString());
+
+    if (rawList) {
+      clearChildren(rawList);
+      Array.from(rawTotals.entries()).sort((a, b) => b[1] - a[1]).forEach(([name, total]) => {
+        const li = document.createElement('li');
+        li.appendChild(makeEl('span', '', name));
+        li.appendChild(makeEl('strong', '', total.toLocaleString()));
+        rawList.appendChild(li);
+      });
+    }
+  }
+
+  function switchBssSubView(viewId) {
+    document.querySelectorAll('#bss-subtabs .anim-pill').forEach((btn) => {
+      const on = btn.dataset.bssView === viewId;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-pressed', String(on));
+    });
+    ['hive', 'bond', 'recipes', 'live'].forEach((v) => {
+      const el = byId(`bss-view-${v}`);
+      if (el) el.hidden = v !== viewId;
+    });
+    emitAppEvent('ph:bss-tools-action', { tool: viewId, action: 'switch_view' });
+  }
+
+  function initBssTools() {
+    const recSel = byId('bss-recipe-item');
+    if (recSel) {
+      populateSelectOptions(
+        recSel,
+        Object.entries(BSS_RECIPES).map(([value, r]) => ({ value, label: r.label })),
+        'purple_potion',
+      );
+    }
+    renderBssBeePalette();
+    renderBssHiveGrid();
+    renderBssHiveSummary();
+    updateBssBondCalc();
+    updateBssRecipeCalc();
+
+    byId('bss-subtabs')?.addEventListener('click', (e) => {
+      const btn = e.target instanceof Element ? e.target.closest('button[data-bss-view]') : null;
+      if (btn) switchBssSubView(btn.dataset.bssView);
+    });
+    byId('bss-bee-filters')?.addEventListener('click', (e) => {
+      const btn = e.target instanceof Element ? e.target.closest('button[data-bee-filter]') : null;
+      if (!btn) return;
+      bssBeeFilter = btn.dataset.beeFilter || 'all';
+      document.querySelectorAll('#bss-bee-filters .anim-pill').forEach((p) => {
+        const on = p === btn;
+        p.classList.toggle('active', on);
+        p.setAttribute('aria-pressed', String(on));
+      });
+      renderBssBeePalette();
+    });
+    byId('btn-bss-erase-mode')?.addEventListener('click', (e) => {
+      bssEraseMode = !bssEraseMode;
+      e.currentTarget.setAttribute('aria-pressed', String(bssEraseMode));
+      setText('bss-selected-bee-pill', bssEraseMode ? 'Erase Mode' : (BSS_BEE_MAP.get(bssSelectedBeeId)?.name || bssSelectedBeeId));
+    });
+    document.querySelectorAll('button[data-hive-template]').forEach((btn) => {
+      btn.addEventListener('click', () => applyHiveTemplate(btn.dataset.hiveTemplate));
+    });
+    byId('btn-bss-hive-clear')?.addEventListener('click', () => {
+      bssHiveSlots = Array(50).fill(null);
+      saveBssHive();
+      renderBssHiveGrid();
+      renderBssHiveSummary();
+      showBanner('bss-feedback', 'Hive cleared.', 'ok');
+    });
+    byId('btn-bss-hive-copy')?.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(JSON.stringify(bssHiveSlots));
+        showBanner('bss-feedback', 'Copied 50-slot hive JSON to clipboard.', 'ok');
+      } catch {
+        showBanner('bss-feedback', 'Clipboard unavailable in this view.', 'warn');
+      }
+    });
+    byId('btn-bss-copy-url')?.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText('https://bss-tools.com/');
+        showBanner('bss-feedback', 'Copied https://bss-tools.com/ to clipboard.', 'ok');
+      } catch {
+        showBanner('bss-feedback', 'Link: https://bss-tools.com/', 'warn');
+      }
+    });
+    ['bss-bond-from', 'bss-bond-to', 'bss-bond-bees', 'bss-bond-current', 'bss-bond-treat', 'bss-bond-bonus'].forEach((id) => {
+      byId(id)?.addEventListener('input', updateBssBondCalc);
+      byId(id)?.addEventListener('change', updateBssBondCalc);
+    });
+    document.querySelectorAll('.bss-bonus-chip[data-bonus-add]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const active = chip.getAttribute('aria-pressed') === 'true';
+        const delta = Number(chip.dataset.bonusAdd || 0);
+        const inp = byId('bss-bond-bonus');
+        if (inp) {
+          inp.value = String(Math.max(100, (Number(inp.value) || 100) + (active ? -delta : delta)));
+          chip.setAttribute('aria-pressed', String(!active));
+          updateBssBondCalc();
+        }
+      });
+    });
+    byId('btn-bss-send-treats')?.addEventListener('click', () => {
+      const { treatsNeeded } = updateBssBondCalc();
+      const amtEl = byId('tool-buy-treats-amount');
+      if (amtEl) amtEl.value = String(Math.round(clamp(treatsNeeded || 1000, 1, 10000000)));
+      const gatherTab = byId('tab-btn-gather');
+      if (gatherTab) selectTab(gatherTab, { focus: false, scroll: true });
+      showBanner('gather-feedback', `Sent ${Math.min(10000000, Math.max(1, treatsNeeded)).toLocaleString()} treats from BSS Tools to Auto-Buy Treats.`, 'ok');
+    });
+    ['bss-recipe-item', 'bss-recipe-qty', 'bss-recipe-expand'].forEach((id) => {
+      byId(id)?.addEventListener('input', updateBssRecipeCalc);
+      byId(id)?.addEventListener('change', updateBssRecipeCalc);
+    });
+    byId('btn-bss-load-iframe')?.addEventListener('click', () => {
+      const iframe = byId('bss-live-iframe');
+      const status = byId('bss-live-status');
+      if (!iframe) return;
+      if (navigator.onLine === false) {
+        if (status) { status.textContent = 'Offline — Use Local Tools'; status.dataset.ok = 'warn'; }
+        showBanner('bss-feedback', 'You appear offline. Using local offline BSS Tools instead.', 'warn');
+        return;
+      }
+      iframe.src = 'https://bss-tools.com/tools';
+      iframe.hidden = false;
+      if (status) { status.textContent = 'Live Embed Loaded'; status.dataset.ok = 'true'; }
+    });
+    byId('btn-bss-back-local')?.addEventListener('click', () => switchBssSubView('hive'));
+  }
+
   function wireEvents() {
     byId('btn-start')?.addEventListener('click', () => sendControl({ action: 'start' }));
     byId('btn-pause')?.addEventListener('click', () => sendControl({ action: 'pause' }));
@@ -3957,29 +5377,45 @@
     byId('dash-sw-convert')?.addEventListener('change', (e) => saveQuickSwitch((cfg) => { cfg.automation.auto_convert_bag = e.target.checked; }));
     byId('quick-focus-pause-switch')?.addEventListener('change', (e) => saveQuickSwitch((cfg) => { cfg.safety.pause_on_focus_loss = e.target.checked; }));
 
-    // 1-Click Hive AI Mode Cards
-    document.querySelectorAll('#hive-ai-cards .hive-card').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const hive = btn.dataset.hive || 'blue';
-        const presetMeta = HIVE_AI_PRESETS[hive] || HIVE_AI_PRESETS.blue;
-        const cfg = deepClone(currentConfig);
-        cfg.automation.hive_color = hive;
-        cfg.automation.pattern = 'ai_gather';
-        cfg.automation.seek_detected_tokens = true;
-        cfg.automation.field = presetMeta.field;
-        cfg.automation.target_priority = presetMeta.target_priority.slice();
-        cfg.automation.precise_target_hold = presetMeta.precise_target_hold;
-        cfg.automation.bubble_mark_chain = presetMeta.bubble_mark_chain;
-        if (cfg.presets.saved && cfg.presets.saved[presetMeta.presetId]) {
-          cfg.presets.active = presetMeta.presetId;
-        }
-        try {
-          await saveConfigObject(cfg, 'gather');
-          showBanner('gather-feedback', `Switched to ${hive.toUpperCase()} Hive AI mode (${presetMeta.field}).`, 'ok');
-        } catch (err) {
-          showBanner('gather-feedback', `Hive AI switch failed: ${err.message}`, 'error');
-        }
-      });
+    // Minimalistic Columnar Field & Pattern Selectors
+    byId('gather-field-column')?.addEventListener('click', (e) => {
+      const btn = e.target instanceof Element ? e.target.closest('button[data-field]') : null;
+      if (btn) selectGatherField(btn.dataset.field, { applyPreset: true, autoSave: true });
+    });
+    byId('gather-pattern-column')?.addEventListener('click', (e) => {
+      const btn = e.target instanceof Element ? e.target.closest('button[data-pattern]') : null;
+      if (btn) selectGatherPattern(btn.dataset.pattern, { autoSave: true });
+    });
+    byId('behavior-preset-grid')?.addEventListener('click', (e) => {
+      const btn = e.target instanceof Element ? e.target.closest('button[data-behavior-preset]') : null;
+      if (btn && !btn.disabled) selectBehaviorPreset(btn.dataset.behaviorPreset, { autoSave: true });
+    });
+    byId('gather-duration-chips')?.addEventListener('click', (e) => {
+      const chip = e.target instanceof Element ? e.target.closest('button[data-duration]') : null;
+      if (!chip) return;
+      if (chip.dataset.duration === 'unlimited') setGatherDuration('unlimited', 60, { autoSave: true });
+      else setGatherDuration('timed', Number(chip.dataset.duration), { autoSave: true });
+    });
+    byId('gather-mins')?.addEventListener('change', (e) => {
+      setGatherDuration('timed', Number(e.target.value), { autoSave: true });
+    });
+    byId('backpack-pct-chips')?.addEventListener('click', (e) => {
+      const chip = e.target instanceof Element ? e.target.closest('button[data-pct]') : null;
+      if (chip) setBackpackThreshold(Number(chip.dataset.pct), { autoSave: true });
+    });
+    byId('ai-backpack-pct-range')?.addEventListener('input', (e) => {
+      setBackpackThreshold(Number(e.target.value), { autoSave: false });
+    });
+    byId('ai-backpack-pct-range')?.addEventListener('change', (e) => {
+      setBackpackThreshold(Number(e.target.value), { autoSave: true });
+    });
+    byId('ai-backpack-pct')?.addEventListener('change', (e) => {
+      setBackpackThreshold(Number(e.target.value), { autoSave: true });
+    });
+    byId('btn-jump-priority-queue')?.addEventListener('click', () => {
+      const gatherTab = byId('tab-btn-gather');
+      if (gatherTab) selectTab(gatherTab, { focus: false, scroll: true });
+      byId('priority-queue-card')?.scrollIntoView({ behavior: prefersReducedMotion ? 'auto' : 'smooth', block: 'start' });
     });
 
     // Presets & Gather
@@ -4062,10 +5498,10 @@
     byId('btn-validate-dsl')?.addEventListener('click', async () => {
       try {
         const res = await sendGameplayAction('compile_pattern', {
-          name: byId('gather-pattern')?.value || 'e_lol',
-          base_movespeed: Number(byId('gather-move-speed')?.value ?? 28),
-          pattern_width: Number(byId('gather-pattern-width')?.value ?? 5),
-          haste_compensation: Boolean(byId('gather-haste-comp')?.checked),
+          name: currentConfig.automation.pattern || 'e_lol',
+          base_movespeed: Number(currentConfig.automation.move_speed ?? 28),
+          pattern_width: Number(currentConfig.automation.pattern_width ?? 5),
+          haste_compensation: currentConfig.automation.haste_compensation !== false,
           custom_pattern_dsl: byId('gather-pattern-dsl')?.value || '',
         });
         const pat = res?.result || res?.gameplay?.pattern_preview;
@@ -4603,12 +6039,14 @@
     initAccordion();
     initShutdownDialog();
     try { initLockDialog(); } catch (err) { console.error(err); }
+    try { initLinkStartSplash(); } catch (err) { console.error(err); }
     initCanvasCursor();
     try { buildKeybindGrid(); } catch (err) { console.error(err); }
     syncMotionButton();
     setAnimCategoryFilter('all', false);
     try { populateConfigForms(currentConfig); } catch (err) { console.error(err); }
     wireEvents();
+    try { initBssTools(); } catch (err) { console.error(err); }
     drawVisionCanvas();
 
     if (isNativeMode()) {
