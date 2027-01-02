@@ -597,16 +597,16 @@ func TestV081CompatAndV082Normalize(t *testing.T) {
 func TestShorthandAmountAndLegacyGatherMinsMigration(t *testing.T) {
 	// Direct parser edge cases.
 	validCases := map[string]int64{
-		"1":        1,
-		"100k":     100_000,
-		"1.25M":    1_250_000,
-		"25,000":   25_000,
-		"1B":       1_000_000_000,
-		"1T":       1_000_000_000_000,
-		"25.5T":    25_500_000_000_000,
-		"2.5e12":   2_500_000_000_000,
-		"1000T":    1_000_000_000_000_000,
-		"1Qa":      1_000_000_000_000_000,
+		"1":      1,
+		"100k":   100_000,
+		"1.25M":  1_250_000,
+		"25,000": 25_000,
+		"1B":     1_000_000_000,
+		"1T":     1_000_000_000_000,
+		"25.5T":  25_500_000_000_000,
+		"2.5e12": 2_500_000_000_000,
+		"1000T":  1_000_000_000_000_000,
+		"1Qa":    1_000_000_000_000_000,
 	}
 	for input, want := range validCases {
 		got, err := ParseShorthandAmount(input)
@@ -658,4 +658,3 @@ func TestShorthandAmountAndLegacyGatherMinsMigration(t *testing.T) {
 		t.Fatalf("expected legacy convert_return_mode=reset to coerce to cannon, got %q", cfg.Automation.ConvertReturnMode)
 	}
 }
-

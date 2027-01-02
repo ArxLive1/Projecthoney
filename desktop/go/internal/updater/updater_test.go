@@ -472,4 +472,3 @@ func TestApplyUpdateAndTransactionSwapRollback(t *testing.T) {
 		t.Fatalf("expected crash tx phase rolled_back, got %+v err=%v", crashTX, err)
 	}
 }
-

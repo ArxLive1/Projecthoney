@@ -1053,4 +1053,3 @@ func isIntentionalHoldStep(actionStep, macroPhase string) bool {
 	}
 	return phase != "" && phase != "gather" && phase != "gathering"
 }
-

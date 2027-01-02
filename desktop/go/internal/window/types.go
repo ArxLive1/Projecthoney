@@ -60,20 +60,20 @@ func MatchesSession(currentSession, windowSession uint32, enforce bool) bool {
 }
 
 var excludedWindowProcesses = map[string]struct{}{
-	"chrome.exe":                           {},
-	"msedge.exe":                           {},
-	"firefox.exe":                          {},
-	"brave.exe":                            {},
-	"opera.exe":                            {},
-	"operagx.exe":                          {},
-	"vivaldi.exe":                          {},
-	"arc.exe":                              {},
-	"discord.exe":                          {},
-	"code.exe":                             {},
-	"explorer.exe":                         {},
-	"projecthoney-desktop.exe":             {},
+	"chrome.exe":                             {},
+	"msedge.exe":                             {},
+	"firefox.exe":                            {},
+	"brave.exe":                              {},
+	"opera.exe":                              {},
+	"operagx.exe":                            {},
+	"vivaldi.exe":                            {},
+	"arc.exe":                                {},
+	"discord.exe":                            {},
+	"code.exe":                               {},
+	"explorer.exe":                           {},
+	"projecthoney-desktop.exe":               {},
 	"projecthoney-desktop-windows-amd64.exe": {},
-	"projecthoney-vision.exe":              {},
+	"projecthoney-vision.exe":                {},
 }
 
 // IsExcludedProcess reports whether a process basename is a browser, editor, or self window.

@@ -499,4 +499,3 @@ func TestServerApplyUpdatePrepared(t *testing.T) {
 		t.Fatalf("unexpected ApplyResult from /api/updates/apply: %+v", resp)
 	}
 }
-
