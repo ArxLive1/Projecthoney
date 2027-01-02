@@ -179,7 +179,7 @@ jobs:
             }
             Write-Host "$Label --self-test: $stdout"
             $parsed = $stdout | ConvertFrom-Json
-            if ($parsed.status -ne "ok" -or $parsed.credits -ne "ARX" -or $parsed.version -ne "0.9.0-alpha") {
+            if ($parsed.status -ne "ok" -or $parsed.credits -ne "ARX" -or $parsed.version -ne "0.10.0-alpha") {
               throw "Unexpected --self-test JSON from $ExePath : $stdout"
             }
             if ($Label -eq "vision-py" -and $parsed.onnx_model_bundled -ne $true) {
@@ -237,11 +237,11 @@ jobs:
         shell: bash
         run: |
           cat <<'EOF' > release_notes.md
-          > **Work in progress — Native desktop apps are still in Alpha (`v0.9.0-alpha`).**
+          > **Work in progress — Native desktop apps are still in Alpha (`v0.10.0-alpha`).**
           > This pre-release ships the **native Windows desktop app ONLY** (`Projecthoney-Desktop-Windows-x64.zip`) plus `SHA256SUMS.txt`.
           > 100% open-source & external AI Bee Swarm Simulator macro (**zero Roblox injection, zero cookies, zero paid cloud API keys**). **Credits: ARX.**
 
-          ### What's New in `v0.9.0-alpha`
+          ### What's New in `v0.10.0-alpha`
           - **Send Troubleshoot Code to ARX (`PH-DIAG-v1-...`) & Local Decoder** — 1-click redacted diagnostic code copy + pre-filled GitHub Issue to `ArxLive1/Projecthoney` (with local paste-to-decode viewer, zip-bomb-safe decompression, path redaction, and zero PII leaks).
           - **Reliable Global `F1` / `F2` / `F3` Hotkeys & F3 Relaunch** — 40 Hz `GetAsyncKeyState` + `RegisterHotKey` hybrid listener with live keybind reload, focus-armed Start (`auto_resume_on_focus` defaults to ON), `F1` clears the F3 latch and relaunches immediately, plus an in-app **Reset F3 & Relaunch (`F1`)** banner and window keydown guards (prevents `F1` from opening Edge help).
           - **Real Win32 Left-Click & Auto-Sprinkler Detection** — Viewport cursor anchoring, **`Hold + Auto Re-Engage`** / **`Rapid Left-Click`** / **`Off`** modes, hotbar sprinkler tier (`supreme`/`diamond`/`golden`/`silver`/`basic`) + field water-mist detection, and smooth field sweep lanes replacing rapid random WASD twitching.
@@ -255,7 +255,7 @@ jobs:
           - **Keybind Conflict Detection & 3-Step Remote Dashboard Guide** — Flags duplicate binds and Windows `RegisterHotKey` fallback notices, plus a simplified 3-step mobile Remote Dashboard guide.
 
           ### Quick Start (Windows — 3 Easy Steps, No Coding Needed)
-          1. Download **[`Projecthoney-Desktop-Windows-x64.zip`](https://github.com/ArxLive1/Projecthoney/releases/download/v0.9.0-alpha/Projecthoney-Desktop-Windows-x64.zip)** below.
+          1. Download **[`Projecthoney-Desktop-Windows-x64.zip`](https://github.com/ArxLive1/Projecthoney/releases/download/v0.10.0-alpha/Projecthoney-Desktop-Windows-x64.zip)** below.
           2. Right-click the `.zip` → **Extract All…** into a folder (keep `Projecthoney-Desktop.exe`, `projecthoney-vision.exe`, `config.json`, and `models/` together).
           3. Double-click **`Projecthoney-Desktop.exe`** (look for the 3-honeycomb icon). If Windows SmartScreen warns on unsigned open-source builds, click **More info → Run anyway**.
 

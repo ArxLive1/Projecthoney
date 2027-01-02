@@ -84,7 +84,7 @@ def _make_field_frame(
 
 
 def test_version_bumped_to_082_alpha() -> None:
-    assert __version__ == "0.9.0-alpha"
+    assert __version__ == "0.10.0-alpha"
 
 
 def test_detect_screen_location_prompts_zones_balance_and_edge_cases() -> None:

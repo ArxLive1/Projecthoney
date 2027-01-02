@@ -39,7 +39,7 @@ func TestServerPresetsGameplayAndUpdatesHTTP(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`[
 			{"tag_name":"v0.9.0","name":"[NOT READY] Drafted","draft":false,"prerelease":false},
-			{"tag_name":"v0.9.1-beta.1","name":"Beta 0.8.2","draft":false,"prerelease":true,"assets":[{"name":"Projecthoney-Desktop-Windows-x64.zip","browser_download_url":"https://example.test/beta.zip"},{"name":"SHA256SUMS.txt","browser_download_url":"https://example.test/beta.sums"}]},
+			{"tag_name":"v0.10.1-beta.1","name":"Beta 0.8.2","draft":false,"prerelease":true,"assets":[{"name":"Projecthoney-Desktop-Windows-x64.zip","browser_download_url":"https://example.test/beta.zip"},{"name":"SHA256SUMS.txt","browser_download_url":"https://example.test/beta.sums"}]},
 			{"tag_name":"v0.5.0","name":"Stable 0.5.0","draft":false,"prerelease":false,"assets":[{"name":"Projecthoney-Desktop-Windows-x64.zip","browser_download_url":"https://example.test/stable.zip"}]}
 		]`))
 	}))
@@ -122,10 +122,10 @@ func TestServerPresetsGameplayAndUpdatesHTTP(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &updPost); err != nil {
 		t.Fatalf("decode POST updates: %v", err)
 	}
-	if updPost["latest_version"] != "0.9.1-beta.1" || updPost["update_available"] != true {
+	if updPost["latest_version"] != "0.10.1-beta.1" || updPost["update_available"] != true {
 		t.Fatalf("unexpected beta update response: %+v", updPost)
 	}
-	if hub.Status().UpdateStatus["latest_version"] != "0.9.1-beta.1" {
+	if hub.Status().UpdateStatus["latest_version"] != "0.10.1-beta.1" {
 		t.Fatalf("expected cached update status, got %+v", hub.Status().UpdateStatus)
 	}
 

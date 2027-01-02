@@ -45,7 +45,7 @@ func TestBridgeCallAllRoutes(t *testing.T) {
 	srv, hub := newTestBridgeServer(t)
 	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`[{"tag_name":"v0.9.1-alpha","name":"Release 0.9.1-alpha","draft":false,"prerelease":true,"assets":[{"name":"Projecthoney-Desktop-Windows-x64.zip","browser_download_url":"https://example.test/app.zip"},{"name":"SHA256SUMS.txt","browser_download_url":"https://example.test/sums.txt"}]}]`))
+		_, _ = w.Write([]byte(`[{"tag_name":"v0.10.1-alpha","name":"Release 0.10.1-alpha","draft":false,"prerelease":true,"assets":[{"name":"Projecthoney-Desktop-Windows-x64.zip","browser_download_url":"https://example.test/app.zip"},{"name":"SHA256SUMS.txt","browser_download_url":"https://example.test/sums.txt"}]}]`))
 	}))
 	defer gh.Close()
 	srv.SetUpdaterBaseURL(gh.URL)
@@ -195,7 +195,7 @@ func TestBridgeCallAllRoutes(t *testing.T) {
 		t.Fatalf("GET /api/updates/check failed: %v", err)
 	}
 	updGet := res.(map[string]any)
-	if updGet["ok"] != true || updGet["update_available"] != true || updGet["latest_version"] != "0.9.1-alpha" {
+	if updGet["ok"] != true || updGet["update_available"] != true || updGet["latest_version"] != "0.10.1-alpha" {
 		t.Fatalf("unexpected GET update response: %+v", updGet)
 	}
 	res, err = srv.BridgeCall("/api/updates/check", "POST", `{"channel":"stable"}`)

@@ -109,7 +109,7 @@ Verify that both executables start cleanly and report `"status": "ok"` (and `"on
 
 Expected Go backend JSON:
 ```json
-{"app": "Projecthoney Desktop", "credits": "ARX", "status": "ok", "version": "0.9.0-alpha"}
+{"app": "Projecthoney Desktop", "credits": "ARX", "status": "ok", "version": "0.10.0-alpha"}
 ```
 
 ---

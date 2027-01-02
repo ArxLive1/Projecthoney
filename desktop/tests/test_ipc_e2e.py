@@ -69,7 +69,7 @@ def test_go_python_ipc_e2e(tmp_path: Path) -> None:
     cfg = {
         "app": {
             "name": "Projecthoney Desktop",
-            "version": "0.9.0-alpha",
+            "version": "0.10.0-alpha",
             "credits": "ARX",
             "host": "127.0.0.1",
             "port": port,

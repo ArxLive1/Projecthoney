@@ -173,7 +173,7 @@ def test_e2e_full_v07_multiprocess(tmp_path: Path) -> None:
 
         # PyInstaller one-file extraction can take a few seconds on first spawn.
         status_a = _wait_until(_vision_and_preview_ready, timeout=30.0)
-        assert status_a["version"] == "0.9.0-alpha"
+        assert status_a["version"] == "0.10.0-alpha"
         assert status_a["credits"] == "ARX"
         assert status_a["vision_connected"] is True
         assert status_a["onnx_loaded"] is True

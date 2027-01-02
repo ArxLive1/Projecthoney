@@ -7,7 +7,7 @@
   Created &amp; Credited to <strong>ARX</strong></p>
 
   <p>
-    <a href="https://github.com/ArxLive1/Projecthoney/releases/latest"><img src="https://img.shields.io/badge/Release-v0.9.0--alpha-e6a937?style=for-the-badge&logo=github&logoColor=141311" alt="Latest Release v0.9.0-alpha"></a>
+    <a href="https://github.com/ArxLive1/Projecthoney/releases/latest"><img src="https://img.shields.io/badge/Release-v0.10.0--alpha-e6a937?style=for-the-badge&logo=github&logoColor=141311" alt="Latest Release v0.9.0-alpha"></a>
     <img src="https://img.shields.io/badge/Platform-Windows%20Native%20Alpha-25221d?style=for-the-badge" alt="Platform Windows Native Alpha">
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-46c496?style=for-the-badge" alt="MIT License"></a>
     <img src="https://img.shields.io/badge/Safety-100%25%20External%20%C2%B7%20Zero%20Injection-1f7a53?style=for-the-badge" alt="100% External Zero Injection">
@@ -15,7 +15,7 @@
   </p>
 
   <p>
-    <a href="https://github.com/ArxLive1/Projecthoney/releases/latest"><strong>Download v0.9.0-alpha</strong></a> ·
+    <a href="https://github.com/ArxLive1/Projecthoney/releases/latest"><strong>Download v0.10.0-alpha</strong></a> ·
     <a href="INSTALL.md"><strong>Beginner Setup Guide</strong></a> ·
     <a href="desktop/README.md"><strong>Desktop App Guide</strong></a> ·
     <a href="ROADMAP.md"><strong>Roadmap</strong></a> ·
@@ -25,7 +25,7 @@
 </div>
 
 > [!IMPORTANT]
-> **Work in progress — Native desktop apps are still in Alpha (`v0.9.0-alpha`).** Only the native Windows desktop package (`Projecthoney-Desktop-Windows-x64.zip` + `SHA256SUMS.txt`) ships during Alpha (native macOS &amp; Linux desktop builds coming later). Stable backups are preserved on branches [`backup/v0.5.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.5.0-alpha-stable), [`backup/v0.6.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.6.0-alpha-stable), [`backup/v0.7.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.7.0-alpha-stable), [`backup/v0.8.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.8.0-alpha-stable), and [`backup/v0.8.1-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.8.1-alpha-stable). See [`ROADMAP.md`](ROADMAP.md) for upcoming features.
+> **Work in progress — Native desktop apps are still in Alpha (`v0.10.0-alpha`).** Only the native Windows desktop package (`Projecthoney-Desktop-Windows-x64.zip` + `SHA256SUMS.txt`) ships during Alpha (native macOS &amp; Linux desktop builds coming later). Stable backups are preserved on branches [`backup/v0.5.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.5.0-alpha-stable), [`backup/v0.6.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.6.0-alpha-stable), [`backup/v0.7.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.7.0-alpha-stable), [`backup/v0.8.0-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.8.0-alpha-stable), and [`backup/v0.8.1-alpha-stable`](https://github.com/ArxLive1/Projecthoney/tree/backup/v0.8.1-alpha-stable). See [`ROADMAP.md`](ROADMAP.md) for upcoming features.
 
 > [!NOTE]
 > **100% External Automation:** Projecthoney uses OS screen capture and keyboard/mouse input only — **zero Roblox client modification, zero DLL/memory injection, zero Roblox cookies, and zero paid cloud API keys**. Found a bug or have an idea? Open an [Issue](https://github.com/ArxLive1/Projecthoney/issues/new/choose).
@@ -60,6 +60,35 @@
 | **[`SHA256SUMS.txt`](https://github.com/ArxLive1/Projecthoney/releases/latest)** | All | SHA-256 verification checksums for the release archive | — |
 
 *(Non-native Studio and WebInstaller binaries have been removed. Native macOS and Linux desktop builds are planned for a later Alpha release; developers can run from source via [`INSTALL.md`](INSTALL.md).)*
+
+---
+
+## What's New in `v0.10.0-alpha`
+
+**UI / UX**
+- **Minimalistic columnar Gather tab:** Field / Pattern / Behavior preset columns, Kettle locking, duration and backpack-threshold limits, and a drag-and-drop Task Priority Queue.
+- **SAO-style "Link Start" splash:** Web Audio whoosh with a persistent mute toggle, `Esc`/Skip, reduced-motion support, and a hand-off to the local app-lock dialog.
+- **Offline fonts:** `Fira Code`, `Fredoka` and `JetBrains Mono` bundled as local `@font-face` `.woff2` and inlined into the native HTML (no network needed).
+- **New "BSS Tools" tab:** Hive Builder, Bond & Treat calculator, Blender Recipes, a link-out to bss-tools.com, and send-treats-to-Auto-Buy.
+
+**Vision / Capture**
+- **`0x0` capture fix:** 64-bit-safe Win32 signatures, browser/helper-window exclusion, client → DWM → window → monitor bounds fallbacks, `PrintWindow` + `BitBlt` fallback, `mss` refresh.
+- **HUD calibration overlay on by default** with live FPS; improved backpack-fullness and hive bee-count reading.
+- **`VISION_LOST` recovery:** zero-motion hold with rate-limited logging; calibration pause now suspends on focus loss; empty-`MoveKeys` fallthrough fix in the Go input controller.
+
+**Macro / Pathing**
+- **Nacho-style pathing:** 6-leg Red Cannon + Glider routes for Pine Tree and mid/endgame fields.
+- **Strict no-reset return-to-hive:** legacy `"reset"` is coerced to `"cannon"`; walk straight back, turn 180°, then cannon.
+- **Seconds-precision gather time** (`gather_secs`, 1–86400, default 5); legacy `gather_mins` is migrated automatically.
+
+**Config / Auto-Buy**
+- **Shorthand amounts** such as `1,000T` / `2.5T` parsed consistently in Go, JS and Python (max `1e15`).
+
+**Updater**
+- **Transactional updater:** `--apply-update-tx`, `--post-update-verify`, `/api/updates/apply`, and "Install & Restart" buttons.
+
+**Build / Release**
+- Windows version-info resource, `-trimpath -buildvcs=false`, and optional Authenticode signing in the release workflow; version bumped to `0.10.0-alpha` everywhere.
 
 ---
 
@@ -155,7 +184,7 @@ Projecthoney/
 ├── CONTRIBUTING.md            # How to contribute & run checks
 ├── SECURITY.md                # Privacy, .env vault & anti-leak policy
 ├── LICENSE                    # MIT License (Copyright ARX)
-├── desktop/                   # Native Windows WebView2 app (v0.9.0-alpha)
+├── desktop/                   # Native Windows WebView2 app (v0.10.0-alpha)
 │   ├── assets/                # 3-honeycomb logo (.svg/.png/.ico) & DPI manifest
 │   ├── models/                # Bundled yolov8n_bss.onnx + classes metadata
 │   ├── go/                    # Go backend, localauth, diagnostics, AI controller & 6-tab UI
