@@ -657,6 +657,7 @@ class _Win32GDIOverlay:  # pragma: no cover - Windows-only runtime backend
         hud_calibration: bool,
         hive_mode: str,
         macro_phase: str = "",
+        fps: float = 0.0,
     ) -> None:
         req = {
             "rect": WindowRect(
@@ -685,6 +686,7 @@ class _Win32GDIOverlay:  # pragma: no cover - Windows-only runtime backend
             "hud_calibration": bool(hud_calibration),
             "hive_mode": str(hive_mode or "BLUE"),
             "macro_phase": str(macro_phase or ""),
+            "fps": float(fps or 0.0),
         }
         with self._lock:
             if self._closing:
@@ -704,6 +706,7 @@ class _Win32GDIOverlay:  # pragma: no cover - Windows-only runtime backend
         hud_calibration: bool,
         hive_mode: str,
         macro_phase: str = "",
+        fps: float = 0.0,
     ) -> None:
         if not self._hwnd:
             return
@@ -843,11 +846,12 @@ class _Win32GDIOverlay:  # pragma: no cover - Windows-only runtime backend
             # Corner status badge
             hive_tag = str(hive_mode or "BLUE").upper()
             phase_tag = str(macro_phase or "").strip().replace("_", " ").upper()
+            fps_suffix = f" · {float(fps):.1f} FPS" if float(fps or 0.0) > 0.0 else ""
             if phase_tag:
-                badge_text = f"PROJECTHONEY · {hive_tag} · {phase_tag}"
+                badge_text = f"PROJECTHONEY · {hive_tag} · {phase_tag}{fps_suffix}"
             else:
-                badge_text = f"PROJECTHONEY AI GATHER · {hive_tag}"
-            badge_w = max(220, len(badge_text) * 8 + 24)
+                badge_text = f"PROJECTHONEY AI GATHER · {hive_tag}{fps_suffix}"
+            badge_w = max(240, len(badge_text) * 8 + 24)
             brc = _RECT(10, 10, 10 + badge_w, 32)
             badge_pen = self._gdi32.CreatePen(_PS_SOLID, 1, _hex_to_colorref("#F59E0B"))
             old_pen = self._gdi32.SelectObject(mem_dc, badge_pen)
@@ -933,6 +937,7 @@ class TransparentOverlay:
         *,
         enabled: bool = False,
         opacity: float = 0.88,
+        hud_calibration: bool = True,
         force_headless: bool = False,
     ) -> None:
         self.enabled: bool = bool(enabled)
@@ -940,9 +945,10 @@ class TransparentOverlay:
         self.window_rect: WindowRect = WindowRect()
         self.last_drawn: list[dict[str, Any]] = []
         self.target_vector: dict[str, Any] | None = None
-        self.hud_calibration: bool = False
+        self.hud_calibration: bool = bool(hud_calibration)
         self.hive_mode: str = "BLUE"
         self.macro_phase: str = ""
+        self.last_fps: float = 0.0
         self.last_error: str = ""
         self.is_headless: bool = True
         self._win32: _Win32GDIOverlay | None = None
@@ -1025,20 +1031,29 @@ class TransparentOverlay:
         locked_target: Detection | Mapping[str, Any] | None = None,
         hud_regions: Mapping[str, Mapping[str, Any]] | None = None,
         hud_calibration: bool | None = None,
+        draw_field_hud: bool | None = None,
         hive_mode: str | None = None,
         macro_phase: str | None = None,
+        fps: float | None = None,
         state: str = "idle",
         emergency_stopped: bool = False,
     ) -> list[dict[str, Any]]:
-        """Render bounding boxes, target lock line, badge, and optional HUD calibration."""
+        """Render bounding boxes, target lock line, badge (with FPS), and optional HUD calibration."""
         if window_rect is not None:
             self.window_rect = window_rect
         if hud_calibration is not None:
             self.hud_calibration = bool(hud_calibration)
+        elif draw_field_hud is not None:
+            self.hud_calibration = bool(draw_field_hud)
         if hive_mode is not None:
             self.hive_mode = str(hive_mode).strip().upper() or "BLUE"
         if macro_phase is not None:
             self.macro_phase = str(macro_phase).strip().lower()
+        if fps is not None:
+            try:
+                self.last_fps = max(0.0, float(fps))
+            except (TypeError, ValueError):
+                self.last_fps = 0.0
 
         if self.hide_if_needed(
             self.window_rect,
@@ -1114,6 +1129,7 @@ class TransparentOverlay:
                     hud_calibration=self.hud_calibration,
                     hive_mode=self.hive_mode,
                     macro_phase=self.macro_phase,
+                    fps=self.last_fps,
                 )
             except Exception as exc:
                 self.last_error = str(exc)

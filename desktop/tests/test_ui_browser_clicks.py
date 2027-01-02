@@ -163,8 +163,8 @@ _MOCK_HANDLER_JS = r"""
     window: { title_keywords: ["Roblox"], process_names: ["RobloxPlayerBeta.exe"], current_session_only: true },
     safety: { emergency_stop_hotkey: "F3", pause_hotkey: "F1", overlay_toggle_hotkey: "F2", pause_on_focus_loss: true, auto_resume_on_focus: true, disconnect_grace_sec: 15, auto_reconnect: true, shift_lock_guard: true, close_menus_before_travel: true },
     hotkeys: { start_pause: "F1", overlay_toggle: "F2", emergency_stop: "F3", toggle_hud_cal: "F4" },
-    vision: { capture_source: "synthetic", capture_mode: "auto", target_fps: 20, model_path: "models/yolov8n_bss.onnx", confidence_threshold: 0.4, iou_threshold: 0.45, hybrid_cv_fallback: true, overlay_enabled: true, overlay_opacity: 0.85, hud_calibration_overlay: false, live_preview_enabled: true },
-    automation: { field: "Pine Tree", pattern: "ai_gather", hive_color: "blue", hive_slot: 1, convert_return_mode: "reset", gather_mins: 10, bee_count: 50, move_speed: 31.0, haste_compensation: true, gather_duration_sec: 480, max_bag_pct: 95, auto_convert_bag: true, auto_sprinkler: true, sprinkler_type: "auto", sprinkler_slot: 1, left_click_mode: "hold_reengage", drift_compensation: true, field_anchor: "center", max_drift_studs: 16, mouse_hold_gather: true, seek_detected_tokens: true, eco_mode: false, loot_priority: true, duped_token_priority: true, bubble_mark_chain: true, hazard_dodge: true, token_priorities: {}, hotbar_toys: [] },
+    vision: { capture_source: "synthetic", capture_mode: "auto", target_fps: 20, model_path: "models/yolov8n_bss.onnx", confidence_threshold: 0.4, iou_threshold: 0.45, hybrid_cv_fallback: true, overlay_enabled: true, overlay_opacity: 0.85, hud_calibration_overlay: true, live_preview_enabled: true },
+    automation: { field: "Pine Tree", pattern: "ai_gather", hive_color: "blue", hive_slot: 1, convert_return_mode: "cannon", gather_secs: 5, bee_count: 50, move_speed: 31.0, haste_compensation: true, gather_duration_sec: 480, max_bag_pct: 95, auto_convert_bag: true, auto_sprinkler: true, sprinkler_type: "auto", sprinkler_slot: 1, left_click_mode: "hold_reengage", drift_compensation: true, field_anchor: "center", max_drift_studs: 16, mouse_hold_gather: true, seek_detected_tokens: true, eco_mode: false, loot_priority: true, duped_token_priority: true, bubble_mark_chain: true, hazard_dodge: true, token_priorities: {}, hotbar_toys: [] },
     gameplay: {
       tools: {
         auto_buy_treats_enabled: false,
@@ -1362,7 +1362,7 @@ def test_v082_revolution_controls_treats_and_font_vibes(tmp_path: Path, viewport
                 auto_cfg = cfg_posts[-1]["body"]["automation"]
                 assert auto_cfg["hive_slot"] == 3
                 assert auto_cfg["convert_return_mode"] == "walk"
-                assert auto_cfg["gather_mins"] == 15
+                assert auto_cfg["gather_secs"] == 15
                 assert auto_cfg["sprinkler_type"] == "supreme"
                 assert auto_cfg["left_click_mode"] == "rapid_click"
 

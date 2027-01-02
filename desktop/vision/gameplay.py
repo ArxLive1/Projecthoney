@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import ast
 import copy
+from decimal import Decimal, InvalidOperation
 import heapq
 import math
+import re
 import time
 from typing import Any, Callable, Mapping, Sequence
 
@@ -2096,29 +2098,302 @@ _CHAIN_LABELS: frozenset[str] = frozenset(
 )
 
 
-def estimate_bag_fill_pct(frame: np.ndarray | None) -> float:
-    """Estimate pollen bag fill % (0..100) from the top HUD strip inside PINNED_HUD_BAG_GUARD."""
+MIN_AUTO_BUY_AMOUNT = 1
+MAX_AUTO_BUY_AMOUNT = 1_000_000_000_000_000  # 1,000T (1Qa)
+
+_SHORTHAND_SUFFIXES: dict[str, int] = {
+    "": 1,
+    "k": 1_000,
+    "thousand": 1_000,
+    "m": 1_000_000,
+    "mil": 1_000_000,
+    "million": 1_000_000,
+    "b": 1_000_000_000,
+    "bil": 1_000_000_000,
+    "billion": 1_000_000_000,
+    "t": 1_000_000_000_000,
+    "tril": 1_000_000_000_000,
+    "trillion": 1_000_000_000_000,
+    "qa": 1_000_000_000_000_000,
+    "q": 1_000_000_000_000_000,
+    "quad": 1_000_000_000_000_000,
+    "quadrillion": 1_000_000_000_000_000,
+}
+
+_COMMA_GROUP_RE = re.compile(r"^\d{1,3}(?:,\d{3})+(?:\.\d+)?$")
+_PLAIN_NUM_RE = re.compile(r"^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$")
+_AMOUNT_SPLIT_RE = re.compile(
+    r"^\s*([+-]?(?:\d{1,3}(?:,\d{3})+|\d+(?:_\d+)*)(?:\.\d*)?(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)\s*([a-zA-Z]*)\s*$"
+)
+
+
+def parse_shorthand_amount(
+    raw: Any,
+    *,
+    min_value: int = MIN_AUTO_BUY_AMOUNT,
+    max_value: int = MAX_AUTO_BUY_AMOUNT,
+) -> int:
+    """Parse exact positive integer amounts including shorthand suffixes (e.g. '1T', '1.25M')."""
+    if isinstance(raw, bool) or raw is None:
+        raise ValueError(f"Invalid treat amount: {raw!r}")
+    if isinstance(raw, int):
+        val = raw
+        if val < min_value or val > max_value:
+            raise ValueError(f"Amount {val} out of range [{min_value}, {max_value}].")
+        return val
+    if isinstance(raw, float):
+        if not math.isfinite(raw):
+            raise ValueError(f"Non-finite amount: {raw!r}")
+        dec = Decimal(str(raw))
+        if dec != dec.to_integral_value():
+            raise ValueError(f"Amount must be a whole number, got {raw!r}")
+        val = int(dec)
+        if val < min_value or val > max_value:
+            raise ValueError(f"Amount {val} out of range [{min_value}, {max_value}].")
+        return val
+
+    text = str(raw).strip()
+    if not text:
+        raise ValueError("Amount must not be empty.")
+    if text.startswith("-"):
+        raise ValueError(f"Amount must be positive, got {raw!r}")
+
+    match = _AMOUNT_SPLIT_RE.match(text)
+    if not match:
+        raise ValueError(f"Invalid shorthand amount format: {raw!r}")
+    num_str, suffix_raw = match.group(1), match.group(2)
+    if num_str.startswith("+"):
+        num_str = num_str[1:]
+    if "," in num_str and not _COMMA_GROUP_RE.match(num_str):
+        raise ValueError(f"Invalid comma grouping in amount: {raw!r}")
+    cleaned = num_str.replace(",", "").replace("_", "")
+    if not _PLAIN_NUM_RE.match(cleaned):
+        raise ValueError(f"Invalid numeric amount: {raw!r}")
+
+    suffix = suffix_raw.strip().lower()
+    if suffix not in _SHORTHAND_SUFFIXES:
+        raise ValueError(f"Unsupported amount suffix '{suffix_raw}' in {raw!r}")
+
+    try:
+        dec_val = Decimal(cleaned) * Decimal(_SHORTHAND_SUFFIXES[suffix])
+    except InvalidOperation as exc:
+        raise ValueError(f"Invalid numeric amount: {raw!r}") from exc
+    if not dec_val.is_finite():
+        raise ValueError(f"Amount must be finite, got {raw!r}")
+    if dec_val != dec_val.to_integral_value():
+        raise ValueError(f"Amount must resolve to a whole number, got {raw!r}")
+    val = int(dec_val)
+    if val < min_value or val > max_value:
+        raise ValueError(f"Amount {val:,} out of range [{min_value:,}, {max_value:,}].")
+    return val
+
+
+def format_shorthand_amount(value: int) -> str:
+    """Format an integer amount concisely (e.g. 1_000_000_000_000 -> '1T')."""
+    v = int(value)
+    for unit, scale in (("Qa", 10**15), ("T", 10**12), ("B", 10**9), ("M", 10**6), ("k", 10**3)):
+        if v >= scale:
+            if v % scale == 0:
+                return f"{v // scale}{unit}"
+            scaled = Decimal(v) / Decimal(scale)
+            formatted = f"{scaled:.2f}".rstrip("0").rstrip(".")
+            if Decimal(formatted) * Decimal(scale) == Decimal(v):
+                return f"{formatted}{unit}"
+    return f"{v:,}"
+
+
+def read_backpack_status(frame: np.ndarray | None, threshold_pct: float = 95.0) -> dict[str, Any]:
+    """Read backpack pollen fill % and crimson-full bar state across DPI scales.
+
+    Bridges white digit text (e.g. '450,000 / 450,000') with horizontal MORPH_CLOSE
+    and ignores green health bar rows inside the top HUD region.
+    """
     if frame is None or not isinstance(frame, np.ndarray) or frame.ndim != 3 or frame.shape[2] != 3:
-        return 0.0
+        return {
+            "fill_pct": 0.0,
+            "is_full": False,
+            "is_red_full_bar": False,
+            "bar_detected": False,
+            "vision_ok": False,
+        }
     h, w = frame.shape[:2]
     if h < 40 or w < 80:
-        return 0.0
-    x1 = max(0, int(round(w * PINNED_HUD_BAG_GUARD["x_min"])))
-    x2 = min(w, int(round(w * PINNED_HUD_BAG_GUARD["x_max"])))
-    y1 = max(0, int(round(h * 0.01)))
-    y2 = min(h, int(round(h * 0.06)))
-    if x2 <= x1 + 4 or y2 <= y1 + 2:
-        return 0.0
+        return {
+            "fill_pct": 0.0,
+            "is_full": False,
+            "is_red_full_bar": False,
+            "bar_detected": False,
+            "vision_ok": False,
+        }
+
+    x1 = max(0, int(round(w * 0.24)))
+    x2 = min(w, int(round(w * 0.76)))
+    y1 = max(0, int(round(h * 0.008)))
+    y2 = min(h, int(round(h * 0.090)))
+    if x2 <= x1 + 8 or y2 <= y1 + 4:
+        return {
+            "fill_pct": 0.0,
+            "is_full": False,
+            "is_red_full_bar": False,
+            "bar_detected": False,
+            "vision_ok": False,
+        }
 
     strip = frame[y1:y2, x1:x2]
     hsv = cv2.cvtColor(strip, cv2.COLOR_BGR2HSV)
-    warm_a = cv2.inRange(hsv, np.array((0, 90, 120), np.uint8), np.array((38, 255, 255), np.uint8))
-    warm_b = cv2.inRange(hsv, np.array((165, 90, 120), np.uint8), np.array((180, 255, 255), np.uint8))
-    mask = cv2.bitwise_or(warm_a, warm_b)
-    col_frac = np.mean(mask > 0, axis=0)
-    filled_cols = np.count_nonzero(col_frac >= 0.30)
-    pct = (float(filled_cols) / float(max(1, mask.shape[1]))) * 100.0
-    return round(max(0.0, min(100.0, pct)), 1)
+
+    # Mask out green health bar rows so only the pollen meter is measured.
+    green_hp = cv2.inRange(hsv, np.array((40, 80, 80), np.uint8), np.array((88, 255, 255), np.uint8))
+    green_row_frac = np.mean(green_hp > 0, axis=1)
+    pollen_rows = np.where(green_row_frac < 0.20)[0]
+    if pollen_rows.size < 2:
+        pollen_rows = np.arange(strip.shape[0])
+    # Restrict to the upper pollen band if separated from HP row.
+    top_end = int(pollen_rows[-1]) + 1
+    pollen_hsv = hsv[pollen_rows[: max(2, min(len(pollen_rows), max(4, top_end // 2 + 2)))], :, :]
+
+    warm_a = cv2.inRange(pollen_hsv, np.array((0, 90, 120), np.uint8), np.array((38, 255, 255), np.uint8))
+    warm_b = cv2.inRange(pollen_hsv, np.array((165, 90, 120), np.uint8), np.array((180, 255, 255), np.uint8))
+    warm_mask = cv2.bitwise_or(warm_a, warm_b)
+
+    red_a = cv2.inRange(pollen_hsv, np.array((0, 130, 120), np.uint8), np.array((14, 255, 255), np.uint8))
+    red_b = cv2.inRange(pollen_hsv, np.array((166, 130, 120), np.uint8), np.array((180, 255, 255), np.uint8))
+    red_mask = cv2.bitwise_or(red_a, red_b)
+
+    # Bridge white overlaid digit text horizontally so numerals do not puncture fill%.
+    kw = max(5, min(21, int(round(warm_mask.shape[1] * 0.04)) | 1))
+    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (kw, 1))
+    bridged = cv2.morphologyEx(warm_mask, cv2.MORPH_CLOSE, kernel)
+
+    col_frac = np.mean(bridged > 0, axis=0)
+    # Trim empty side margins inside the wider 0.24..0.76 search ROI when bar edges are visible.
+    active_cols = np.where(col_frac >= 0.25)[0]
+    inner_x1 = max(0, int(round(w * PINNED_HUD_BAG_GUARD["x_min"])) - x1)
+    inner_x2 = min(strip.shape[1], int(round(w * PINNED_HUD_BAG_GUARD["x_max"])) - x1)
+    bar_span = max(1, inner_x2 - inner_x1)
+
+    inner_col_frac = col_frac[inner_x1:inner_x2] if inner_x2 > inner_x1 else col_frac
+    filled_cols = int(np.count_nonzero(inner_col_frac >= 0.25))
+    fill_pct = round(max(0.0, min(100.0, (float(filled_cols) / float(bar_span)) * 100.0)), 1)
+
+    # If the bar starts/ends outside the inner pinned guard (non-16:9), use outer span.
+    if active_cols.size > 0 and fill_pct >= 98.0:
+        outer_pct = (float(active_cols.size) / float(max(1, strip.shape[1]))) * 100.0
+        fill_pct = max(fill_pct, round(min(100.0, outer_pct), 1))
+
+    red_col_frac = np.mean(red_mask[:, inner_x1:inner_x2] > 0, axis=0) if inner_x2 > inner_x1 else np.mean(red_mask > 0, axis=0)
+    red_frac = float(np.mean(red_col_frac >= 0.25)) if red_col_frac.size > 0 else 0.0
+    is_red_full = red_frac >= 0.72
+    if is_red_full:
+        fill_pct = max(fill_pct, 100.0)
+
+    bar_detected = bool(filled_cols >= max(4, int(bar_span * 0.03)) or is_red_full)
+    thresh = max(1.0, min(100.0, float(threshold_pct)))
+    is_full = bool(is_red_full or fill_pct >= thresh)
+    return {
+        "fill_pct": fill_pct,
+        "is_full": is_full,
+        "is_red_full_bar": is_red_full,
+        "bar_detected": bar_detected,
+        "vision_ok": True,
+    }
+
+
+def detect_backpack_full_fast(frame: np.ndarray | None, threshold_pct: float = 95.0) -> bool:
+    """Fast backpack-full check returning True when pollen fill >= threshold or crimson bar is visible."""
+    return bool(read_backpack_status(frame, threshold_pct=threshold_pct)["is_full"])
+
+
+def estimate_bag_fill_pct(frame: np.ndarray | None) -> float:
+    """Estimate pollen bag fill % (0..100) from the top HUD strip."""
+    return float(read_backpack_status(frame)["fill_pct"])
+
+
+def read_hive_screen_state(
+    frame: np.ndarray | None,
+    configured_bee_count: int = 45,
+    primary_field: str = "Pine Tree",
+) -> dict[str, Any]:
+    """Inspect frame for visible hive honeycomb cell grid and bee count estimate."""
+    cfg_bees = max(0, min(50, int(configured_bee_count)))
+    if frame is None or not isinstance(frame, np.ndarray) or frame.ndim != 3 or frame.shape[2] != 3:
+        return {
+            "hive_visible": False,
+            "detected_bee_cells": 0,
+            "confidence": 0.0,
+            "vision_ok": False,
+            "zone": "unknown",
+            "suggested_bee_count": cfg_bees,
+        }
+    h, w = frame.shape[:2]
+    if h < 80 or w < 120:
+        return {
+            "hive_visible": False,
+            "detected_bee_cells": 0,
+            "confidence": 0.0,
+            "vision_ok": False,
+            "zone": "unknown",
+            "suggested_bee_count": cfg_bees,
+        }
+
+    loc = detect_screen_location(frame, primary_field=primary_field)
+    zone = str(loc.get("zone", "unknown"))
+
+    rx1, rx2 = int(round(w * 0.15)), int(round(w * 0.85))
+    ry1, ry2 = int(round(h * 0.18)), int(round(h * 0.78))
+    roi = frame[ry1:ry2, rx1:rx2]
+    hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
+    # Honeycomb amber/gold cell mask (rejecting pale field flowers).
+    amber = cv2.inRange(hsv, np.array((16, 125, 130), np.uint8), np.array((32, 255, 255), np.uint8))
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+    cleaned = cv2.morphologyEx(amber, cv2.MORPH_OPEN, kernel)
+    contours, _ = cv2.findContours(cleaned, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+
+    roi_area = float(max(1, roi.shape[0] * roi.shape[1]))
+    min_cell = roi_area * 0.0012
+    max_cell = roi_area * 0.045
+    cells = 0
+    for cnt in contours:
+        area = float(cv2.contourArea(cnt))
+        if area < min_cell or area > max_cell:
+            continue
+        _x, _y, cw, ch = cv2.boundingRect(cnt)
+        if ch <= 0:
+            continue
+        aspect = float(cw) / float(ch)
+        if 0.60 <= aspect <= 1.55:
+            cells += 1
+
+    hive_visible = bool(zone == "hive_hub" and cells >= 5)
+    confidence = round(min(1.0, float(cells) / 25.0), 2) if hive_visible else 0.0
+    suggested = min(50, max(5, cells)) if hive_visible else cfg_bees
+    return {
+        "hive_visible": hive_visible,
+        "detected_bee_cells": min(50, cells),
+        "confidence": confidence,
+        "vision_ok": True,
+        "zone": zone,
+        "suggested_bee_count": suggested,
+    }
+
+
+def reconcile_bee_count(
+    configured_bee_count: int,
+    detected_cells: int,
+    zone: str,
+    primary_field: str = "Pine Tree",
+    confirm_streak: int = 0,
+) -> tuple[int, str]:
+    """Adjust effective bee count only after stable hive-screen confirmation."""
+    del primary_field
+    cfg_bees = max(0, min(50, int(configured_bee_count)))
+    det = max(0, min(50, int(detected_cells)))
+    if str(zone or "").strip().lower() == "hive_hub" and confirm_streak >= 3 and 5 <= det <= 50:
+        if det != cfg_bees:
+            return det, f"hive_screen_adjusted:{cfg_bees}->{det}"
+        return cfg_bees, "hive_screen_confirmed"
+    return cfg_bees, "configured"
+
 
 
 def build_vision_health(
@@ -2905,12 +3180,22 @@ def detect_sprinkler_state(
     }
 
 
+def normalize_return_mode(mode: Any) -> tuple[str, bool]:
+    """Normalize convert_return_mode, coercing legacy 'reset' to safe 'cannon' (no-reset)."""
+    raw = str(mode or "cannon").strip().lower()
+    if raw == "walk":
+        return "walk", False
+    if raw == "reset":
+        return "cannon", True
+    return "cannon", False
+
+
 def plan_field_travel_legs(
     hive_slot: int,
     target_field: str,
     effective_movespeed: float = 28.0,
 ) -> list[dict[str, Any]]:
-    """Build structured timed movement legs from hive_slot (1..6) to target_field."""
+    """Build structured Nacho-style set path legs from hive_slot (1..6) to target_field."""
     slot = max(1, min(6, int(hive_slot)))
     eff_spd = max(10.0, float(effective_movespeed))
     scale = 28.0 / eff_spd
@@ -2949,8 +3234,10 @@ def plan_field_travel_legs(
             },
         ]
 
+    # Nacho-style 6-leg Red Cannon + Glider set path for mid/endgame fields (including Pine Tree).
     glide = _CANNON_GLIDE_FIELDS.get(field_key, _CANNON_GLIDE_FIELDS["pine tree"])
     cannon_walk_sec = (slot * 0.52 + 1.1) * scale
+    cam_taps = [{"key": ".", "ms": 45}] if field_key in _EAST_FIELDS else []
     return [
         {
             "move_keys": ["w"],
@@ -2965,6 +3252,14 @@ def plan_field_travel_legs(
             "tap_keys": [{"key": "Space", "ms": 80}],
             "label": "walk_to_red_cannon",
             "mode": "walk",
+        },
+        {
+            "move_keys": ["w"],
+            "duration_sec": round(0.35 * scale, 3),
+            "tap_keys": cam_taps,
+            "camera_taps": cam_taps,
+            "label": "align_red_cannon_pad",
+            "mode": "align",
         },
         {
             "move_keys": [],
@@ -2993,53 +3288,28 @@ def plan_field_travel_legs(
 def plan_return_to_hive_legs(
     target_field: str,
     hive_slot: int,
-    mode: str = "reset",
+    mode: str = "cannon",
     effective_movespeed: float = 28.0,
 ) -> list[dict[str, Any]]:
-    """Build timed return-to-hive legs for either 'reset' (fastest) or 'walk' (no-reset)."""
+    """Build strict no-reset return-to-hive legs (straight back -> align -> turn 180 -> cannon -> hive).
+
+    CRITICAL: Never emits Escape/r/Return character reset in any mode, because resetting
+    inside a field discards all collected pollen. Legacy mode='reset' is coerced to 'cannon'.
+    """
     slot = max(1, min(6, int(hive_slot)))
     eff_spd = max(10.0, float(effective_movespeed))
     scale = 28.0 / eff_spd
-    mode_norm = "walk" if str(mode or "reset").strip().lower() == "walk" else "reset"
+    mode_norm, _coerced = normalize_return_mode(mode)
     field_key = str(target_field or "Pine Tree").strip().lower()
     slug = field_key.replace(" ", "_")
 
-    if mode_norm == "reset":
-        return [
-            {
-                "move_keys": [],
-                "duration_sec": 0.8,
-                "tap_keys": [
-                    {"key": "Escape", "ms": 60},
-                    {"key": "r", "ms": 60},
-                    {"key": "Return", "ms": 60},
-                ],
-                "label": "reset_character",
-                "mode": "reset",
-            },
-            {
-                "move_keys": [],
-                "duration_sec": 4.2,
-                "tap_keys": [],
-                "label": "respawn_wait",
-                "mode": "reset",
-            },
-            {
-                "move_keys": ["s"],
-                "duration_sec": round(0.45 * scale, 3),
-                "tap_keys": [],
-                "label": "nudge_to_hive_pad",
-                "mode": "walk",
-            },
-        ]
-
-    base_south = 2.0 if field_key in _STARTER_GROUND_FIELDS else 3.4
+    base_south = 2.0 if field_key in _STARTER_GROUND_FIELDS else 3.2
     legs: list[dict[str, Any]] = [
         {
             "move_keys": ["s"],
             "duration_sec": round(base_south * scale, 3),
             "tap_keys": [],
-            "label": f"walk_south_from_{slug}",
+            "label": f"walk_straight_back_from_{slug}",
             "mode": "walk",
         }
     ]
@@ -3047,20 +3317,56 @@ def plan_return_to_hive_legs(
         legs.append(
             {
                 "move_keys": ["d"],
-                "duration_sec": round(2.2 * scale, 3),
+                "duration_sec": round(2.1 * scale, 3),
                 "tap_keys": [],
-                "label": "return_east_to_hive_row",
-                "mode": "walk",
+                "label": f"align_return_cannon_{slug}" if mode_norm == "cannon" else "return_east_to_hive_row",
+                "mode": "align",
             }
         )
     elif field_key in _EAST_FIELDS:
         legs.append(
             {
                 "move_keys": ["a"],
-                "duration_sec": round(2.2 * scale, 3),
+                "duration_sec": round(2.1 * scale, 3),
                 "tap_keys": [],
-                "label": "return_west_to_hive_row",
-                "mode": "walk",
+                "label": f"align_return_cannon_{slug}" if mode_norm == "cannon" else "return_west_to_hive_row",
+                "mode": "align",
+            }
+        )
+    else:
+        legs.append(
+            {
+                "move_keys": ["s"],
+                "duration_sec": round(0.8 * scale, 3),
+                "tap_keys": [],
+                "label": f"align_return_cannon_{slug}" if mode_norm == "cannon" else "align_hive_row",
+                "mode": "align",
+            }
+        )
+
+    turn_180_taps = [{"key": ",", "ms": 45}, {"key": ",", "ms": 45}, {"key": ",", "ms": 45}, {"key": ",", "ms": 45}]
+    legs.append(
+        {
+            "move_keys": [],
+            "duration_sec": 0.45,
+            "tap_keys": turn_180_taps,
+            "label": "turn_around_180",
+            "mode": "turn",
+        }
+    )
+
+    if mode_norm == "cannon":
+        legs.append(
+            {
+                "move_keys": [],
+                "duration_sec": round(1.8 * scale, 3),
+                "tap_keys": [
+                    {"key": "e", "ms": 90},
+                    {"key": "Space", "ms": 70},
+                    {"key": "Space", "ms": 70},
+                ],
+                "label": "use_cannon_return_to_hive",
+                "mode": "cannon",
             }
         )
 
@@ -3097,30 +3403,28 @@ def plan_return_to_hive_legs(
 
 
 def plan_auto_buy_treats(
-    amount: int,
+    amount: Any,
     walk_from_hive: bool = True,
     feed_after: bool = False,
     treat_name: str = "Treat",
     hive_slot: int = 1,
     effective_movespeed: float = 28.0,
 ) -> dict[str, Any]:
-    """Build a custom Auto-Buy Treats plan supporting any amount 1..10,000,000."""
+    """Build a custom Auto-Buy Treats plan supporting shorthand inputs up to 1,000T (1Qa)."""
     treat_clean = str(treat_name or "Treat").strip() or "Treat"
     slot = max(1, min(6, int(hive_slot)))
     eff_spd = max(10.0, float(effective_movespeed))
     scale = 28.0 / eff_spd
 
     try:
-        qty = int(amount)
-    except (TypeError, ValueError):
-        qty = 0
-
-    if qty < 1 or qty > 10_000_000:
+        qty = parse_shorthand_amount(amount, min_value=MIN_AUTO_BUY_AMOUNT, max_value=MAX_AUTO_BUY_AMOUNT)
+    except ValueError as exc:
         return {
             "ok": False,
-            "error": f"Treat amount must be between 1 and 10,000,000 (got {amount}).",
+            "error": str(exc),
             "treat_name": treat_clean,
-            "amount": max(0, min(10_000_000, qty)),
+            "amount": 0,
+            "amount_formatted": "0",
             "walk_from_hive": bool(walk_from_hive),
             "feed_after": bool(feed_after),
             "total_honey_cost": 0,
@@ -3131,6 +3435,7 @@ def plan_auto_buy_treats(
             "steps": [],
         }
 
+    qty_fmt = format_shorthand_amount(qty)
     unit_cost = 10_000 if treat_clean.lower() == "treat" else 0
     total_honey_cost = qty * unit_cost
 
@@ -3167,7 +3472,7 @@ def plan_auto_buy_treats(
     digit_taps = [{"key": ch, "ms": 50} for ch in str(qty)]
     tap_keys = list(digit_taps) + [{"key": "Escape", "ms": 60}]
 
-    feed_plan = plan_auto_feed(treat_clean, qty, grid_view=True) if feed_after else None
+    feed_plan = plan_auto_feed(treat_clean, min(10_000, qty), grid_view=True) if feed_after else None
 
     steps: list[dict[str, Any]] = []
     if walk_from_hive:
@@ -3196,8 +3501,9 @@ def plan_auto_buy_treats(
             {
                 "step": "type_amount",
                 "amount": qty,
+                "amount_formatted": qty_fmt,
                 "tap_keys": digit_taps,
-                "description": f"Type custom quantity '{qty}'.",
+                "description": f"Type custom quantity '{qty}' ({qty_fmt}).",
             },
             {
                 "step": "click_buy",
@@ -3225,6 +3531,7 @@ def plan_auto_buy_treats(
         "ok": True,
         "treat_name": treat_clean,
         "amount": qty,
+        "amount_formatted": qty_fmt,
         "walk_from_hive": bool(walk_from_hive),
         "feed_after": bool(feed_after),
         "total_honey_cost": total_honey_cost,
@@ -3242,8 +3549,9 @@ class MacroCycleController:
     def __init__(self, ai_gather: AIGatherController) -> None:
         self.ai_gather = ai_gather
         self.hive_slot: int = 1
-        self.convert_return_mode: str = "reset"
-        self.gather_mins: int = 10
+        self.convert_return_mode: str = "cannon"
+        self.gather_secs: int = 5
+        self.gather_mins: int = 1
         self.sprinkler_type: str = "auto"
         self.left_click_mode: str = "hold_reengage"
 
@@ -3254,6 +3562,10 @@ class MacroCycleController:
 
         self.phase: str = "idle"
         self._prev_state: str = "idle"
+        self._paused_at: float | None = None
+        self._claim_hive_attempted: bool = False
+        self._route_checked_in_orient: bool = False
+        self.pending_logs: list[str] = []
         self.last_location: dict[str, Any] = detect_screen_location(None)
         self.last_sprinkler_state: dict[str, Any] = detect_sprinkler_state(None)
         self.last_buy_treats_plan: dict[str, Any] | None = None
@@ -3282,6 +3594,21 @@ class MacroCycleController:
         self._buy_interact_at: float = 0.0
         self._last_auto_buy_at: float = -1e9
 
+    def record_log(self, msg: str) -> None:
+        text = str(msg or "").strip()
+        if not text:
+            return
+        self.pending_logs.append(text)
+        if len(self.pending_logs) > 64:
+            self.pending_logs = self.pending_logs[-64:]
+
+    def pop_pending_logs(self) -> list[str]:
+        if not self.pending_logs:
+            return []
+        out = list(self.pending_logs)
+        self.pending_logs.clear()
+        return out
+
     def update_from_config(self, cfg: Mapping[str, Any]) -> None:
         if not isinstance(cfg, Mapping):
             return
@@ -3295,13 +3622,32 @@ class MacroCycleController:
             except (TypeError, ValueError):
                 self.hive_slot = 1
         if "convert_return_mode" in automation:
-            rm = str(automation["convert_return_mode"] or "reset").strip().lower()
-            self.convert_return_mode = rm if rm in ("reset", "walk") else "reset"
-        if "gather_mins" in automation:
+            rm, coerced = normalize_return_mode(automation["convert_return_mode"])
+            self.convert_return_mode = rm
+            if coerced:
+                self.record_log(
+                    "[no-reset-guard] Coerced legacy convert_return_mode='reset' to 'cannon' (never resets in field)."
+                )
+        if "gather_secs" in automation and automation["gather_secs"] is not None:
             try:
-                self.gather_mins = max(1, min(60, int(automation["gather_mins"])))
+                self.gather_secs = max(1, min(86400, int(automation["gather_secs"])))
             except (TypeError, ValueError):
-                self.gather_mins = 10
+                self.gather_secs = 5
+            self.gather_mins = max(1, int(round(self.gather_secs / 60.0)))
+        elif "gather_time_sec" in automation and automation["gather_time_sec"] is not None:
+            try:
+                self.gather_secs = max(1, min(86400, int(automation["gather_time_sec"])))
+            except (TypeError, ValueError):
+                self.gather_secs = 5
+            self.gather_mins = max(1, int(round(self.gather_secs / 60.0)))
+        elif "gather_mins" in automation and automation["gather_mins"] is not None:
+            try:
+                mins = int(automation["gather_mins"])
+            except (TypeError, ValueError):
+                mins = 0
+            if mins > 0:
+                self.gather_secs = max(1, min(86400, mins * 60))
+                self.gather_mins = max(1, min(60, mins))
         if "sprinkler_type" in automation:
             st = str(automation["sprinkler_type"] or "auto").strip().lower()
             self.sprinkler_type = st if st in ("auto", *SPRINKLER_REQUIRED_COUNTS) else "auto"
@@ -3313,29 +3659,68 @@ class MacroCycleController:
             self.auto_buy_treats_enabled = bool(tools["auto_buy_treats_enabled"])
         if "auto_buy_treats_amount" in tools:
             try:
-                self.auto_buy_treats_amount = max(1, min(10_000_000, int(tools["auto_buy_treats_amount"])))
-            except (TypeError, ValueError):
+                self.auto_buy_treats_amount = parse_shorthand_amount(
+                    tools["auto_buy_treats_amount"],
+                    min_value=MIN_AUTO_BUY_AMOUNT,
+                    max_value=MAX_AUTO_BUY_AMOUNT,
+                )
+            except ValueError:
                 self.auto_buy_treats_amount = 1000
         if "auto_buy_treats_walk" in tools:
             self.auto_buy_treats_walk = bool(tools["auto_buy_treats_walk"])
         if "auto_buy_treats_feed_after" in tools:
             self.auto_buy_treats_feed_after = bool(tools["auto_buy_treats_feed_after"])
 
-    def notify_state(self, state: str) -> None:
+    def _hard_reset_cycle(self) -> None:
+        self.phase = "idle"
+        self._paused_at = None
+        self._claim_hive_attempted = False
+        self._route_checked_in_orient = False
+        self._active_legs = []
+        self._leg_index = 0
+        self._leg_taps_sent = False
+        self._in_field_confirm = 0
+        self._gather_elapsed_sec = 0.0
+        self._empty_bag_at = None
+        self._make_honey_e_sent = False
+        self._active_buy_plan = None
+        self._buy_stage = "idle"
+
+    def notify_state(self, state: str, *, now: float | None = None) -> None:
+        ts = time.monotonic() if now is None else float(now)
         norm = str(state or "idle").strip().lower()
-        if norm != "running":
-            self.phase = "idle"
-            self._active_legs = []
-            self._leg_index = 0
-            self._leg_taps_sent = False
-            self._in_field_confirm = 0
-            self._gather_elapsed_sec = 0.0
-            self._empty_bag_at = None
-            self._make_honey_e_sent = False
-            self._active_buy_plan = None
-            self._buy_stage = "idle"
-        elif self._prev_state != "running":
-            self.phase = "orient"
+        if norm in ("idle", "emergency_stopped", "stopped"):
+            self._hard_reset_cycle()
+        elif norm in ("paused", "paused_focus_loss"):
+            # Suspend in-place so Alt-Tab / temporary pause does not restart calibration.
+            if self._paused_at is None:
+                self._paused_at = ts
+        elif norm == "running":
+            if self._prev_state in ("paused", "paused_focus_loss") and self._paused_at is not None:
+                pause_dur = max(0.0, ts - self._paused_at)
+                if self._leg_started_at > 0.0:
+                    self._leg_started_at += pause_dur
+                if self._travel_started_at > 0.0:
+                    self._travel_started_at += pause_dur
+                if self._gather_started_at > 0.0:
+                    self._gather_started_at += pause_dur
+                if self._make_honey_started_at > 0.0:
+                    self._make_honey_started_at += pause_dur
+                if self._empty_bag_at is not None:
+                    self._empty_bag_at += pause_dur
+                if self._sprinkler_last_check_at > 0.0:
+                    self._sprinkler_last_check_at += pause_dur
+                if self._sprinkler_last_tap_at > -1e8:
+                    self._sprinkler_last_tap_at += pause_dur
+                if self._buy_interact_at > 0.0:
+                    self._buy_interact_at += pause_dur
+                self._paused_at = None
+                if self.phase == "idle":
+                    self.phase = "orient"
+            elif self._prev_state != "running" or self.phase == "idle":
+                self._claim_hive_attempted = False
+                self._route_checked_in_orient = False
+                self.phase = "orient"
         self._prev_state = norm
 
     def queue_buy_treats(self, plan: dict[str, Any]) -> None:
@@ -3467,6 +3852,7 @@ class MacroCycleController:
         base_movespeed: float = 28.0,
         effective_movespeed: float = 28.0,
         primary_field: str = "Pine Tree",
+        bee_count: int = 45,
         now: float | None = None,
         precomputed_location: dict[str, Any] | None = None,
         precomputed_sprinkler: dict[str, Any] | None = None,
@@ -3488,7 +3874,7 @@ class MacroCycleController:
         zone = str(self.last_location.get("zone", "unknown"))
         e_kind = str(self.last_location.get("e_prompt_kind", "none"))
 
-        self.notify_state(norm_state)
+        self.notify_state(norm_state, now=ts)
         self.ai_gather.notify_state(norm_state)
 
         if norm_state != "running":
@@ -3500,16 +3886,38 @@ class MacroCycleController:
                 effective_movespeed=effective_movespeed,
                 now=ts,
             )
-            guidance["macro_phase"] = "idle"
+            guidance["macro_phase"] = self.phase if norm_state in ("paused", "paused_focus_loss") else "idle"
             guidance["player_zone"] = zone
             guidance["sprinkler_detected"] = bool(self.last_sprinkler_state.get("detected_in_hotbar", False))
-            guidance["suppress_gather_click"] = False
+            guidance["suppress_gather_click"] = norm_state in ("paused", "paused_focus_loss")
             guidance["click_actions"] = []
             self.ai_gather.last_guidance = guidance
             return guidance
 
-        # Stage 1: Orient immediately on running start
+        # Stage 1: Orient immediately on running start (one-shot route & hive-claim checks).
+        active_field = str(primary_field or "Pine Tree")
         if self.phase == "orient":
+            if not self._route_checked_in_orient:
+                self._route_checked_in_orient = True
+                route_chk = plan_field_route("Hive", active_field, int(bee_count))
+                if not route_chk.get("reachable", True):
+                    fallback_field = "Blue Flower"
+                    self.record_log(
+                        f"[route-guard] Field '{active_field}' requires more bees than {bee_count}; routing to '{fallback_field}'."
+                    )
+                    active_field = fallback_field
+            if e_kind == "claim_hive" and not self._claim_hive_attempted:
+                self._claim_hive_attempted = True
+                guidance = self._base_guidance(
+                    action_step="macro_orient:claim_hive",
+                    move_keys=[],
+                    tap_keys=[{"key": "e", "ms": 80}],
+                    bag_fill_pct=bag_pct,
+                    base_movespeed=base_movespeed,
+                    effective_movespeed=effective_movespeed,
+                )
+                self.ai_gather.last_guidance = guidance
+                return guidance
             if self._queued_buy_treats is not None:
                 self._enter_buy_treats(effective_movespeed, ts)
             elif zone == "in_field" and bag_pct < float(self.ai_gather.backpack_convert_pct):
@@ -3520,7 +3928,7 @@ class MacroCycleController:
             elif bag_pct >= float(self.ai_gather.backpack_convert_pct) and zone == "hive_hub":
                 self._enter_make_honey(ts)
             elif zone == "hive_hub":
-                self._enter_travel(primary_field, effective_movespeed, ts)
+                self._enter_travel(active_field, effective_movespeed, ts)
             else:
                 # Unknown/synthetic frame fallback so headless tests gather without stalling in travel.
                 if self.ai_gather.auto_sprinkler:
@@ -3533,7 +3941,7 @@ class MacroCycleController:
         # Stage 2: Travel to field
         if self.phase == "travel_to_field":
             move_keys, tap_keys, leg_label, done = self._advance_leg(ts)
-            field_key = str(primary_field or "Pine Tree").strip().lower()
+            field_key = active_field.strip().lower()
             min_launch = 0.8 if field_key in _STARTER_GROUND_FIELDS else 2.0
             if (ts - self._travel_started_at) >= min_launch and zone == "in_field":
                 self._in_field_confirm += 1
@@ -3601,7 +4009,7 @@ class MacroCycleController:
         if self.phase == "gather":
             self._gather_elapsed_sec = max(0.0, ts - self._gather_started_at)
             bag_trigger = self.ai_gather.auto_convert_bag and bag_pct >= float(self.ai_gather.backpack_convert_pct)
-            time_trigger = self.ai_gather.auto_convert_bag and self._gather_elapsed_sec >= float(self.gather_mins) * 60.0
+            time_trigger = self.ai_gather.auto_convert_bag and self._gather_elapsed_sec >= float(self.gather_secs)
 
             if bag_trigger or time_trigger:
                 mc = self.ai_gather.hotbar_toys.get("micro_converter", {})
@@ -3624,7 +4032,7 @@ class MacroCycleController:
                     self.ai_gather.last_guidance = guidance
                     return guidance
 
-                self._enter_return(primary_field, effective_movespeed, ts)
+                self._enter_return(active_field, effective_movespeed, ts)
                 guidance = self._base_guidance(
                     action_step="macro_return:start",
                     move_keys=[],
@@ -3706,7 +4114,7 @@ class MacroCycleController:
             self.ai_gather.last_guidance = guidance
             return guidance
 
-        # Stage 5: Return to hive
+        # Stage 5: Return to hive (strictly no-reset cannon/walk return)
         if self.phase == "return_to_hive":
             if e_kind == "make_honey":
                 self._enter_make_honey(ts)
@@ -3754,7 +4162,7 @@ class MacroCycleController:
                     if should_buy:
                         self._enter_buy_treats(effective_movespeed, ts)
                     else:
-                        self._enter_travel(primary_field, effective_movespeed, ts)
+                        self._enter_travel(active_field, effective_movespeed, ts)
             guidance = self._base_guidance(
                 action_step=action_step,
                 move_keys=[],
@@ -3770,7 +4178,7 @@ class MacroCycleController:
             self.ai_gather.last_guidance = guidance
             return guidance
 
-        # Optional Stage 7: Buy Treats (custom amount 1..10M, one-shot clicks & digits)
+        # Optional Stage 7: Buy Treats (custom shorthand amount up to 1,000T / 1Qa)
         if self.phase == "buy_treats":
             plan = self._active_buy_plan or {}
             if self._buy_stage == "travel":
@@ -3816,7 +4224,7 @@ class MacroCycleController:
             if (ts - self._buy_interact_at) >= 0.5:
                 self._active_buy_plan = None
                 self._buy_stage = "idle"
-                self._enter_travel(primary_field, effective_movespeed, ts)
+                self._enter_travel(active_field, effective_movespeed, ts)
             self.ai_gather.last_guidance = guidance
             return guidance
 
@@ -3843,6 +4251,7 @@ class MacroCycleController:
             "buy_treats_plan": copy.deepcopy(self.last_buy_treats_plan),
             "hive_slot": self.hive_slot,
             "convert_return_mode": self.convert_return_mode,
+            "gather_secs": self.gather_secs,
             "gather_mins": self.gather_mins,
             "sprinkler_type": self.sprinkler_type,
             "left_click_mode": self.left_click_mode,
@@ -3877,6 +4286,14 @@ class GameplayEngine:
         self.task_priority: list[str] = list(VALID_TASKS)
         self.primary_field = "Pine Tree"
         self.bee_count = 45
+        self.effective_bee_count = 45
+        self._hive_bee_confirm_streak = 0
+        self.last_hive_state: dict[str, Any] = read_hive_screen_state(None, self.bee_count, self.primary_field)
+        self.last_backpack_status: dict[str, Any] = read_backpack_status(None)
+        self._vision_lost_active = False
+        self._last_vision_lost_log_ts = -1e9
+        self._pending_logs: list[str] = []
+
         self.pattern_name = "ai_gather"
         self.pattern_width = 5.0
         self.haste_compensation = True
@@ -3902,7 +4319,15 @@ class GameplayEngine:
         )
         self.last_ai_guidance: dict[str, Any] = copy.deepcopy(self.ai_gather.last_guidance)
         self.last_vision_health: dict[str, Any] = build_vision_health()
+        self._last_route_key: tuple[str, int] = (self.primary_field, self.bee_count)
         self.route_preview: dict[str, Any] = plan_field_route("Hive", self.primary_field, self.bee_count)
+        self._last_pattern_key: tuple[str, float, float, float, bool] = (
+            self.pattern_name,
+            self.base_movespeed,
+            self.effective_movespeed,
+            self.pattern_width,
+            self.haste_compensation,
+        )
         self.pattern_preview: dict[str, Any] = compile_gather_pattern(
             self.pattern_name, self.base_movespeed, self.effective_movespeed, self.pattern_width, self.haste_compensation
         )
@@ -3920,6 +4345,57 @@ class GameplayEngine:
         }
         if config:
             self.update_from_config(config)
+
+    def _record_log(self, msg: str) -> None:
+        text = str(msg or "").strip()
+        if not text:
+            return
+        self._pending_logs.append(text)
+        if len(self._pending_logs) > 64:
+            self._pending_logs = self._pending_logs[-64:]
+
+    def pop_pending_logs(self) -> list[str]:
+        out = list(self._pending_logs)
+        self._pending_logs.clear()
+        out.extend(self.macro_cycle.pop_pending_logs())
+        return out
+
+    def handle_vision_lost(
+        self,
+        reason: str,
+        *,
+        state: str = "idle",
+        now: float | None = None,
+    ) -> dict[str, Any]:
+        """Hold zero motion safely and emit rate-limited fallback logs when vision is lost."""
+        ts = time.monotonic() if now is None else float(now)
+        reason_clean = str(reason or "vision_lost").strip()
+        if not self._vision_lost_active or (ts - self._last_vision_lost_log_ts) >= 5.0:
+            self._record_log(f"[vision-fallback] Vision unavailable ({reason_clean}) — holding safe zero-motion.")
+            self._last_vision_lost_log_ts = ts
+        self._vision_lost_active = True
+        self.last_backpack_status = {
+            "fill_pct": self.last_bag_fill_pct,
+            "is_full": False,
+            "is_red_full_bar": False,
+            "bar_detected": False,
+            "vision_ok": False,
+        }
+        guidance = self.macro_cycle._base_guidance(
+            action_step="macro_vision_lost",
+            move_keys=[],
+            tap_keys=[],
+            bag_fill_pct=self.last_bag_fill_pct,
+            base_movespeed=self.base_movespeed,
+            effective_movespeed=self.effective_movespeed,
+            click_actions=[],
+        )
+        guidance["suppress_gather_click"] = True
+        guidance["vision_lost_reason"] = reason_clean
+        guidance["state"] = str(state or "idle").strip().lower()
+        self.last_ai_guidance = guidance
+        self.ai_gather.last_guidance = guidance
+        return guidance
 
     def set_state(self, state: str) -> None:
         self.ai_gather.notify_state(state)
@@ -3959,6 +4435,7 @@ class GameplayEngine:
         self.pattern_width = max(1.0, min(12.0, float(automation.get("pattern_width", preset_meta.get("pattern_width", 5.0)))))
         self.base_movespeed = max(10.0, float(automation.get("move_speed", preset_meta.get("move_speed", 28.0))))
         self.bee_count = max(0, min(50, int(automation.get("bee_count", preset_meta.get("bee_count", 45)))))
+        self.effective_bee_count = self.bee_count
         self.haste_compensation = bool(automation.get("haste_compensation", True))
         self.custom_pattern_dsl = str(automation.get("custom_pattern_dsl", "") or "")
         self.disconnect_grace_sec = max(60, int(safety.get("disconnect_grace_sec", self.disconnect_grace_sec)))
@@ -4015,23 +4492,33 @@ class GameplayEngine:
             self.tools_state["auto_feed"]["grid_view"] = bool(t_cfg.get("auto_feed_grid_view", True))
             self.tools_state["auto_buy_treats"]["enabled"] = bool(t_cfg.get("auto_buy_treats_enabled", False))
             try:
-                buy_amt = int(t_cfg.get("auto_buy_treats_amount", 1000))
-            except (TypeError, ValueError):
+                buy_amt = parse_shorthand_amount(
+                    t_cfg.get("auto_buy_treats_amount", 1000),
+                    min_value=MIN_AUTO_BUY_AMOUNT,
+                    max_value=MAX_AUTO_BUY_AMOUNT,
+                )
+            except ValueError:
                 buy_amt = 1000
-            self.tools_state["auto_buy_treats"]["amount"] = max(1, min(10_000_000, buy_amt))
+            self.tools_state["auto_buy_treats"]["amount"] = buy_amt
             self.tools_state["auto_buy_treats"]["walk_from_hive"] = bool(t_cfg.get("auto_buy_treats_walk", True))
             self.tools_state["auto_buy_treats"]["feed_after"] = bool(t_cfg.get("auto_buy_treats_feed_after", False))
             self.tools_state["memory_match"]["enabled"] = bool(t_cfg.get("memory_match_enabled", True))
 
         self.effective_movespeed = float(self.last_buffs.get("effective_movespeed", self.base_movespeed))
-        self.route_preview = plan_field_route("Hive", self.primary_field, self.bee_count)
-        self.pattern_preview = compile_gather_pattern(
+        route_key = (self.primary_field, self.effective_bee_count)
+        if route_key != self._last_route_key:
+            self._last_route_key = route_key
+            self.route_preview = plan_field_route("Hive", self.primary_field, self.effective_bee_count)
+        pattern_key = (
             self.pattern_name,
             self.base_movespeed,
             self.effective_movespeed,
             self.pattern_width,
             self.haste_compensation,
         )
+        if pattern_key != self._last_pattern_key:
+            self._last_pattern_key = pattern_key
+            self.pattern_preview = compile_gather_pattern(*pattern_key)
 
     def process_frame(
         self,
@@ -4044,6 +4531,10 @@ class GameplayEngine:
         now: float | None = None,
     ) -> None:
         ts = time.monotonic() if now is None else float(now)
+        if frame is not None and self._vision_lost_active:
+            self._vision_lost_active = False
+            self._record_log("[vision-fallback] Vision restored — resuming frame analysis.")
+
         should_cv = force or self._last_cv_ts <= 0.0 or (ts - self._last_cv_ts) >= self.cv_interval_sec
         if should_cv:
             self._last_cv_ts = ts
@@ -4051,18 +4542,39 @@ class GameplayEngine:
             new_eff = float(self.last_buffs["effective_movespeed"])
             if abs(new_eff - self.effective_movespeed) >= 0.01:
                 self.effective_movespeed = new_eff
-                self.pattern_preview = compile_gather_pattern(
+                self._last_pattern_key = (
                     self.pattern_name,
                     self.base_movespeed,
                     self.effective_movespeed,
                     self.pattern_width,
                     self.haste_compensation,
                 )
+                self.pattern_preview = compile_gather_pattern(*self._last_pattern_key)
             self.last_ui_guards = inspect_ui_guards(
                 frame, loading_sec=loading_sec, disconnect_grace_sec=self.disconnect_grace_sec
             )
-            self.last_bag_fill_pct = estimate_bag_fill_pct(frame)
+            self.last_backpack_status = read_backpack_status(
+                frame, threshold_pct=float(self.ai_gather.backpack_convert_pct)
+            )
+            self.last_bag_fill_pct = float(self.last_backpack_status["fill_pct"])
             self._last_location = detect_screen_location(frame, primary_field=self.primary_field)
+            self.last_hive_state = read_hive_screen_state(frame, self.bee_count, self.primary_field)
+            if self.last_hive_state.get("hive_visible"):
+                self._hive_bee_confirm_streak += 1
+            else:
+                self._hive_bee_confirm_streak = 0
+            eff_bees, bee_reason = reconcile_bee_count(
+                self.bee_count,
+                int(self.last_hive_state.get("detected_bee_cells", 0)),
+                str(self.last_hive_state.get("zone", "unknown")),
+                self.primary_field,
+                self._hive_bee_confirm_streak,
+            )
+            if eff_bees != self.effective_bee_count:
+                self.effective_bee_count = eff_bees
+                self._record_log(f"[hive-vision] Updated effective bee count ({bee_reason}).")
+                self._last_route_key = (self.primary_field, self.effective_bee_count)
+                self.route_preview = plan_field_route("Hive", self.primary_field, self.effective_bee_count)
             self._last_sprinkler = detect_sprinkler_state(
                 frame, self.ai_gather.sprinkler_slot, self.macro_cycle.sprinkler_type
             )
@@ -4078,6 +4590,7 @@ class GameplayEngine:
                 base_movespeed=self.base_movespeed,
                 effective_movespeed=self.effective_movespeed,
                 primary_field=self.primary_field,
+                bee_count=self.effective_bee_count,
                 now=ts,
                 precomputed_location=self._last_location,
                 precomputed_sprinkler=self._last_sprinkler,
@@ -4108,7 +4621,7 @@ class GameplayEngine:
         if act == "plan_route":
             start = str(data.get("start", "Hive"))
             target = str(data.get("target_field", data.get("target", self.primary_field)))
-            bees = int(data.get("bee_count", self.bee_count))
+            bees = int(data.get("bee_count", self.effective_bee_count))
             res = plan_field_route(start, target, bees)
             self.route_preview = res
             return {"ok": res["reachable"], "action": act, "result": res}
@@ -4235,6 +4748,9 @@ class GameplayEngine:
             "active_task": self.active_task,
             "task_priority": list(self.task_priority),
             "effective_movespeed": round(float(self.effective_movespeed), 2),
+            "effective_bee_count": self.effective_bee_count,
+            "backpack": copy.deepcopy(self.last_backpack_status),
+            "hive_state": copy.deepcopy(self.last_hive_state),
             "buffs": copy.deepcopy(self.last_buffs),
             "planters": self.planters.export_state(now=now),
             "quests": self.quests.export_state(),
@@ -4249,3 +4765,4 @@ class GameplayEngine:
             "vision_health": copy.deepcopy(self.last_vision_health),
         }
         return snap
+

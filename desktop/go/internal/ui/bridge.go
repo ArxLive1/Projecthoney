@@ -83,6 +83,9 @@ var allowedBridgeRoutes = map[string]map[string]bool{
 	"/api/updates/stage": {
 		http.MethodPost: true,
 	},
+	"/api/updates/apply": {
+		http.MethodPost: true,
+	},
 	"/api/updates/rollback": {
 		http.MethodPost: true,
 	},

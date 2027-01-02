@@ -29,11 +29,38 @@ __credits__ = "ARX"
 _DEFAULT_DPI = 96
 _DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
 _PROCESS_PER_MONITOR_DPI_AWARE = 2
+_PW_RENDERFULLCONTENT = 0x00000002
 _PW_CLIENTONLY_RENDERFULLCONTENT = 0x00000003  # PW_CLIENTONLY | PW_RENDERFULLCONTENT
+_DWMWA_EXTENDED_FRAME_BOUNDS = 9
+_MONITOR_DEFAULTTONEAREST = 2
+_SRCCOPY = 0x00CC0020
 _BLACK_FRAME_THRESHOLD = 2.5
 _MIN_OK_WIDTH = 1280
 _MIN_OK_HEIGHT = 700
 _dpi_initialized = False
+
+_EXCLUDED_PROCESS_NAMES: frozenset[str] = frozenset({
+    "chrome.exe",
+    "msedge.exe",
+    "firefox.exe",
+    "brave.exe",
+    "opera.exe",
+    "operagx.exe",
+    "vivaldi.exe",
+    "arc.exe",
+    "discord.exe",
+    "code.exe",
+    "explorer.exe",
+    "projecthoney-desktop.exe",
+    "projecthoney-desktop-windows-amd64.exe",
+    "projecthoney-vision.exe",
+})
+
+_GENERIC_HOST_PROCESS_NAMES: frozenset[str] = frozenset({
+    "windows10universal.exe",
+    "applicationframehost.exe",
+    "robloxplayerlauncher.exe",
+})
 
 
 @dataclass(slots=True)
@@ -273,6 +300,172 @@ class _Win32Rect(ctypes.Structure):
     ]
 
 
+class _Win32MonitorInfo(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", ctypes.c_uint32),
+        ("rcMonitor", _Win32Rect),
+        ("rcWork", _Win32Rect),
+        ("dwFlags", ctypes.c_uint32),
+    ]
+
+
+def is_browser_or_excluded_process(process_name: str) -> bool:
+    """Return True for browsers, editors, or Projecthoney's own windows."""
+    if not process_name:
+        return False
+    base = os.path.basename(str(process_name).replace("\\", "/")).strip().lower()
+    return base in _EXCLUDED_PROCESS_NAMES
+
+
+def resolve_physical_client_bounds(
+    client_rect: tuple[int, int, int, int] | None,
+    *,
+    window_rect: tuple[int, int, int, int] | None = None,
+    dwm_rect: tuple[int, int, int, int] | None = None,
+    monitor_rect: tuple[int, int, int, int] | None = None,
+    dpi: int = _DEFAULT_DPI,
+    is_minimized: bool = False,
+) -> tuple[int, int, int, int, float, str]:
+    """Resolve physical pixel (x, y, w, h, scale_factor, source) with fullscreen/UWP fallbacks."""
+    scale = compute_scale_factor(dpi)
+    if is_minimized:
+        if client_rect is not None:
+            return (int(client_rect[0]), int(client_rect[1]), 0, 0, scale, "minimized")
+        return (0, 0, 0, 0, scale, "minimized")
+
+    for name, rect in (
+        ("client", client_rect),
+        ("dwm_extended", dwm_rect),
+        ("window", window_rect),
+        ("monitor", monitor_rect),
+    ):
+        if rect is None:
+            continue
+        x, y, w, h = int(rect[0]), int(rect[1]), int(rect[2]), int(rect[3])
+        if w > 0 and h > 0:
+            return (x, y, w, h, scale, name)
+    return (0, 0, 0, 0, scale, "empty")
+
+
+def select_best_roblox_window(
+    candidates: Sequence[WindowRect],
+    *,
+    window_titles: Sequence[str] = ("roblox",),
+    process_names: Sequence[str] = ("robloxplayerbeta.exe", "windows10universal.exe"),
+) -> WindowRect | None:
+    """Rank candidate HWNDs, discarding excluded processes and non-minimized 0x0 helpers."""
+    titles_l = tuple(t.strip().lower() for t in window_titles if str(t).strip())
+    procs_l = tuple(p.strip().lower() for p in process_names if str(p).strip())
+    scored: list[tuple[int, int, WindowRect]] = []
+    for cand in candidates:
+        if not cand.found:
+            continue
+        proc_l = os.path.basename(str(cand.process_name or "").replace("\\", "/")).strip().lower()
+        title_l = str(cand.title or "").strip().lower()
+        if is_browser_or_excluded_process(proc_l):
+            continue
+        if not cand.is_minimized and (cand.client_w <= 0 or cand.client_h <= 0):
+            continue
+
+        title_match = any(t in title_l for t in titles_l)
+        proc_match = proc_l in procs_l if proc_l else False
+        is_generic_host = proc_l in _GENERIC_HOST_PROCESS_NAMES
+
+        if is_generic_host and titles_l and not title_match:
+            continue
+        if not (proc_match or (is_generic_host and title_match) or (not proc_l and title_match)):
+            continue
+
+        area = max(0, int(cand.client_w)) * max(0, int(cand.client_h))
+        score = 0
+        if proc_l == "robloxplayerbeta.exe":
+            score += 40
+        elif proc_l == "windows10universal.exe":
+            score += 35
+        elif proc_l == "applicationframehost.exe":
+            score += 20
+        elif proc_l == "robloxplayerlauncher.exe":
+            score += 15
+        elif proc_match:
+            score += 30
+        if title_match:
+            score += 15
+        if cand.is_focused:
+            score += 100
+        if not cand.is_minimized:
+            score += 25
+        score += min(30, area // 100_000)
+        scored.append((score, area, cand))
+
+    if not scored:
+        return None
+    scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    return scored[0][2]
+
+
+def _configure_win32_locator_signatures(
+    user32: Any,
+    kernel32: Any,
+    dwmapi: Any = None,
+    wndenumproc_type: Any = None,
+) -> None:  # pragma: no cover - Win32 only
+    """Set 64-bit-safe argtypes/restype on all Win32 window-locator API calls."""
+    VP = ctypes.c_void_p
+    CI = ctypes.c_int
+    CU = ctypes.c_uint
+    CL = ctypes.c_long
+    CUL = ctypes.c_ulong
+
+    user32.GetForegroundWindow.argtypes = []
+    user32.GetForegroundWindow.restype = VP
+    user32.IsWindowVisible.argtypes = [VP]
+    user32.IsWindowVisible.restype = CI
+    user32.IsIconic.argtypes = [VP]
+    user32.IsIconic.restype = CI
+    user32.GetWindowTextLengthW.argtypes = [VP]
+    user32.GetWindowTextLengthW.restype = CI
+    user32.GetWindowTextW.argtypes = [VP, ctypes.c_wchar_p, CI]
+    user32.GetWindowTextW.restype = CI
+    user32.GetClassNameW.argtypes = [VP, ctypes.c_wchar_p, CI]
+    user32.GetClassNameW.restype = CI
+    user32.GetWindowThreadProcessId.argtypes = [VP, ctypes.POINTER(CUL)]
+    user32.GetWindowThreadProcessId.restype = CUL
+    user32.GetClientRect.argtypes = [VP, ctypes.POINTER(_Win32Rect)]
+    user32.GetClientRect.restype = CI
+    user32.GetWindowRect.argtypes = [VP, ctypes.POINTER(_Win32Rect)]
+    user32.GetWindowRect.restype = CI
+    user32.ClientToScreen.argtypes = [VP, ctypes.POINTER(_Win32Point)]
+    user32.ClientToScreen.restype = CI
+    if hasattr(user32, "MonitorFromWindow"):
+        user32.MonitorFromWindow.argtypes = [VP, CU]
+        user32.MonitorFromWindow.restype = VP
+    if hasattr(user32, "GetMonitorInfoW"):
+        user32.GetMonitorInfoW.argtypes = [VP, ctypes.POINTER(_Win32MonitorInfo)]
+        user32.GetMonitorInfoW.restype = CI
+    if hasattr(user32, "GetDpiForWindow"):
+        user32.GetDpiForWindow.argtypes = [VP]
+        user32.GetDpiForWindow.restype = CU
+    if wndenumproc_type is not None:
+        user32.EnumWindows.argtypes = [wndenumproc_type, ctypes.c_ssize_t]
+        user32.EnumWindows.restype = CI
+
+    kernel32.OpenProcess.argtypes = [CUL, CI, CUL]
+    kernel32.OpenProcess.restype = VP
+    kernel32.QueryFullProcessImageNameW.argtypes = [VP, CUL, ctypes.c_wchar_p, ctypes.POINTER(CUL)]
+    kernel32.QueryFullProcessImageNameW.restype = CI
+    kernel32.CloseHandle.argtypes = [VP]
+    kernel32.CloseHandle.restype = CI
+    kernel32.GetCurrentProcessId.argtypes = []
+    kernel32.GetCurrentProcessId.restype = CUL
+    kernel32.ProcessIdToSessionId.argtypes = [CUL, ctypes.POINTER(CUL)]
+    kernel32.ProcessIdToSessionId.restype = CI
+
+    if dwmapi is not None and hasattr(dwmapi, "DwmGetWindowAttribute"):
+        dwmapi.DwmGetWindowAttribute.argtypes = [VP, CU, VP, CU]
+        dwmapi.DwmGetWindowAttribute.restype = CL
+
+
+
 def _compute_frame_brightness(frame: np.ndarray | None) -> float:
     if frame is None or not isinstance(frame, np.ndarray) or frame.size == 0:
         return 0.0
@@ -479,11 +672,18 @@ class RobloxWindowCapture:
 
         try:  # pragma: no cover - Windows-only enumeration
             user32 = ctypes.windll.user32
-            matches: list[tuple[int, WindowRect]] = []
+            kernel32 = ctypes.windll.kernel32
+            dwmapi = getattr(ctypes.windll, "dwmapi", None)
+            try:
+                dwmapi = ctypes.windll.dwmapi
+            except Exception:
+                dwmapi = None
+            WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_ssize_t)
+            _configure_win32_locator_signatures(user32, kernel32, dwmapi=dwmapi, wndenumproc_type=WNDENUMPROC)
+
+            candidates: list[WindowRect] = []
             fg_hwnd = int(user32.GetForegroundWindow() or 0)
             current_session = self._get_current_session_id_win32()
-
-            WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
 
             def _enum_cb(hwnd_ptr: int, _lparam: int) -> int:
                 hwnd = int(hwnd_ptr or 0)
@@ -504,11 +704,17 @@ class RobloxWindowCapture:
                 pid_val = int(pid.value)
                 proc_name = self._get_process_name_win32(pid_val)
 
+                if is_browser_or_excluded_process(proc_name):
+                    return 1
+
                 title_l = title.lower()
                 proc_l = proc_name.lower()
                 proc_match = any(p and p == proc_l for p in self.process_names)
+                generic_host_match = proc_l in _GENERIC_HOST_PROCESS_NAMES
                 title_match = any(t and t in title_l for t in self.window_titles)
-                if not (proc_match or title_match):
+                if generic_host_match and self.window_titles and not title_match:
+                    return 1
+                if not (proc_match or (generic_host_match and title_match) or (not proc_l and title_match)):
                     return 1
 
                 target_session = self._get_process_session_id_win32(pid_val)
@@ -521,21 +727,84 @@ class RobloxWindowCapture:
 
                 is_minimized = bool(user32.IsIconic(ctypes.c_void_p(hwnd)))
                 crect = _Win32Rect()
-                user32.GetClientRect(ctypes.c_void_p(hwnd), ctypes.byref(crect))
-                origin = _Win32Point(0, 0)
-                user32.ClientToScreen(ctypes.c_void_p(hwnd), ctypes.byref(origin))
-                cw = max(0, int(crect.right - crect.left))
-                ch = max(0, int(crect.bottom - crect.top))
+                client_tuple: tuple[int, int, int, int] | None = None
+                if user32.GetClientRect(ctypes.c_void_p(hwnd), ctypes.byref(crect)):
+                    origin = _Win32Point(0, 0)
+                    user32.ClientToScreen(ctypes.c_void_p(hwnd), ctypes.byref(origin))
+                    client_tuple = (
+                        int(origin.x),
+                        int(origin.y),
+                        max(0, int(crect.right - crect.left)),
+                        max(0, int(crect.bottom - crect.top)),
+                    )
+
+                window_tuple: tuple[int, int, int, int] | None = None
+                wrect = _Win32Rect()
+                if user32.GetWindowRect(ctypes.c_void_p(hwnd), ctypes.byref(wrect)):
+                    window_tuple = (
+                        int(wrect.left),
+                        int(wrect.top),
+                        max(0, int(wrect.right - wrect.left)),
+                        max(0, int(wrect.bottom - wrect.top)),
+                    )
+
+                dwm_tuple: tuple[int, int, int, int] | None = None
+                if dwmapi is not None and hasattr(dwmapi, "DwmGetWindowAttribute"):
+                    try:
+                        drc = _Win32Rect()
+                        hr = int(
+                            dwmapi.DwmGetWindowAttribute(
+                                ctypes.c_void_p(hwnd),
+                                _DWMWA_EXTENDED_FRAME_BOUNDS,
+                                ctypes.byref(drc),
+                                ctypes.sizeof(drc),
+                            )
+                        )
+                        if hr == 0:
+                            dwm_tuple = (
+                                int(drc.left),
+                                int(drc.top),
+                                max(0, int(drc.right - drc.left)),
+                                max(0, int(drc.bottom - drc.top)),
+                            )
+                    except Exception:
+                        pass
+
+                monitor_tuple: tuple[int, int, int, int] | None = None
+                try:
+                    if hasattr(user32, "MonitorFromWindow") and hasattr(user32, "GetMonitorInfoW"):
+                        hmon = user32.MonitorFromWindow(ctypes.c_void_p(hwnd), _MONITOR_DEFAULTTONEAREST)
+                        if hmon:
+                            mi = _Win32MonitorInfo()
+                            mi.cbSize = ctypes.sizeof(_Win32MonitorInfo)
+                            if user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+                                mrc = mi.rcMonitor
+                                monitor_tuple = (
+                                    int(mrc.left),
+                                    int(mrc.top),
+                                    max(0, int(mrc.right - mrc.left)),
+                                    max(0, int(mrc.bottom - mrc.top)),
+                                )
+                except Exception:
+                    pass
+
                 dpi = self._get_window_dpi_win32(hwnd)
-                scale = compute_scale_factor(dpi)
+                cx, cy, cw, ch, scale, _source = resolve_physical_client_bounds(
+                    client_tuple,
+                    window_rect=window_tuple,
+                    dwm_rect=dwm_tuple,
+                    monitor_rect=monitor_tuple,
+                    dpi=dpi,
+                    is_minimized=is_minimized,
+                )
                 rect = WindowRect(
                     found=True,
                     hwnd=hwnd,
                     title=title,
                     class_name=class_name,
                     process_name=proc_name,
-                    client_x=int(origin.x),
-                    client_y=int(origin.y),
+                    client_x=cx,
+                    client_y=cy,
                     client_w=cw,
                     client_h=ch,
                     dpi=dpi,
@@ -544,15 +813,18 @@ class RobloxWindowCapture:
                     is_minimized=is_minimized,
                     session_id=(int(target_session) if target_session is not None else 0),
                 )
-                score = (4 if proc_match else 0) + (2 if rect.is_focused else 0) + (1 if not is_minimized else 0)
-                matches.append((score, rect))
+                candidates.append(rect)
                 return 1
 
             cb = WNDENUMPROC(_enum_cb)
             user32.EnumWindows(cb, 0)
-            if matches:
-                matches.sort(key=lambda item: item[0], reverse=True)
-                self._last_rect = matches[0][1]
+            best = select_best_roblox_window(
+                candidates,
+                window_titles=self.window_titles,
+                process_names=self.process_names,
+            )
+            if best is not None:
+                self._last_rect = best
                 return self._last_rect
         except Exception:
             pass
@@ -606,6 +878,8 @@ class RobloxWindowCapture:
             old_bmp = gdi32.SelectObject(mem_dc, bmp)
             ok = user32.PrintWindow(hwnd_vp, mem_dc, _PW_CLIENTONLY_RENDERFULLCONTENT)
             if not ok:
+                ok = user32.PrintWindow(hwnd_vp, mem_dc, _PW_RENDERFULLCONTENT)
+            if not ok:
                 return None
 
             bmi = _Win32BitmapInfo()
@@ -633,23 +907,99 @@ class RobloxWindowCapture:
                 gdi32.DeleteDC(mem_dc)
             user32.ReleaseDC(hwnd_vp, hdc_src)
 
-    def _capture_mss(self, rect: WindowRect) -> np.ndarray | None:
-        sct = self._ensure_mss()
-        if sct is None:
+    def _capture_screen_bitblt_win32(self, rect: WindowRect) -> np.ndarray | None:  # pragma: no cover - Win32 only
+        if not self._is_windows or rect.client_w <= 0 or rect.client_h <= 0:
             return None
+        user32 = ctypes.windll.user32
+        gdi32 = ctypes.windll.gdi32
+        VP = ctypes.c_void_p
+        CI = ctypes.c_int
+        CU = ctypes.c_uint
+
+        user32.GetDC.argtypes = [VP]
+        user32.GetDC.restype = VP
+        user32.ReleaseDC.argtypes = [VP, VP]
+        user32.ReleaseDC.restype = CI
+        gdi32.CreateCompatibleDC.argtypes = [VP]
+        gdi32.CreateCompatibleDC.restype = VP
+        gdi32.CreateCompatibleBitmap.argtypes = [VP, CI, CI]
+        gdi32.CreateCompatibleBitmap.restype = VP
+        gdi32.SelectObject.argtypes = [VP, VP]
+        gdi32.SelectObject.restype = VP
+        gdi32.BitBlt.argtypes = [VP, CI, CI, CI, CI, VP, CI, CI, CU]
+        gdi32.BitBlt.restype = CI
+        gdi32.DeleteObject.argtypes = [VP]
+        gdi32.DeleteObject.restype = CI
+        gdi32.DeleteDC.argtypes = [VP]
+        gdi32.DeleteDC.restype = CI
+        gdi32.GetDIBits.argtypes = [VP, VP, CU, CU, VP, VP, CU]
+        gdi32.GetDIBits.restype = CI
+
+        cw = int(rect.client_w)
+        ch = int(rect.client_h)
+        hdc_screen = user32.GetDC(None)
+        if not hdc_screen:
+            return None
+        mem_dc = None
+        bmp = None
+        old_bmp = None
         try:
-            virtual_mon = sct.monitors[0]
-            clamped = clamp_capture_region(rect, virtual_mon)
-            if clamped is None:
+            mem_dc = gdi32.CreateCompatibleDC(hdc_screen)
+            bmp = gdi32.CreateCompatibleBitmap(hdc_screen, cw, ch)
+            if not mem_dc or not bmp:
                 return None
-            shot = sct.grab(clamped)
-            bgra = np.asarray(shot, dtype=np.uint8)
+            old_bmp = gdi32.SelectObject(mem_dc, bmp)
+            if not gdi32.BitBlt(
+                mem_dc, 0, 0, cw, ch, hdc_screen, int(rect.client_x), int(rect.client_y), _SRCCOPY
+            ):
+                return None
+            bmi = _Win32BitmapInfo()
+            bmi.bmiHeader.biSize = ctypes.sizeof(_Win32BitmapInfoHeader)
+            bmi.bmiHeader.biWidth = cw
+            bmi.bmiHeader.biHeight = -ch
+            bmi.bmiHeader.biPlanes = 1
+            bmi.bmiHeader.biBitCount = 32
+            bmi.bmiHeader.biCompression = 0
+            buf = (ctypes.c_ubyte * (cw * ch * 4))()
+            if gdi32.GetDIBits(mem_dc, bmp, 0, ch, buf, ctypes.byref(bmi), 0) != ch:
+                return None
+            bgra = np.frombuffer(buf, dtype=np.uint8).reshape((ch, cw, 4))
             return cv2.cvtColor(bgra, cv2.COLOR_BGRA2BGR)
         except Exception:
             return None
+        finally:
+            if old_bmp and mem_dc:
+                gdi32.SelectObject(mem_dc, old_bmp)
+            if bmp:
+                gdi32.DeleteObject(bmp)
+            if mem_dc:
+                gdi32.DeleteDC(mem_dc)
+            user32.ReleaseDC(None, hdc_screen)
+
+    def _capture_mss(self, rect: WindowRect) -> np.ndarray | None:
+        for attempt in range(2):
+            sct = self._ensure_mss()
+            if sct is None:
+                return None
+            try:
+                virtual_mon = sct.monitors[0]
+                clamped = clamp_capture_region(rect, virtual_mon)
+                if clamped is None:
+                    return None
+                shot = sct.grab(clamped)
+                bgra = np.asarray(shot, dtype=np.uint8)
+                if bgra.size == 0:
+                    raise RuntimeError("mss returned empty buffer")
+                return cv2.cvtColor(bgra, cv2.COLOR_BGRA2BGR)
+            except Exception:
+                # Monitor/fullscreen transitions invalidate cached mss handles.
+                self.close()
+                if attempt >= 1:
+                    return None
+        return None
 
     def capture(self) -> tuple[np.ndarray | None, WindowRect]:
-        """Capture the clamped Roblox client rect as BGR uint8, with PrintWindow fallback."""
+        """Capture the clamped Roblox client rect as BGR uint8, with PrintWindow/BitBlt fallback."""
         rect = self.locate()
         self._last_rect = rect
         if not rect.found or rect.is_minimized or rect.client_w <= 0 or rect.client_h <= 0:
@@ -686,6 +1036,14 @@ class RobloxWindowCapture:
                     ):
                         bgr = pw_frame
                         used_backend = "print_window"
+
+        if self._is_windows and (bgr is None or _compute_frame_brightness(bgr) < _BLACK_FRAME_THRESHOLD):
+            bitblt_frame = self._capture_screen_bitblt_win32(rect)
+            if bitblt_frame is not None and (
+                bgr is None or _compute_frame_brightness(bitblt_frame) > _compute_frame_brightness(bgr)
+            ):
+                bgr = bitblt_frame
+                used_backend = "bitblt"
 
         if bgr is not None:
             brightness = _compute_frame_brightness(bgr)
@@ -967,6 +1325,7 @@ def encode_preview_data_uri(
     locked_target: Mapping[str, Any] | Any | None = None,
     hud_regions: Mapping[str, Mapping[str, Any]] | None = None,
     max_width: int = 320,
+    fps: float | None = None,
 ) -> str:
     """Encode an annotated compact JPEG snapshot as a base64 data URI (~6-12 KB)."""
     if frame is None or not isinstance(frame, np.ndarray) or frame.ndim != 3 or frame.shape[2] != 3:
@@ -1049,6 +1408,21 @@ def encode_preview_data_uri(
         if lx is not None and ly is not None:
             cv2.line(canvas, (cw // 2, ch // 2), (lx, ly), (11, 158, 245), 2, cv2.LINE_AA)
             cv2.circle(canvas, (lx, ly), 3, (11, 158, 245), -1, cv2.LINE_AA)
+
+    # Live FPS pill in top-right corner when provided
+    if fps is not None and math.isfinite(float(fps)) and float(fps) > 0.0:
+        fps_label = f"{float(fps):.1f} FPS"
+        cv2.rectangle(canvas, (max(0, cw - 68), 3), (cw - 3, 18), (18, 22, 30), -1)
+        cv2.putText(
+            canvas,
+            fps_label,
+            (max(2, cw - 64), 14),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.34,
+            (71, 224, 253),
+            1,
+            cv2.LINE_AA,
+        )
 
     ok, buf = cv2.imencode(".jpg", canvas, [int(cv2.IMWRITE_JPEG_QUALITY), 68])
     if not ok:

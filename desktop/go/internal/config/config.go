@@ -4,6 +4,7 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -109,7 +110,8 @@ type AutomationConfig struct {
 	HiveColor            string                     `json:"hive_color"`
 	HiveSlot             int                        `json:"hive_slot"`
 	ConvertReturnMode    string                     `json:"convert_return_mode"`
-	GatherMins           int                        `json:"gather_mins"`
+	GatherSecs           int                        `json:"gather_secs"`
+	GatherMins           int                        `json:"gather_mins,omitempty"`
 	AutoSprinkler        bool                       `json:"auto_sprinkler"`
 	SprinklerSlot        int                        `json:"sprinkler_slot"`
 	SprinklerType        string                     `json:"sprinkler_type"`
@@ -193,10 +195,57 @@ type ToolsConfig struct {
 	AutoFeedAmount         int    `json:"auto_feed_amount"`
 	AutoFeedGridView       bool   `json:"auto_feed_grid_view"`
 	AutoBuyTreatsEnabled   bool   `json:"auto_buy_treats_enabled"`
-	AutoBuyTreatsAmount    int    `json:"auto_buy_treats_amount"`
+	AutoBuyTreatsAmount    int64  `json:"auto_buy_treats_amount"`
 	AutoBuyTreatsWalk      bool   `json:"auto_buy_treats_walk"`
 	AutoBuyTreatsFeedAfter bool   `json:"auto_buy_treats_feed_after"`
 	MemoryMatchEnabled     bool   `json:"memory_match_enabled"`
+}
+
+// UnmarshalJSON accepts either a JSON integer or a shorthand string (e.g. "1T", "1.25M")
+// for auto_buy_treats_amount while preserving defaults on omitted fields.
+func (t *ToolsConfig) UnmarshalJSON(data []byte) error {
+	type alias ToolsConfig
+	aux := struct {
+		*alias
+		AutoBuyTreatsAmount json.RawMessage `json:"auto_buy_treats_amount"`
+	}{
+		alias: (*alias)(t),
+	}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	trimmed := bytes.TrimSpace(aux.AutoBuyTreatsAmount)
+	if len(trimmed) == 0 || string(trimmed) == "null" {
+		return nil
+	}
+	raw := string(trimmed)
+	if strings.HasPrefix(raw, `"`) {
+		var s string
+		if err := json.Unmarshal(trimmed, &s); err != nil {
+			return fmt.Errorf("invalid gameplay.tools.auto_buy_treats_amount: %w", err)
+		}
+		if strings.TrimSpace(s) == "" {
+			t.AutoBuyTreatsAmount = 0
+			return nil
+		}
+		parsed, err := ParseShorthandAmount(s)
+		if err != nil {
+			return fmt.Errorf("invalid gameplay.tools.auto_buy_treats_amount: %w", err)
+		}
+		t.AutoBuyTreatsAmount = parsed
+		return nil
+	}
+	var num int64
+	if err := json.Unmarshal(trimmed, &num); err != nil {
+		parsed, perr := ParseShorthandAmount(raw)
+		if perr != nil {
+			return fmt.Errorf("invalid gameplay.tools.auto_buy_treats_amount: %w", err)
+		}
+		t.AutoBuyTreatsAmount = parsed
+		return nil
+	}
+	t.AutoBuyTreatsAmount = num
+	return nil
 }
 
 // GameplayConfig groups Phases 1-3 BSS gameplay scheduling and feature options.
@@ -418,7 +467,7 @@ func Default() Config {
 			OverlayOpacity:        0.88,
 			CaptureSource:         "roblox",
 			CaptureMode:           "auto",
-			HUDCalibrationOverlay: false,
+			HUDCalibrationOverlay: true,
 			LivePreviewEnabled:    true,
 		},
 		ScreenRegions: map[string]ScreenRegion{
@@ -475,8 +524,8 @@ func Default() Config {
 			},
 			HiveColor:            "blue",
 			HiveSlot:             1,
-			ConvertReturnMode:    "reset",
-			GatherMins:           10,
+			ConvertReturnMode:    "cannon",
+			GatherSecs:           5,
 			AutoSprinkler:        true,
 			SprinklerSlot:        1,
 			SprinklerType:        "auto",
@@ -716,12 +765,24 @@ func (c *Config) Normalize() {
 		c.Automation.HiveSlot = 1
 	}
 	if strings.TrimSpace(c.Automation.ConvertReturnMode) == "" {
-		c.Automation.ConvertReturnMode = "reset"
+		c.Automation.ConvertReturnMode = "cannon"
 	} else {
-		c.Automation.ConvertReturnMode = strings.ToLower(strings.TrimSpace(c.Automation.ConvertReturnMode))
+		mode := strings.ToLower(strings.TrimSpace(c.Automation.ConvertReturnMode))
+		if mode == "reset" {
+			mode = "cannon"
+		}
+		c.Automation.ConvertReturnMode = mode
 	}
-	if c.Automation.GatherMins == 0 {
-		c.Automation.GatherMins = 10
+	if c.Automation.GatherSecs == 0 {
+		if c.Automation.GatherMins > 0 {
+			migrated := c.Automation.GatherMins * 60
+			if migrated > 86400 {
+				migrated = 86400
+			}
+			c.Automation.GatherSecs = migrated
+		} else {
+			c.Automation.GatherSecs = 5
+		}
 	}
 	if strings.TrimSpace(c.Automation.SprinklerType) == "" {
 		c.Automation.SprinklerType = "auto"
@@ -959,12 +1020,12 @@ func (c Config) Validate() error {
 		return fmt.Errorf("automation.hive_slot must be in [1, 6], got %d", c.Automation.HiveSlot)
 	}
 	switch strings.ToLower(strings.TrimSpace(c.Automation.ConvertReturnMode)) {
-	case "reset", "walk":
+	case "cannon", "walk":
 	default:
-		return fmt.Errorf("automation.convert_return_mode must be one of reset, walk; got %q", c.Automation.ConvertReturnMode)
+		return fmt.Errorf("automation.convert_return_mode must be one of cannon, walk; got %q", c.Automation.ConvertReturnMode)
 	}
-	if c.Automation.GatherMins < 1 || c.Automation.GatherMins > 60 {
-		return fmt.Errorf("automation.gather_mins must be in [1, 60], got %d", c.Automation.GatherMins)
+	if c.Automation.GatherSecs < 1 || c.Automation.GatherSecs > 86400 {
+		return fmt.Errorf("automation.gather_secs must be in [1, 86400], got %d", c.Automation.GatherSecs)
 	}
 	if c.Automation.SprinklerSlot < 1 || c.Automation.SprinklerSlot > 7 {
 		return fmt.Errorf("automation.sprinkler_slot must be in [1, 7], got %d", c.Automation.SprinklerSlot)
@@ -1039,8 +1100,8 @@ func (c Config) Validate() error {
 	if c.Gameplay.Tools.AutoFeedAmount < 1 || c.Gameplay.Tools.AutoFeedAmount > 10000 {
 		return fmt.Errorf("gameplay.tools.auto_feed_amount must be in [1, 10000], got %d", c.Gameplay.Tools.AutoFeedAmount)
 	}
-	if c.Gameplay.Tools.AutoBuyTreatsAmount < 1 || c.Gameplay.Tools.AutoBuyTreatsAmount > 10000000 {
-		return fmt.Errorf("gameplay.tools.auto_buy_treats_amount must be in [1, 10000000], got %d", c.Gameplay.Tools.AutoBuyTreatsAmount)
+	if c.Gameplay.Tools.AutoBuyTreatsAmount < MinAutoBuyTreatsAmount || c.Gameplay.Tools.AutoBuyTreatsAmount > MaxAutoBuyTreatsAmount {
+		return fmt.Errorf("gameplay.tools.auto_buy_treats_amount must be in [%d, %d], got %d", MinAutoBuyTreatsAmount, MaxAutoBuyTreatsAmount, c.Gameplay.Tools.AutoBuyTreatsAmount)
 	}
 	switch strings.ToLower(strings.TrimSpace(c.Updates.Channel)) {
 	case "alpha", "beta", "stable":
@@ -1096,6 +1157,18 @@ func ParseJSON(data []byte) (Config, error) {
 	cfg := Default()
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return Config{}, fmt.Errorf("invalid config JSON: %w", err)
+	}
+	var rawProbe struct {
+		Automation struct {
+			GatherSecs *int `json:"gather_secs"`
+			GatherMins *int `json:"gather_mins"`
+		} `json:"automation"`
+	}
+	if json.Unmarshal(data, &rawProbe) == nil &&
+		rawProbe.Automation.GatherSecs == nil &&
+		rawProbe.Automation.GatherMins != nil &&
+		*rawProbe.Automation.GatherMins > 0 {
+		cfg.Automation.GatherSecs = 0
 	}
 	cfg.Normalize()
 	if err := cfg.Validate(); err != nil {

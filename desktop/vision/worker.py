@@ -366,7 +366,7 @@ class VisionWorker:
             opacity=float(vision_cfg.get("overlay_opacity", 0.88)),
             force_headless=self.no_overlay,
         )
-        self.overlay.hud_calibration = bool(vision_cfg.get("hud_calibration_overlay", False))
+        self.overlay.hud_calibration = bool(vision_cfg.get("hud_calibration_overlay", True))
         self.overlay.hive_mode = self.gameplay.ai_gather.hive_color.upper()
 
         self._active_source_name = ""
@@ -435,7 +435,7 @@ class VisionWorker:
                 )
         if frame is None:
             return ""
-        hud_regs = self._screen_regions() if self._vision_cfg().get("hud_calibration_overlay", False) else None
+        hud_regs = self._screen_regions() if self._vision_cfg().get("hud_calibration_overlay", True) else None
         locked = self.gameplay.last_ai_guidance.get("locked_target")
         uri = encode_preview_data_uri(
             frame,
@@ -443,6 +443,7 @@ class VisionWorker:
             locked_target=locked,
             hud_regions=hud_regs,
             max_width=320,
+            fps=self._last_fps,
         )
         if uri:
             self._last_preview_frame = uri
@@ -611,6 +612,9 @@ class VisionWorker:
             payload["preview_frame"] = preview_frame
         if action_result is not None:
             payload["action_result"] = action_result
+        vision_logs = self.gameplay.pop_pending_logs() if hasattr(self.gameplay, "pop_pending_logs") else []
+        if vision_logs:
+            payload["vision_logs"] = vision_logs
         return payload
 
     async def _send_json(self, ws: Any, payload: dict[str, Any]) -> None:
@@ -705,7 +709,17 @@ class VisionWorker:
                 rect = WindowRect()
 
             infer_start = time.monotonic()
-            if frame is not None and rect.found and not rect.is_minimized:
+            capture_ok = (
+                frame is not None
+                and rect.found
+                and not rect.is_minimized
+                and rect.client_w > 0
+                and rect.client_h > 0
+            )
+            is_black = False
+            if capture_ok and self._capture is not None and hasattr(self._capture, "capture_diagnostics"):
+                is_black = bool(self._capture.capture_diagnostics().get("is_black_frame", False))
+            if capture_ok and not is_black:
                 self._last_frame = frame
                 detections = self.detector.detect(
                     frame,
@@ -721,10 +735,23 @@ class VisionWorker:
             else:
                 detections = []
                 det_dicts = []
+                reason = "capture_black_frame" if is_black else (
+                    "window_minimized" if rect.is_minimized else (
+                        "window_not_found" if not rect.found else "capture_0x0"
+                    )
+                )
+                if hasattr(self.gameplay, "handle_vision_lost"):
+                    self.gameplay.handle_vision_lost(reason, state=self.state)
             infer_ms = (time.monotonic() - infer_start) * 1000.0
 
+            now = time.monotonic()
+            dt = max(1e-4, now - prev_frame_ts)
+            prev_frame_ts = now
+            inst_fps = 1.0 / dt
+            ema_fps = inst_fps if ema_fps == 0.0 else (ema_fps * 0.8 + inst_fps * 0.2)
+
             locked_target = self.gameplay.last_ai_guidance.get("locked_target")
-            hud_cal = bool(self._vision_cfg().get("hud_calibration_overlay", False))
+            hud_cal = bool(self._vision_cfg().get("hud_calibration_overlay", True))
             if should_display_overlay(
                 enabled=self.overlay.enabled,
                 emergency_stopped=self.emergency_stopped,
@@ -740,6 +767,7 @@ class VisionWorker:
                     hud_calibration=hud_cal,
                     hive_mode=self.gameplay.ai_gather.hive_color,
                     macro_phase=str(self.gameplay.last_ai_guidance.get("macro_phase", "")),
+                    fps=ema_fps,
                     state=self.state,
                     emergency_stopped=self.emergency_stopped,
                 )
@@ -747,7 +775,6 @@ class VisionWorker:
                 self.overlay.clear()
 
             # Throttled (~1 Hz) annotated JPEG preview when enabled or explicitly requested
-            now = time.monotonic()
             preview_uri = ""
             live_preview_on = bool(self._vision_cfg().get("live_preview_enabled", False))
             want_preview = self.gameplay.consume_preview_request() or (
@@ -760,16 +787,12 @@ class VisionWorker:
                     locked_target=locked_target,
                     hud_regions=(self._screen_regions() if hud_cal else None),
                     max_width=320,
+                    fps=ema_fps,
                 )
                 if preview_uri:
                     self._last_preview_frame = preview_uri
                     self._last_preview_ts = now
                     self.gameplay.set_preview_frame(preview_uri)
-
-            dt = max(1e-4, now - prev_frame_ts)
-            prev_frame_ts = now
-            inst_fps = 1.0 / dt
-            ema_fps = inst_fps if ema_fps == 0.0 else (ema_fps * 0.8 + inst_fps * 0.2)
 
             self._last_rect = rect
             self._last_detections = det_dicts

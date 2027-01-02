@@ -222,7 +222,7 @@
       live_preview_enabled: true,
       capture_source: 'roblox',
       capture_mode: 'auto',
-      hud_calibration_overlay: false,
+      hud_calibration_overlay: true,
     },
     screen_regions: {
       active_capture: { label: 'Full Roblox Client Area', enabled: true, x: 0.0, y: 0.0, w: 1.0, h: 1.0 },
@@ -233,8 +233,8 @@
     automation: {
       field: 'Pine Tree',
       hive_slot: 1,
-      convert_return_mode: 'reset',
-      gather_mins: 10,
+      convert_return_mode: 'cannon',
+      gather_secs: 5,
       bee_count: 45,
       pattern: 'ai_gather',
       hive_color: 'blue',
@@ -476,6 +476,49 @@
     const n = Number(val);
     if (!Number.isFinite(n)) return min;
     return Math.min(max, Math.max(min, n));
+  }
+
+  const MAX_AUTO_BUY_AMOUNT = 1000000000000000n;
+  const SHORTHAND_POWERS = {
+    '': 0,
+    k: 3, thousand: 3,
+    m: 6, mil: 6, million: 6,
+    b: 9, bil: 9, billion: 9,
+    t: 12, tril: 12, trillion: 12,
+    qa: 15, q: 15, quad: 15, quadrillion: 15,
+  };
+
+  function parseShorthandAmount(raw) {
+    if (raw === null || raw === undefined || typeof raw === 'boolean') return null;
+    const text = String(raw).trim();
+    if (!text || text.startsWith('-')) return null;
+    const match = text.match(/^\s*\+?((?:\d{1,3}(?:,\d{3})+|\d+(?:_\d+)*)(?:\.\d*)?|\.\d+)(?:[eE]([+-]?\d+))?\s*([a-zA-Z]*)\s*$/);
+    if (!match) return null;
+    let numPart = match[1];
+    if (numPart.includes(',') && !/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(numPart)) return null;
+    numPart = numPart.replace(/[,_]/g, '');
+    const expPart = match[2] ? parseInt(match[2], 10) : 0;
+    const suffix = (match[3] || '').toLowerCase();
+    if (!(suffix in SHORTHAND_POWERS)) return null;
+    const totalPow = expPart + SHORTHAND_POWERS[suffix];
+    const [intDigits = '0', fracDigits = ''] = numPart.split('.');
+    const combined = (intDigits + fracDigits).replace(/^0+/, '') || '0';
+    if (combined === '0') return null;
+    const netPow = totalPow - fracDigits.length;
+    let result;
+    if (netPow >= 0) {
+      if (combined.length + netPow > 18) return null;
+      result = BigInt(combined) * (10n ** BigInt(netPow));
+    } else {
+      const cut = -netPow;
+      if (cut > combined.length) return null;
+      const tail = combined.slice(combined.length - cut);
+      if (/[^0]/.test(tail)) return null;
+      const head = combined.slice(0, combined.length - cut) || '0';
+      result = BigInt(head);
+    }
+    if (result < 1n || result > MAX_AUTO_BUY_AMOUNT) return null;
+    return Number(result);
   }
 
   function clearChildren(el) {
@@ -2373,7 +2416,7 @@
       const mdlEl = byId('vis-model-path');
       if (mdlEl) mdlEl.value = cfg.vision.model_path || 'models/yolov8n_bss.onnx';
       setSwitchChecked(byId('vis-hybrid-switch'), cfg.vision.hybrid_cv_fallback);
-      setSwitchChecked(byId('vis-hud-cal-switch'), cfg.vision.hud_calibration_overlay);
+      setSwitchChecked(byId('vis-hud-cal-switch'), cfg.vision.hud_calibration_overlay !== false);
       setSwitchChecked(byId('vis-overlay-switch'), cfg.vision.overlay_enabled);
       setSwitchChecked(byId('vis-live-preview-switch'), cfg.vision.live_preview_enabled !== false);
     }
@@ -2398,9 +2441,10 @@
       const hsEl = byId('gather-hive-slot');
       if (hsEl) hsEl.value = String(clamp(auto.hive_slot ?? 1, 1, 6));
       const rmEl = byId('gather-return-mode');
-      if (rmEl) rmEl.value = auto.convert_return_mode === 'walk' ? 'walk' : 'reset';
+      if (rmEl) rmEl.value = auto.convert_return_mode === 'walk' ? 'walk' : 'cannon';
       const gmEl = byId('gather-mins');
-      if (gmEl) gmEl.value = String(clamp(auto.gather_mins ?? 10, 1, 60));
+      const gSecs = auto.gather_secs ?? (auto.gather_mins ? auto.gather_mins * 60 : 5);
+      if (gmEl) gmEl.value = String(clamp(gSecs, 1, 86400));
       setSwitchChecked(byId('gather-haste-comp'), auto.haste_compensation);
       setSwitchChecked(byId('cfg-mouse-gather'), auto.mouse_hold_gather);
       setSwitchChecked(byId('cfg-seek-tokens'), auto.seek_detected_tokens);
@@ -2449,7 +2493,7 @@
       setSwitchChecked(byId('tool-feed-grid-view'), tools.auto_feed_grid_view);
       setSwitchChecked(byId('tool-buy-treats-enabled'), Boolean(tools.auto_buy_treats_enabled));
       const btAmt = byId('tool-buy-treats-amount');
-      if (btAmt) btAmt.value = String(Math.round(clamp(tools.auto_buy_treats_amount ?? 1000, 1, 10000000)));
+      if (btAmt) btAmt.value = String(tools.auto_buy_treats_amount ?? 1000);
       setSwitchChecked(byId('tool-buy-treats-walk'), tools.auto_buy_treats_walk !== false);
       setSwitchChecked(byId('tool-buy-treats-feed'), Boolean(tools.auto_buy_treats_feed_after));
       setSwitchChecked(byId('tool-mm-enabled'), tools.memory_match_enabled);
@@ -2617,8 +2661,9 @@
     cfg.automation.pattern_width = Math.round(clamp(byId('gather-pattern-width')?.value ?? 5, 1, 20));
     cfg.automation.move_speed = clamp(byId('gather-move-speed')?.value ?? 28.0, 1, 100);
     cfg.automation.hive_slot = Math.round(clamp(byId('gather-hive-slot')?.value ?? 1, 1, 6));
-    cfg.automation.convert_return_mode = byId('gather-return-mode')?.value === 'walk' ? 'walk' : 'reset';
-    cfg.automation.gather_mins = Math.round(clamp(byId('gather-mins')?.value ?? 10, 1, 60));
+    cfg.automation.convert_return_mode = byId('gather-return-mode')?.value === 'walk' ? 'walk' : 'cannon';
+    cfg.automation.gather_secs = Math.round(clamp(byId('gather-mins')?.value ?? 5, 1, 86400));
+    delete cfg.automation.gather_mins;
     cfg.automation.haste_compensation = Boolean(byId('gather-haste-comp')?.checked);
     cfg.automation.mouse_hold_gather = Boolean(byId('cfg-mouse-gather')?.checked);
     cfg.automation.left_click_mode = byId('cfg-left-click-mode')?.value || 'hold_reengage';
@@ -2666,7 +2711,7 @@
       auto_feed_amount: Math.round(clamp(byId('tool-feed-amount')?.value ?? 50, 1, 10000)),
       auto_feed_grid_view: Boolean(byId('tool-feed-grid-view')?.checked),
       auto_buy_treats_enabled: Boolean(byId('tool-buy-treats-enabled')?.checked),
-      auto_buy_treats_amount: Math.round(clamp(byId('tool-buy-treats-amount')?.value ?? 1000, 1, 10000000)),
+      auto_buy_treats_amount: parseShorthandAmount(byId('tool-buy-treats-amount')?.value) ?? 1000,
       auto_buy_treats_walk: Boolean(byId('tool-buy-treats-walk')?.checked),
       auto_buy_treats_feed_after: Boolean(byId('tool-buy-treats-feed')?.checked),
       memory_match_enabled: Boolean(byId('tool-mm-enabled')?.checked),
@@ -2851,6 +2896,24 @@
     } catch (err) {
       setText('update-result-msg', `Stage failed: ${err.message}`);
       showBanner('settings-feedback', `Stage failed: ${err.message}`, 'error');
+    }
+  }
+
+  async function applyUpdateNow() {
+    const channel = byId('cfg-update-channel')?.value || 'alpha';
+    setText('update-result-msg', 'Verifying staged update & launching updater…');
+    try {
+      const res = await apiFetch('/api/updates/apply', {
+        method: 'POST',
+        body: JSON.stringify({ channel }),
+      });
+      const ver = res?.version || latestUpdateInfo?.latest_version || '';
+      if (ver) setText('upd-staged-ver', ver);
+      setText('update-result-msg', res?.message || `Applying update ${ver}; app will restart automatically.`);
+      showBanner('settings-feedback', res?.message || `Applying update ${ver}…`, 'ok');
+    } catch (err) {
+      setText('update-result-msg', `Install failed: ${err.message}`);
+      showBanner('settings-feedback', `Install failed: ${err.message}`, 'error');
     }
   }
 
@@ -4106,13 +4169,18 @@
       if (!chip) return;
       const amtEl = byId('tool-buy-treats-amount');
       if (amtEl) {
-        amtEl.value = String(Math.round(clamp(chip.dataset.treatQty ?? 1000, 1, 10000000)));
+        amtEl.value = String(chip.dataset.treatQty || '1000');
         setDirtyFlag('gather', true);
         scheduleAutoSaveConfig('gather');
       }
     });
     byId('btn-buy-treats-now')?.addEventListener('click', async () => {
-      const amount = Math.round(clamp(byId('tool-buy-treats-amount')?.value ?? 1000, 1, 10000000));
+      const parsed = parseShorthandAmount(byId('tool-buy-treats-amount')?.value);
+      if (parsed === null) {
+        setText('tool-buy-treats-result', 'Invalid treat amount. Enter a whole quantity between 1 and 1,000T (e.g., 100k, 1.25M, 1T, 10T).');
+        return;
+      }
+      const amount = parsed;
       const walk_from_hive = Boolean(byId('tool-buy-treats-walk')?.checked);
       const feed_after = Boolean(byId('tool-buy-treats-feed')?.checked);
       try {
@@ -4377,6 +4445,8 @@
     byId('btn-check-updates')?.addEventListener('click', checkUpdatesNow);
     byId('btn-stage-update')?.addEventListener('click', stageUpdateNow);
     byId('btn-stage-update-bar')?.addEventListener('click', stageUpdateNow);
+    byId('btn-apply-update')?.addEventListener('click', applyUpdateNow);
+    byId('btn-apply-update-bar')?.addEventListener('click', applyUpdateNow);
     byId('btn-rollback-update')?.addEventListener('click', rollbackUpdateNow);
     byId('btn-dismiss-update-bar')?.addEventListener('click', () => {
       const ver = latestUpdateInfo?.latest_version || '';

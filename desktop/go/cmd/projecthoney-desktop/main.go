@@ -27,6 +27,7 @@ import (
 	"github.com/ArxLive1/Projecthoney/desktop/go/internal/ipc"
 	"github.com/ArxLive1/Projecthoney/desktop/go/internal/proc"
 	"github.com/ArxLive1/Projecthoney/desktop/go/internal/ui"
+	"github.com/ArxLive1/Projecthoney/desktop/go/internal/updater"
 	"github.com/ArxLive1/Projecthoney/desktop/go/internal/window"
 	"github.com/ArxLive1/Projecthoney/desktop/go/uiassets"
 )
@@ -79,17 +80,26 @@ func runSelfTest() {
 
 func main() {
 	var (
-		configFlag     = flag.String("config", "", "Path to external config.json")
-		portFlag       = flag.Int("port", 0, "Override listening port (1-65535; implies headless server mode)")
-		noBrowser      = flag.Bool("no-browser", false, "Do not open dashboard browser automatically (implies headless server mode)")
-		headlessServer = flag.Bool("headless-server", false, "Run headless loopback IPC server instead of native desktop window (for CI/tests)")
-		noSpawnVision  = flag.Bool("no-spawn-vision", false, "Do not spawn the Python vision worker")
-		selfTest       = flag.Bool("self-test", false, "Print self-test JSON and exit 0")
+		configFlag       = flag.String("config", "", "Path to external config.json")
+		portFlag         = flag.Int("port", 0, "Override listening port (1-65535; implies headless server mode)")
+		noBrowser        = flag.Bool("no-browser", false, "Do not open dashboard browser automatically (implies headless server mode)")
+		headlessServer   = flag.Bool("headless-server", false, "Run headless loopback IPC server instead of native desktop window (for CI/tests)")
+		noSpawnVision    = flag.Bool("no-spawn-vision", false, "Do not spawn the Python vision worker")
+		selfTest         = flag.Bool("self-test", false, "Print self-test JSON and exit 0")
+		applyUpdateTX    = flag.String("apply-update-tx", "", "Run detached transactional update swap using transaction JSON path")
+		postUpdateVerify = flag.Bool("post-update-verify", false, "Commit active update transaction once core subsystems initialize")
 	)
 	flag.Parse()
 
 	if *selfTest {
 		runSelfTest()
+		return
+	}
+	if *applyUpdateTX != "" {
+		if err := updater.RunUpdateTransaction(*applyUpdateTX); err != nil {
+			fmt.Fprintf(os.Stderr, "update transaction failed: %v\n", err)
+			os.Exit(1)
+		}
 		return
 	}
 
@@ -195,6 +205,13 @@ func main() {
 
 		uiSrv := ui.NewServer(hub, nil)
 		hub.AddLog("info", fmt.Sprintf("%s v%s starting native desktop window (Credits: %s)", cfg.App.Name, cfg.App.Version, cfg.App.Credits))
+		if *postUpdateVerify {
+			if commitErr := updater.MarkTransactionCommitted(hub.AppRootDir()); commitErr != nil {
+				hub.AddLog("warn", fmt.Sprintf("Could not commit update transaction: %v", commitErr))
+			} else {
+				hub.AddLog("info", "Post-update verification passed; update committed.")
+			}
+		}
 		nativeErr := ui.RunNativeWindow(ctx, cfg, hub, uiSrv, htmlDoc, func() {
 			hub.BroadcastShutdown()
 			triggerShutdown()
@@ -256,6 +273,13 @@ func main() {
 	}()
 
 	hub.AddLog("info", fmt.Sprintf("%s v%s headless IPC server listening on %s (Credits: %s)", cfg.App.Name, cfg.App.Version, baseURL, cfg.App.Credits))
+	if *postUpdateVerify {
+		if commitErr := updater.MarkTransactionCommitted(hub.AppRootDir()); commitErr != nil {
+			hub.AddLog("warn", fmt.Sprintf("Could not commit update transaction: %v", commitErr))
+		} else {
+			hub.AddLog("info", "Post-update verification passed; update committed.")
+		}
+	}
 	if runtime.GOOS != "windows" && !*headlessServer && !*noBrowser && cfg.App.OpenGUIOnStart {
 		if openErr := ui.OpenBrowser(baseURL); openErr != nil {
 			hub.AddLog("warn", fmt.Sprintf("Could not open browser automatically: %v", openErr))

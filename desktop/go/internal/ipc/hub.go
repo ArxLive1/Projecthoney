@@ -2362,6 +2362,7 @@ type visionEnvelope struct {
 	PreviewFrame     string             `json:"preview_frame"`
 	AIGuidance       *input.AIGuidance  `json:"ai_guidance"`
 	Models           []map[string]any   `json:"models"`
+	VisionLogs       []string           `json:"vision_logs"`
 }
 
 func sanitizePreviewFrame(raw string) string {
@@ -2497,6 +2498,17 @@ func (h *Hub) handleVisionMessage(payload []byte) {
 		}
 		if shouldPushUI {
 			h.pushUIStatus()
+		}
+		if len(env.VisionLogs) > 0 {
+			limit := len(env.VisionLogs)
+			if limit > 4 {
+				limit = 4
+			}
+			for _, msg := range env.VisionLogs[:limit] {
+				if trimmed := strings.TrimSpace(msg); trimmed != "" {
+					h.AddLog("warn", trimmed)
+				}
+			}
 		}
 	}
 }

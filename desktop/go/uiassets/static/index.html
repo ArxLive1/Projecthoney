@@ -66,6 +66,7 @@
 </div>
 <div class="sub-actions">
 <button type="button" class="btn btn-sm btn-primary" id="btn-stage-update-bar">Stage Update</button>
+<button type="button" class="btn btn-sm" id="btn-apply-update-bar">Install &amp; Restart</button>
 <button type="button" class="btn btn-sm" id="btn-dismiss-update-bar">Dismiss</button>
 </div>
 </div>
@@ -498,13 +499,13 @@ Manage presets, A* field routing, haste-compensated patterns, and utility tools.
 <label class="block-label" for="gather-return-mode">
 <span>Return to Hive Mode</span>
 <select id="gather-return-mode">
-<option value="reset">Reset to Hive (Fastest)</option>
-<option value="walk">Walk Back (No Reset)</option>
+<option value="cannon">Cannon Return (No Reset)</option>
+<option value="walk">Walk &amp; Cannon Back (No Reset)</option>
 </select>
 </label>
 <label class="block-label" for="gather-mins">
-<span>Gather Time Before Convert (min)</span>
-<input id="gather-mins" type="number" min="1" max="60" step="1" value="10">
+<span>Gather Time Before Convert (sec)</span>
+<input id="gather-mins" type="number" min="1" max="86400" step="1" value="5">
 </label>
 </div>
 <div class="two-field-row">
@@ -630,13 +631,15 @@ Manage presets, A* field routing, haste-compensated patterns, and utility tools.
 <input id="tool-buy-treats-enabled" type="checkbox" switch aria-label="Enable Auto-Buy Treats">
 </div>
 <label class="block-label" for="tool-buy-treats-amount">
-<span>Custom Amount (1–10,000,000)</span>
-<input id="tool-buy-treats-amount" type="number" min="1" max="10000000" step="1" value="1000">
+<span>Custom Amount (1 – 1,000T / e.g. 1.25M, 1T)</span>
+<input id="tool-buy-treats-amount" type="text" inputmode="text" value="1000" placeholder="e.g. 1.25M, 1T, 25T">
 </label>
 <div class="chip-strip" id="buy-treats-chips" role="group" aria-label="Quick treat amounts">
-<button type="button" class="btn btn-sm" data-treat-qty="1000">1k</button>
-<button type="button" class="btn btn-sm" data-treat-qty="10000">10k</button>
-<button type="button" class="btn btn-sm" data-treat-qty="100000">100k</button>
+<button type="button" class="btn btn-sm" data-treat-qty="100k">100k</button>
+<button type="button" class="btn btn-sm" data-treat-qty="1.25M">1.25M</button>
+<button type="button" class="btn btn-sm" data-treat-qty="1B">1B</button>
+<button type="button" class="btn btn-sm" data-treat-qty="1T">1T</button>
+<button type="button" class="btn btn-sm" data-treat-qty="10T">10T</button>
 </div>
 <label class="switch-row" for="tool-buy-treats-walk">
 <span>Auto-Walk to Treat Shop</span>
@@ -951,7 +954,7 @@ Reorder automation tasks and tune Smart Planters+ v2, Quests v2, Blooms, and hol
 </label>
 <label class="switch-row" for="vis-hud-cal-switch">
 <span class="switch-label-col"><span>HUD Calibration Overlay</span><span class="switch-desc">Draws field/HUD ROI boxes on the live overlay.</span></span>
-<input id="vis-hud-cal-switch" type="checkbox" switch>
+<input id="vis-hud-cal-switch" type="checkbox" switch checked>
 </label>
 <label class="switch-row" for="vis-overlay-switch">
 <span class="switch-label-col"><span>Transparent Click-Through Overlay</span><span class="switch-desc">Pure Win32 topmost boxes over Roblox (hotkey F2).</span></span>
@@ -1155,6 +1158,7 @@ GitHub Releases checker &amp; local SHA-256 staging for <code>ArxLive1/Projectho
 <div class="toolbar-buttons">
 <button type="button" class="btn btn-primary" id="btn-check-updates">Check for Updates</button>
 <button type="button" class="btn" id="btn-stage-update">Download &amp; Stage Locally</button>
+<button type="button" class="btn" id="btn-apply-update">Install &amp; Restart</button>
 <button type="button" class="btn" id="btn-rollback-update">Rollback Last Update</button>
 </div>
 <dl class="kv-grid">

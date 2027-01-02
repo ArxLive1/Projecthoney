@@ -59,6 +59,33 @@ func MatchesSession(currentSession, windowSession uint32, enforce bool) bool {
 	return currentSession == windowSession
 }
 
+var excludedWindowProcesses = map[string]struct{}{
+	"chrome.exe":                           {},
+	"msedge.exe":                           {},
+	"firefox.exe":                          {},
+	"brave.exe":                            {},
+	"opera.exe":                            {},
+	"operagx.exe":                          {},
+	"vivaldi.exe":                          {},
+	"arc.exe":                              {},
+	"discord.exe":                          {},
+	"code.exe":                             {},
+	"explorer.exe":                         {},
+	"projecthoney-desktop.exe":             {},
+	"projecthoney-desktop-windows-amd64.exe": {},
+	"projecthoney-vision.exe":              {},
+}
+
+// IsExcludedProcess reports whether a process basename is a browser, editor, or self window.
+func IsExcludedProcess(processName string) bool {
+	procClean := strings.TrimSpace(strings.ReplaceAll(processName, "\\", "/"))
+	if procClean == "" {
+		return false
+	}
+	_, excluded := excludedWindowProcesses[strings.ToLower(filepath.Base(procClean))]
+	return excluded
+}
+
 // MatchesRobloxWindow checks title substrings and process basenames case-insensitively.
 func MatchesRobloxWindow(title, processName string, targetTitles, targetProcs []string) bool {
 	titleLower := strings.ToLower(strings.TrimSpace(title))
@@ -66,6 +93,11 @@ func MatchesRobloxWindow(title, processName string, targetTitles, targetProcs []
 	procBaseLower := ""
 	if procClean != "" {
 		procBaseLower = strings.ToLower(filepath.Base(procClean))
+	}
+	if procBaseLower != "" {
+		if _, excluded := excludedWindowProcesses[procBaseLower]; excluded {
+			return false
+		}
 	}
 
 	titleMatch := false
@@ -77,15 +109,20 @@ func MatchesRobloxWindow(title, processName string, targetTitles, targetProcs []
 		}
 	}
 
-	if procBaseLower != "" && len(targetProcs) > 0 {
-		for _, wantProc := range targetProcs {
-			p := strings.ToLower(strings.TrimSpace(wantProc))
-			if p != "" && procBaseLower == p {
-				// If a title list is configured, still require title match for generic hosts.
-				if p == "windows10universal.exe" && len(targetTitles) > 0 {
-					return titleMatch
+	if procBaseLower != "" {
+		if (procBaseLower == "applicationframehost.exe" || procBaseLower == "robloxplayerlauncher.exe") && len(targetTitles) > 0 {
+			return titleMatch
+		}
+		if len(targetProcs) > 0 {
+			for _, wantProc := range targetProcs {
+				p := strings.ToLower(strings.TrimSpace(wantProc))
+				if p != "" && procBaseLower == p {
+					// If a title list is configured, still require title match for generic hosts.
+					if (p == "windows10universal.exe" || p == "applicationframehost.exe") && len(targetTitles) > 0 {
+						return titleMatch
+					}
+					return true
 				}
-				return true
 			}
 		}
 	}

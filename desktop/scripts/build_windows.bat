@@ -15,7 +15,7 @@ set "GOOS=windows"
 set "GOARCH=amd64"
 set "CGO_ENABLED=0"
 echo [Projecthoney Desktop] Building native Windows amd64 WebView2 GUI binary (-H=windowsgui)...
-go build -trimpath -ldflags="-H=windowsgui -s -w" -o "%DIST_DIR%\Projecthoney-Desktop.exe" ./cmd/projecthoney-desktop
+go build -trimpath -buildvcs=false -ldflags="-H=windowsgui -s -w" -o "%DIST_DIR%\Projecthoney-Desktop.exe" ./cmd/projecthoney-desktop
 if errorlevel 1 (
     echo [ERROR] Build failed. Ensure Go 1.24+ is installed and on PATH.
     popd

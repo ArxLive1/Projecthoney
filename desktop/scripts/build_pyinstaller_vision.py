@@ -103,11 +103,16 @@ def build() -> Path:
     if skipped_optional:
         print(f"[build] Skipping unavailable optional module(s): {', '.join(skipped_optional)}")
 
+    mode = os.environ.get("PROJECTHONEY_PYINSTALLER_MODE", "onefile").strip().lower()
+    if mode not in ("onefile", "onedir"):
+        mode = "onefile"
+    os.environ.setdefault("PYTHONHASHSEED", "0")
+
     cmd = [
         sys.executable,
         "-m",
         "PyInstaller",
-        "--onefile",
+        f"--{mode}",
         "--noconsole",
         "--clean",
         "--noconfirm",
@@ -129,6 +134,10 @@ def build() -> Path:
     if sys.platform == "win32" and ico_path.is_file():
         cmd.extend(["--icon", str(ico_path)])
         print(f"[build] Embedding icon: {ico_path.relative_to(REPO_ROOT)}")
+    version_info = REPO_ROOT / "desktop" / "assets" / "vision_version_info.txt"
+    if sys.platform == "win32" and version_info.is_file():
+        cmd.extend(["--version-file", str(version_info)])
+        print(f"[build] Embedding version info: {version_info.relative_to(REPO_ROOT)}")
     for pkg in collect_all:
         cmd.extend(["--collect-all", pkg])
     for pkg in collect_submodules:
@@ -138,10 +147,10 @@ def build() -> Path:
     cmd.append(str(ENTRYPOINT))
 
     out_filename = f"{BINARY_NAME}.exe" if sys.platform == "win32" else BINARY_NAME
-    print(f"[build] Projecthoney Desktop Vision (ARX) -> desktop/dist/{out_filename}")
+    out_path = (DIST_DIR / BINARY_NAME / out_filename) if mode == "onedir" else (DIST_DIR / out_filename)
+    print(f"[build] Projecthoney Desktop Vision (ARX, mode={mode}) -> {out_path.relative_to(REPO_ROOT)}")
     subprocess.run(cmd, cwd=REPO_ROOT, check=True)
 
-    out_path = DIST_DIR / out_filename
     if not out_path.is_file():
         print(f"Expected output binary not found: {out_path}", file=sys.stderr)
         sys.exit(1)

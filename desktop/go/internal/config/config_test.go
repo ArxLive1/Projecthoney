@@ -222,7 +222,7 @@ func TestVersionAndBuiltinPresets(t *testing.T) {
 		t.Fatalf("unexpected vision defaults: %+v", cfg.Vision)
 	}
 	if cfg.Automation.Pattern != "ai_gather" || cfg.Automation.HiveColor != "blue" || !cfg.Automation.AutoSprinkler || !cfg.Automation.DriftCompensation ||
-		cfg.Automation.HiveSlot != 1 || cfg.Automation.ConvertReturnMode != "reset" || cfg.Automation.GatherMins != 10 ||
+		cfg.Automation.HiveSlot != 1 || cfg.Automation.ConvertReturnMode != "cannon" || cfg.Automation.GatherSecs != 5 ||
 		cfg.Automation.SprinklerType != "auto" || cfg.Automation.LeftClickMode != "hold_reengage" {
 		t.Fatalf("unexpected automation defaults: %+v", cfg.Automation)
 	}
@@ -278,10 +278,10 @@ func TestDefaultMatchesDesktopConfigJSON(t *testing.T) {
 	}
 	if diskCfg.Automation.HiveSlot != def.Automation.HiveSlot ||
 		diskCfg.Automation.ConvertReturnMode != def.Automation.ConvertReturnMode ||
-		diskCfg.Automation.GatherMins != def.Automation.GatherMins ||
+		diskCfg.Automation.GatherSecs != def.Automation.GatherSecs ||
 		diskCfg.Automation.SprinklerType != def.Automation.SprinklerType ||
 		diskCfg.Automation.LeftClickMode != def.Automation.LeftClickMode {
-		t.Fatalf("desktop/config.json automation v0.8.2 mismatch: disk=%+v default=%+v", diskCfg.Automation, def.Automation)
+		t.Fatalf("desktop/config.json automation mismatch: disk=%+v default=%+v", diskCfg.Automation, def.Automation)
 	}
 	if diskCfg.Gameplay.Tools != def.Gameplay.Tools {
 		t.Fatalf("desktop/config.json gameplay.tools mismatch: disk=%+v default=%+v", diskCfg.Gameplay.Tools, def.Gameplay.Tools)
@@ -311,7 +311,7 @@ func TestLegacyV05JSONCompat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseJSON rejected legacy v0.5.0 config: %v", err)
 	}
-	if cfg.Vision.CaptureMode != "auto" || cfg.Vision.HUDCalibrationOverlay || !cfg.Vision.OverlayEnabled || !cfg.Vision.LivePreviewEnabled {
+	if cfg.Vision.CaptureMode != "auto" || !cfg.Vision.HUDCalibrationOverlay || !cfg.Vision.OverlayEnabled || !cfg.Vision.LivePreviewEnabled {
 		t.Fatalf("unexpected vision defaults: %+v", cfg.Vision)
 	}
 	if !cfg.Safety.CurrentSessionOnly || !cfg.Safety.ShiftLockGuard || !cfg.Safety.CloseMenusBeforeTravel || cfg.Safety.DisconnectGraceSec != 90 {
@@ -524,12 +524,12 @@ func TestValidationNewFieldsBounds(t *testing.T) {
 		{"hive_slot_low", func(c *Config) { c.Automation.HiveSlot = 0 }},
 		{"hive_slot_high", func(c *Config) { c.Automation.HiveSlot = 7 }},
 		{"convert_return_bad", func(c *Config) { c.Automation.ConvertReturnMode = "teleport" }},
-		{"gather_mins_low", func(c *Config) { c.Automation.GatherMins = 0 }},
-		{"gather_mins_high", func(c *Config) { c.Automation.GatherMins = 61 }},
+		{"gather_secs_low", func(c *Config) { c.Automation.GatherSecs = 0 }},
+		{"gather_secs_high", func(c *Config) { c.Automation.GatherSecs = 86401 }},
 		{"sprinkler_type_bad", func(c *Config) { c.Automation.SprinklerType = "mythic" }},
 		{"left_click_mode_bad", func(c *Config) { c.Automation.LeftClickMode = "spam" }},
 		{"auto_buy_treats_low", func(c *Config) { c.Gameplay.Tools.AutoBuyTreatsAmount = 0 }},
-		{"auto_buy_treats_high", func(c *Config) { c.Gameplay.Tools.AutoBuyTreatsAmount = 10000001 }},
+		{"auto_buy_treats_high", func(c *Config) { c.Gameplay.Tools.AutoBuyTreatsAmount = MaxAutoBuyTreatsAmount + 1 }},
 		{"update_channel_bad", func(c *Config) { c.Updates.Channel = "nightly" }},
 		{"preset_bad_speed", func(c *Config) {
 			p := c.Presets.Saved["blue_pine_meta"]
@@ -554,7 +554,7 @@ func TestValidationNewFieldsBounds(t *testing.T) {
 }
 
 func TestV081CompatAndV082Normalize(t *testing.T) {
-	// v0.8.1 config omitting new v0.8.2 fields keeps safe defaults.
+	// v0.8.1 config omitting new fields keeps safe v0.9 defaults (no-reset cannon + 5s gather).
 	v081 := []byte(`{"app":{"version":"0.8.1-alpha"},"automation":{"field":"Rose","pattern":"ai_gather"},"gameplay":{"tools":{"auto_feed_amount":100}}}`)
 	cfg, err := ParseJSON(v081)
 	if err != nil {
@@ -566,20 +566,20 @@ func TestV081CompatAndV082Normalize(t *testing.T) {
 	if !cfg.App.MinimizeOnStart {
 		t.Fatalf("omitted minimize_on_start should default true")
 	}
-	if cfg.Automation.HiveSlot != 1 || cfg.Automation.ConvertReturnMode != "reset" || cfg.Automation.GatherMins != 10 ||
+	if cfg.Automation.HiveSlot != 1 || cfg.Automation.ConvertReturnMode != "cannon" || cfg.Automation.GatherSecs != 5 ||
 		cfg.Automation.SprinklerType != "auto" || cfg.Automation.LeftClickMode != "hold_reengage" {
-		t.Fatalf("unexpected v0.8.2 automation defaults on v0.8.1 load: %+v", cfg.Automation)
+		t.Fatalf("unexpected automation defaults on v0.8.1 load: %+v", cfg.Automation)
 	}
 	if cfg.Gameplay.Tools.AutoBuyTreatsEnabled || cfg.Gameplay.Tools.AutoBuyTreatsAmount != 1000 ||
 		!cfg.Gameplay.Tools.AutoBuyTreatsWalk || cfg.Gameplay.Tools.AutoBuyTreatsFeedAfter {
-		t.Fatalf("unexpected v0.8.2 tools defaults on v0.8.1 load: %+v", cfg.Gameplay.Tools)
+		t.Fatalf("unexpected tools defaults on v0.8.1 load: %+v", cfg.Gameplay.Tools)
 	}
 
 	// Explicit zero/empty new fields normalize cleanly.
-	zeros := []byte(`{"app":{"minimize_on_start":false},"safety":{"auto_resume_on_focus":false},"automation":{"hive_slot":0,"convert_return_mode":"","gather_mins":0,"sprinkler_type":"","left_click_mode":""},"gameplay":{"tools":{"auto_buy_treats_amount":0}}}`)
+	zeros := []byte(`{"app":{"minimize_on_start":false},"safety":{"auto_resume_on_focus":false},"automation":{"hive_slot":0,"convert_return_mode":"","gather_secs":0,"sprinkler_type":"","left_click_mode":""},"gameplay":{"tools":{"auto_buy_treats_amount":0}}}`)
 	cfg2, err := ParseJSON(zeros)
 	if err != nil {
-		t.Fatalf("ParseJSON failed on zero v0.8.2 fields: %v", err)
+		t.Fatalf("ParseJSON failed on zero fields: %v", err)
 	}
 	if cfg2.App.MinimizeOnStart {
 		t.Fatalf("explicit minimize_on_start=false must persist")
@@ -587,9 +587,75 @@ func TestV081CompatAndV082Normalize(t *testing.T) {
 	if cfg2.Safety.AutoResumeOnFocus {
 		t.Fatalf("explicit auto_resume_on_focus=false must persist")
 	}
-	if cfg2.Automation.HiveSlot != 1 || cfg2.Automation.ConvertReturnMode != "reset" || cfg2.Automation.GatherMins != 10 ||
+	if cfg2.Automation.HiveSlot != 1 || cfg2.Automation.ConvertReturnMode != "cannon" || cfg2.Automation.GatherSecs != 5 ||
 		cfg2.Automation.SprinklerType != "auto" || cfg2.Automation.LeftClickMode != "hold_reengage" ||
 		cfg2.Gameplay.Tools.AutoBuyTreatsAmount != 1000 {
-		t.Fatalf("zero/empty v0.8.2 fields did not normalize cleanly: auto=%+v tools=%+v", cfg2.Automation, cfg2.Gameplay.Tools)
+		t.Fatalf("zero/empty fields did not normalize cleanly: auto=%+v tools=%+v", cfg2.Automation, cfg2.Gameplay.Tools)
 	}
 }
+
+func TestShorthandAmountAndLegacyGatherMinsMigration(t *testing.T) {
+	// Direct parser edge cases.
+	validCases := map[string]int64{
+		"1":        1,
+		"100k":     100_000,
+		"1.25M":    1_250_000,
+		"25,000":   25_000,
+		"1B":       1_000_000_000,
+		"1T":       1_000_000_000_000,
+		"25.5T":    25_500_000_000_000,
+		"2.5e12":   2_500_000_000_000,
+		"1000T":    1_000_000_000_000_000,
+		"1Qa":      1_000_000_000_000_000,
+	}
+	for input, want := range validCases {
+		got, err := ParseShorthandAmount(input)
+		if err != nil {
+			t.Fatalf("ParseShorthandAmount(%q) unexpected error: %v", input, err)
+		}
+		if got != want {
+			t.Fatalf("ParseShorthandAmount(%q) = %d, want %d", input, got, want)
+		}
+	}
+	invalidCases := []string{"", "0", "-5", "1,2", "1.2345k", "1.5", "1001T", "invalid"}
+	for _, input := range invalidCases {
+		if got, err := ParseShorthandAmount(input); err == nil {
+			t.Fatalf("ParseShorthandAmount(%q) expected error, got %d", input, got)
+		}
+	}
+
+	// ToolsConfig.UnmarshalJSON accepts shorthand strings and rejects invalid strings.
+	for _, tc := range []struct {
+		raw  string
+		want int64
+	}{
+		{`{"gameplay":{"tools":{"auto_buy_treats_amount":"1T"}}}`, 1_000_000_000_000},
+		{`{"gameplay":{"tools":{"auto_buy_treats_amount":"1.25M"}}}`, 1_250_000},
+		{`{"gameplay":{"tools":{"auto_buy_treats_amount":"25.5T"}}}`, 25_500_000_000_000},
+	} {
+		cfg, err := ParseJSON([]byte(tc.raw))
+		if err != nil {
+			t.Fatalf("ParseJSON(%s) unexpected error: %v", tc.raw, err)
+		}
+		if cfg.Gameplay.Tools.AutoBuyTreatsAmount != tc.want {
+			t.Fatalf("ParseJSON(%s) got %d, want %d", tc.raw, cfg.Gameplay.Tools.AutoBuyTreatsAmount, tc.want)
+		}
+	}
+	if _, err := ParseJSON([]byte(`{"gameplay":{"tools":{"auto_buy_treats_amount":"invalid"}}}`)); err == nil {
+		t.Fatalf("expected ParseJSON error for invalid auto_buy_treats_amount shorthand string")
+	}
+
+	// Legacy gather_mins migrates to gather_secs and legacy "reset" coerces to "cannon".
+	legacy := []byte(`{"automation":{"gather_mins":2,"convert_return_mode":"reset"}}`)
+	cfg, err := ParseJSON(legacy)
+	if err != nil {
+		t.Fatalf("ParseJSON legacy failed: %v", err)
+	}
+	if cfg.Automation.GatherSecs != 120 {
+		t.Fatalf("expected legacy gather_mins=2 to migrate to gather_secs=120, got %d", cfg.Automation.GatherSecs)
+	}
+	if cfg.Automation.ConvertReturnMode != "cannon" {
+		t.Fatalf("expected legacy convert_return_mode=reset to coerce to cannon, got %q", cfg.Automation.ConvertReturnMode)
+	}
+}
+

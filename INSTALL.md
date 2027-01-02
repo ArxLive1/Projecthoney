@@ -64,7 +64,7 @@ Before hitting **Start** in the **Dashboard** tab, confirm every item below:
 - [ ] **Camera Mode:** **Classic** (in Roblox Esc menu → *Settings*).
 - [ ] **Movement Mode:** **Default (Keyboard+Mouse)**.
 - [ ] **Shift Lock Switch:** **Off** (keep *Shift-Lock Stuck Guard* **GREEN / ON** in **Settings**).
-- [ ] **Sprinkler &amp; Hive Slot:** Equip your sprinkler in **Hotbar Slot 1** (choose **Sprinkler Type** or leave on `auto`) and set your **Hive Slot (`1–6`)**, **Return Mode** (`Reset` fastest vs `Walk` no-reset), and **Max Gather Minutes** in **Gather &amp; Presets**.
+- [ ] **Sprinkler &amp; Hive Slot:** Equip your sprinkler in **Hotbar Slot 1** (choose **Sprinkler Type** or leave on `auto`) and set your **Hive Slot (`1–6`)**, **Return Mode** (`Cannon Return (No Reset)` default vs `Walk & Cannon Back (No Reset)` — never resets in field!), and **Gather Time Before Convert (sec)** (default **`5`** sec) in **Gather &amp; Presets**.
 - [ ] **Hive AI Mode &amp; Stats:** Open **Gather &amp; Presets**, click your **Blue / Red / White / Mixed Hive AI** card, confirm your **`bee_count`** (so no-reset A\* respects bee gates), and confirm your base movespeed.
 - [ ] **Same Session &amp; Elevation:** Run Roblox and Projecthoney Desktop inside the same Windows/RDP session and at the same privilege level (standard user recommended).
 - [ ] **Global Safety Hotkeys:**
@@ -77,8 +77,8 @@ Before hitting **Start** in the **Dashboard** tab, confirm every item below:
 ## 4. Hive AI Gathering, Macro Cycle, Local Lock &amp; Auto-Doctor
 
 - **Green (ON) / Red (OFF) Toggle Switches:** Every setting switch across the app shows **Emerald Green + `ON`** when active and **Crimson Red + `OFF`** when disabled, with plain-English helper descriptions. The **Dashboard** includes 8 quick master switches, live **Phase / Screen Zone / Sprinkler** status pills, and an automatic **Reset F3 &amp; Relaunch (`F1`)** banner whenever Emergency Stop is latched.
-- **Screen-Aware Macro Cycle &amp; Hive AI Gathering (`ai_gather`):** Choose **Blue Hive AI** (Bubbles &amp; Balloons), **Red Hive AI** (Scorch &amp; Precise Sniper hold), **White Hive AI** (Triangulate &amp; Marks), or **Mixed Hive AI** (All-Round &amp; Blooms). Configures **Hive Slot `1–6`**, **Return Mode** (`Reset` vs `Walk`), **Max Gather Minutes**, **Sprinkler Type**, and **Left-Click Mode** (`Hold + Auto Re-Engage`, `Rapid Left-Click`, or `Off`), alongside Eco Mode, Loot Priority, Duped Tokens, Hazard Spike Dodge, Drift Return, Auto-Convert Bag, 8 Token Categories, and 5 opt-in Hotbar Auto-Use Toys.
-- **Custom Auto-Buy Treats:** Inside **Gather &amp; Presets**, enter any custom Treat amount (`1–10,000,000`) or tap **`1k` / `10k` / `100k`**, toggle **Auto-Walk to Treat Shop** and **Auto-Feed After Buying**, and click **Buy Custom Treats Now**.
+- **Screen-Aware Macro Cycle &amp; Hive AI Gathering (`ai_gather`):** Choose **Blue Hive AI** (Bubbles &amp; Balloons), **Red Hive AI** (Scorch &amp; Precise Sniper hold), **White Hive AI** (Triangulate &amp; Marks), or **Mixed Hive AI** (All-Round &amp; Blooms). Uses Nacho-style cannon + glider field travel, **strict no-reset return** (walks straight back, aligns, turns `180°`, and uses the cannon to return to hive — never resets in a field!), **Hive Slot `1–6`**, **Gather Time Before Convert (sec)** (default `5s`), **Sprinkler Type**, and **Left-Click Mode** (`Hold + Auto Re-Engage`, `Rapid Left-Click`, or `Off`), alongside Eco Mode, Loot Priority, Duped Tokens, Hazard Spike Dodge, Drift Return, Auto-Convert Bag, 8 Token Categories, and 5 opt-in Hotbar Auto-Use Toys.
+- **Custom Auto-Buy Treats (Shorthand up to `1,000T`):** Inside **Gather &amp; Presets**, enter exact or shorthand Treat amounts (`1` to `1,000T` / `1Qa`, e.g. `1.25M`, `1T`, `25.5T`) or tap **`100k` / `1.25M` / `1B` / `1T` / `10T`**, toggle **Auto-Walk to Treat Shop** and **Auto-Feed After Buying**, and click **Buy Custom Treats Now**.
 - **Self-Troubleshooter (12-Check Auto-Doctor) &amp; `PH-DIAG` Codes:** Open **Self-Troubleshooter** and click **Run Full System Check** → **Auto-Fix All Issues** to repair safe config issues in 1 click. Click **Copy PH-DIAG Code** or **Send to ARX via GitHub Issue** to share a redacted, PII-free `PH-DIAG-v1-...` diagnostic bundle (or paste a friend's code into **Decode Friend's Troubleshoot Code**).
 - **Optional On-Device Local Account Lock:** Open **Settings → On-Device Local Account** to set a local username &amp; password (hashed with PBKDF2-HMAC-SHA256 `210,000` iterations in `%LOCALAPPDATA%\Projecthoney\local_account.json`). Credentials never leave your PC, and **`F3` Emergency Stop always works** even when locked.
 - **Beesmas 2026, Planters+ &amp; Quests v2:** Open **Timers &amp; Beesmas** for the reorderable task priority queue, 16-planter tracker (including Paper &amp; Ticket), strict `100%` quest guard + sticker pause, Grid View / Pinned Quests HUD guard, Field Blooms + 3m Auto-Bloom Shaker, 9 Holiday Stations, 7 Dispensers, and Bug Runs.
@@ -109,21 +109,22 @@ Verify that both executables start cleanly and report `"status": "ok"` (and `"on
 
 Expected Go backend JSON:
 ```json
-{"app": "Projecthoney Desktop", "credits": "ARX", "status": "ok", "version": "0.8.2-alpha"}
+{"app": "Projecthoney Desktop", "credits": "ARX", "status": "ok", "version": "0.9.0-alpha"}
 ```
 
 ---
 
-## 6. Updating, Local Staging &amp; Release Channels
+## 6. Updating, In-App Apply &amp; Release Channels
 
-Projecthoney Desktop includes a **GitHub Releases update checker, Smart Update banner, and local staging/rollback** in the **Settings** tab (**Update Channel**):
+Projecthoney Desktop includes a **GitHub Releases update checker, Smart Update banner, and transactional apply/rollback** in the **Settings** tab (**Update Channel**):
 - **`alpha`** (default) — receives Alpha, Beta, and Stable releases.
 - **`beta`** — receives Beta and Stable releases.
 - **`stable`** — receives final non-prerelease releases only.
 
 Draft and `"NOT READY"` releases are automatically skipped.
 
-- **Stage locally in-app:** Click **Download &amp; Stage Locally** (or **Stage Update** on the Smart Update notification bar) to download `Projecthoney-Desktop-Windows-x64.zip` + `SHA256SUMS.txt`, verify the SHA-256 hash before extracting, back up existing files, and generate `updates\apply-staged-update.bat` (preserving `config.json` and `%LOCALAPPDATA%\Projecthoney\local_account.json`).
+- **Install &amp; Restart in-app:** Click **Install &amp; Restart** (on the Smart Update bar or **Settings**) to stream `Projecthoney-Desktop-Windows-x64.zip` + `SHA256SUMS.txt` directly to disk, verify SHA-256 before extraction, snapshot `config.json` into `updates\backup_config.json`, run `--self-test`, swap files via a detached updater runner copy (`--apply-update-tx`), and auto-rollback if `--post-update-verify` fails to start cleanly.
+- **Stage locally in-app:** Click **Download &amp; Stage Locally** if you prefer inspecting staged files before running `updates\apply-staged-update.bat` (uses PID wait + `robocopy /R:5 /W:1` + `ERRORLEVEL >= 8` guard, preserving `config.json` and `profiles\`).
 - **Rollback safely:** Click **Rollback Last Update** in **Settings** to restore the previous backup snapshot while keeping `config.json`.
 - **Appearance Studio, Offline Fonts, Remote Progress Dashboard &amp; Wiki Sync:** In **Settings**, customize your offline-safe **Appearance Studio** (16 animations across 6 categories, 6 crisp Windows system font vibes + **Reset Font**, custom accent + 6 swatches, speed/density/glass-opacity sliders, **Pause/Play Motion** &amp; **Eco-Pause When Roblox Focused**, disk-backed GIF/WebP/video backdrop ≤ 8 MB, and up to 4 floating PNG/GIF stickers ≤ 512 KB each), click **Sync Now** for Bee Swarm Wiki patch/Beesmas status + cross-macro tags, or opt into the password-protected **Remote Progress Dashboard** (requires setting up your on-device local account first).
 
@@ -147,10 +148,11 @@ Open the **Self-Troubleshooter** tab and click **Run Full System Check** → **A
 - Press **`F2`** or check the **Show Live Token Overlay (F2)** switch on the **Dashboard** (must be **GREEN / ON**).
 - Switch Roblox to **Windowed** or **Borderless Windowed** mode (exclusive fullscreen hides topmost overlays).
 
-### Windows SmartScreen or my antivirus flagged `Projecthoney-Desktop.exe`
-Unsigned open-source Go `windowsgui` and PyInstaller vision binaries often trigger heuristic warnings in SmartScreen or Microsoft Defender because they capture the screen and call Win32 `SendInput`.
-- Verify `Projecthoney-Desktop-Windows-x64.zip` matches **`SHA256SUMS.txt`** from official [GitHub Releases](https://github.com/ArxLive1/Projecthoney/releases/latest).
-- For SmartScreen: click **More info → Run anyway** after verifying the hash.
+### Windows Defender / Chrome Safe Browsing flagged `Projecthoney-Desktop.exe`
+Unsigned open-source Go `-H=windowsgui -s -w` and PyInstaller `--onefile` executables frequently trigger heuristic warnings because they capture the screen, call Win32 `SendInput`/`GetAsyncKeyState`, and unpack `.pyd`/`.dll` runtime files into `%TEMP%\_MEI*`.
+- **Never disable Windows Defender or Chrome Safe Browsing.** Keep real-time protection enabled.
+- Verify `Projecthoney-Desktop-Windows-x64.zip` matches **`SHA256SUMS.txt`** from official [GitHub Releases](https://github.com/ArxLive1/Projecthoney/releases/latest) using `Get-FileHash -Algorithm SHA256`.
+- Safe long-term mitigations include Authenticode code signing (`WINDOWS_CERT_PFX_BASE64` in CI), embedded `VS_VERSION_INFO` (`desktop/assets/vision_version_info.txt`), optional `--onedir` packaging (`PROJECTHONEY_PYINSTALLER_MODE=onedir`), reproducible builds (`-trimpath -buildvcs=false`, `PYTHONHASHSEED=0`), and reporting hash-verified false positives to Microsoft WDSI (`https://www.microsoft.com/en-us/wdsi/filesubmission`). See [SECURITY.md](SECURITY.md) for full details.
 
 ### Forgot my local app-lock password
 - Use the collapsible **Reset Local Lock on This PC** section in **Settings** (requires typing `RESET` exactly), or delete `%LOCALAPPDATA%\Projecthoney\local_account.json` manually. Your `config.json` presets are kept intact.

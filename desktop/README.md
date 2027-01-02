@@ -29,16 +29,14 @@ Projecthoney Desktop runs as its **own native Windows PC application window** po
 
 ---
 
-## What's New in `v0.8.2-alpha`
+## What's New in `v0.9.0-alpha` (`feat/macro-honey`)
 
-1. **Send Troubleshoot Code to ARX (`PH-DIAG-v1-...`) &amp; Local Decoder:** 1-click redacted diagnostic bundle (`GET /api/diagnostics/bundle`) with Windows/Unix home-path redaction (`%USERPROFILE%`, `$HOME`), zlib + base64url encoding, allowlisted pre-filled GitHub Issue launch (`POST /api/ui/open-url`), and a local paste-to-decode viewer (`POST /api/diagnostics/decode`, zip-bomb-safe `256 KB` cap).
-2. **Reliable Global `F1` / `F2` / `F3` Hotkeys &amp; F3 Relaunch:** 40 Hz `GetAsyncKeyState` + `RegisterHotKey` hybrid listener (`220ms` shared debounce) with live `UpdateKeybinds`, focus-armed Start (`auto_resume_on_focus: true` by default), `F1` / `relaunch` clearing the F3 latch immediately, an in-app **Reset F3 &amp; Relaunch (`F1`)** alert banner, and window `keydown` guards (blocking Edge `F1` help).
-3. **Real Win32 Left-Click, Auto-Sprinkler Detection &amp; Smooth Sweep Lanes:** Viewport cursor anchoring (`SetCursorPos`), `ClickAt`, `Hold + Auto Re-Engage` / `Rapid Left-Click` / `Off` modes, hotbar sprinkler tier + field water-mist detection (with 45s re-check), and smooth `e_lol`-style sweep lanes replacing rapid random WASD twitching.
-4. **Screen-Aware Revolution Macro Cycle (`Hive ↔ Field ↔ Make Honey`):** Detects `[E]` prompts, `in_field` / `hive_hub` / `unknown` zone, and flower balance; adds **Hive Slot (`1–6`)**, **Return Mode** (`reset` fastest vs `walk` no-reset), **Max Gather Minutes (`1–60`)**, and **Sprinkler Type** (`auto`/`supreme`/`diamond`/`golden`/`silver`/`basic`) controls with live Dashboard pills.
-5. **Custom Auto-Buy Treats:** Buy any custom amount (`1–10,000,000`, quick chips `1k` / `10k` / `100k`) with optional auto-walk to the Treat Shop and auto-feed after buying (`buy_treats` / `plan_auto_buy_treats`).
-6. **Offline Font &amp; Typography Overhaul:** Crisp Windows system stacks (`Segoe UI Variable`, `Cascadia Code`, `Bahnschrift`, `Trebuchet MS`, `Consolas`), ClearType Win32 overlay fonts (`Segoe UI`, quality `5`), **`Reset Font`** button, and WCAG-friendly readability fixes.
+1. **Screen Capture &amp; Reading (`0x0` Fix, HUD + FPS, Backpack &amp; Hive Reading):** 64-bit-safe Win32 ctypes signatures, browser/helper-window exclusion, `client → DWM → window → monitor` bounds fallbacks (fullscreen, UWP, and Per-Monitor V2 DPI), `PrintWindow` + `BitBlt` fallback, `mss` refresh on monitor changes, default-ON HUD calibration overlay with live **FPS** readout, white-digit-bridging backpack fullness reading (`MORPH_CLOSE` + green HP row exclusion + crimson full bar), hive honeycomb bee-count reconciliation, and rate-limited `vision_lost` zero-motion fallback logging.
+2. **Nacho-Style Set Pathing &amp; Strict No-Reset Return:** Fixes the Go `controller.go` empty-`MoveKeys` fallthrough and pause calibration resets (suspends in-place on Alt-Tab/focus loss). Adds 6-leg Red Cannon + Glider routes to `Pine Tree` and mid/endgame fields. **CRITICAL:** Never resets the character in a field — legacy `"reset"` is coerced to `"cannon"`, walking straight back, aligning, turning `180°`, and firing the cannon back to the hive.
+3. **Seconds Timer &amp; Shorthand Auto-Buy up to `1,000T`:** Switches Gather Time Before Convert from minutes to **seconds** (`gather_secs`, default **`5`** sec; migrates legacy `gather_mins * 60`). Upgrades Auto-Buy Treats in Python (`Decimal`), Go (`big.Rat`), and JS (`BigInt`) to parse shorthand inputs like **`1.25M`**, **`1T`**, **`25.5T`**, up to **`1,000T` (`1Qa`)** with `maxPendingTaps = 64`.
+4. **Transactional Auto-Updater &amp; Antivirus Mitigation Docs:** Splits metadata (`8s`) vs archive download (`10m`) HTTP timeouts, streams archives to disk with `64 KiB` SHA-256 `TeeReader`, backs up `config.json` to `updates\backup_config.json`, adds `POST /api/updates/apply` with detached updater runner (`--apply-update-tx`), two-phase atomic rename swap, and `--post-update-verify` 12s auto-rollback. Adds `desktop/assets/vision_version_info.txt`, reproducible Go/PyInstaller flags, optional `--onedir` packaging, and optional CI Authenticode signing.
 
-*(Also keeps all `v0.8.1-alpha`, `v0.8.0-alpha`, and `v0.7.0-alpha` capabilities: 16 multi-niche animations, disk-backed GIF/WebP/video backdrops ≤ 8 MB, 4 floating stickers ≤ 512 KB, Appearance Studio + Eco-Pause, compact `720×500` window with Always on Top, local SHA-256 update staging/rollback, Smart Update banner, BSS Wiki &amp; cross-macro sync, Remote Progress Dashboard, Hive AI Gather, bundled `yolov8n_bss.onnx`, `PrintWindow` fallback, 12-check Auto-Doctor, and on-device local app lock.)*
+*(Also keeps all `v0.8.2-alpha`–`v0.7.0-alpha` features: `PH-DIAG` troubleshoot codes, 40 Hz `F1`/`F2`/`F3` hotkeys, ClearType Win32 overlay, Offline Font &amp; Appearance Studio, Remote Progress Dashboard, Hive AI Gather, bundled `yolov8n_bss.onnx`, 12-check Auto-Doctor, and on-device local app lock.)*
 
 ---
 
@@ -51,12 +49,12 @@ cd desktop\go
 set GOOS=windows
 set GOARCH=amd64
 set CGO_ENABLED=0
-go build -ldflags="-H=windowsgui -s -w" -o ..\dist\Projecthoney-Desktop.exe ./cmd/projecthoney-desktop
+go build -trimpath -buildvcs=false -ldflags="-H=windowsgui -s -w" -o ..\dist\Projecthoney-Desktop.exe ./cmd/projecthoney-desktop
 ```
 
 ### Standalone Vision Worker (`projecthoney-vision.exe`)
 
-Automatically generates `desktop/models/yolov8n_bss.onnx` if absent and bundles `desktop/models/` inside the executable:
+Automatically generates `desktop/models/yolov8n_bss.onnx` if absent, sets `PYTHONHASHSEED=0`, embeds `desktop/assets/vision_version_info.txt` on Windows, and supports optional `PROJECTHONEY_PYINSTALLER_MODE=onedir` to avoid `%TEMP%\_MEI*` heuristics:
 
 ```bash
 python desktop/scripts/build_pyinstaller_vision.py
@@ -65,7 +63,7 @@ python desktop/scripts/build_pyinstaller_vision.py
 ### Linux Executable (Headless / CI)
 
 ```bash
-GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go -C desktop/go build -ldflags="-s -w" -o ../dist/projecthoney-desktop-linux-amd64 ./cmd/projecthoney-desktop
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go -C desktop/go build -trimpath -buildvcs=false -ldflags="-s -w" -o ../dist/projecthoney-desktop-linux-amd64 ./cmd/projecthoney-desktop
 ```
 
 ### CLI Flags
@@ -78,7 +76,11 @@ GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go -C desktop/go build -ldflags="-s -w" -o
 | `--port <n>` | Overrides the loopback port in headless mode (`> 0` selects headless server mode) |
 | `--no-browser` | Disables browser launching (forces headless server mode on Windows) |
 | `--no-spawn-vision` | Disables automatic spawning of the vision worker subprocess |
-| `--self-test` | Emits JSON health check (`"version": "0.8.2-alpha"`, `"credits": "ARX"`, `"status": "ok"`) and exits |
+| `--self-test` | Emits JSON health check (`"version": "0.9.0-alpha"`, `"credits": "ARX"`, `"status": "ok"`) and exits |
+| `--apply-update-tx <path>` | Executes the detached transactional update swap and `--post-update-verify` rollback monitor |
+| `--post-update-verify` | Commits the active update transaction once core subsystems initialize |
+
+> **Antivirus &amp; Chrome Safe Browsing Note:** Never disable Windows Defender or Chrome Safe Browsing. See [`../SECURITY.md`](../SECURITY.md) for the diagnosed false-positive causes and safe remediation steps (SHA-256 verification, Authenticode signing, `VS_VERSION_INFO`, `--onedir` mode, reproducible builds, and WDSI submission).
 
 ---
 
@@ -93,7 +95,7 @@ All requests work identically via `window.__phBridgeCall` / WebView2 RPC (native
 - `GET /api/diagnostics/run`, `POST /api/diagnostics/run`, `POST /api/diagnostics/autofix`, `GET /api/diagnostics/bundle`, `POST /api/diagnostics/decode`
 - `POST /api/ui/open-url` *(strictly allowlisted to `https://github.com/ArxLive1/Projecthoney/...`)*
 - `GET /api/auth/status`, `POST /api/auth/setup`, `POST /api/auth/login`, `POST /api/auth/lock`, `POST /api/auth/toggle-startup-lock`, `POST /api/auth/reset-local`
-- `GET /api/updates/check`, `POST /api/updates/check`, `POST /api/updates/stage`, `POST /api/updates/rollback`
+- `GET /api/updates/check`, `POST /api/updates/check`, `POST /api/updates/stage`, `POST /api/updates/apply`, `POST /api/updates/rollback`
 - `GET /api/wikisync/status`, `POST /api/wikisync/sync`
 - `GET /api/ui/background`, `POST /api/ui/background`, `GET /api/ui/background/raw` *(HTTP raw stream, `Cache-Control: no-store`)*
 - `GET /api/ui/sprites`, `POST /api/ui/sprites` *(up to 4 floating PNG/GIF/WebP/JPEG stickers, ≤ 512 KB raw each)*

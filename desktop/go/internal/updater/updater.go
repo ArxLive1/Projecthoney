@@ -5,7 +5,6 @@ package updater
 
 import (
 	"archive/zip"
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -33,16 +32,19 @@ const (
 	// ExpectedChecksumName is the SHA-256 manifest paired with releases.
 	ExpectedChecksumName = "SHA256SUMS.txt"
 
-	defaultHTTPTimeout    = 5 * time.Second
-	maxReleaseBodyBytes   = 4 << 20   // 4 MiB
-	maxChecksumBytes      = 256 << 10 // 256 KiB
-	maxZipDownloadBytes   = 128 << 20 // 128 MiB
-	maxUncompressedBytes  = 256 << 20 // 256 MiB
-	updatesDirName        = "updates"
-	stagedSubdirName      = "staged"
-	backupSubdirName      = "backup"
-	stagedManifestFile    = "staged_manifest.json"
-	applyStagedScriptFile = "apply-staged-update.bat"
+	defaultHTTPTimeout           = 8 * time.Second
+	defaultDownloadTimeout       = 10 * time.Minute
+	defaultResponseHeaderTimeout = 15 * time.Second
+	maxReleaseBodyBytes          = 4 << 20   // 4 MiB
+	maxChecksumBytes             = 256 << 10 // 256 KiB
+	maxZipDownloadBytes          = 256 << 20 // 256 MiB
+	maxUncompressedBytes         = 512 << 20 // 512 MiB
+	updatesDirName               = "updates"
+	stagedSubdirName             = "staged"
+	backupSubdirName             = "backup"
+	downloadsSubdirName          = "downloads"
+	stagedManifestFile           = "staged_manifest.json"
+	applyStagedScriptFile        = "apply-staged-update.bat"
 )
 
 // Result represents a structured, read-only release update check response.
@@ -106,22 +108,30 @@ type stagedManifest struct {
 
 // Client queries GitHub Releases and stages SHA-256-verified archives locally.
 type Client struct {
-	BaseURL    string
-	Repo       string
-	HTTPClient *http.Client
+	BaseURL        string
+	Repo           string
+	HTTPClient     *http.Client
+	TransferClient *http.Client
 }
 
-// NewClient constructs an update client against baseURL (defaults to DefaultBaseURL) with a 5s timeout.
+// NewClient constructs an update client with split metadata (8s) and archive transfer (10m) timeouts.
 func NewClient(baseURL string) *Client {
 	trimmed := strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if trimmed == "" {
 		trimmed = DefaultBaseURL
+	}
+	transferTransport := &http.Transport{
+		ResponseHeaderTimeout: defaultResponseHeaderTimeout,
 	}
 	return &Client{
 		BaseURL: trimmed,
 		Repo:    DefaultRepo,
 		HTTPClient: &http.Client{
 			Timeout: defaultHTTPTimeout,
+		},
+		TransferClient: &http.Client{
+			Timeout:   defaultDownloadTimeout,
+			Transport: transferTransport,
 		},
 	}
 }
@@ -150,6 +160,19 @@ func (c *Client) httpClient() *http.Client {
 		return c.HTTPClient
 	}
 	return &http.Client{Timeout: defaultHTTPTimeout}
+}
+
+func (c *Client) transferHTTPClient() *http.Client {
+	if c.TransferClient != nil {
+		return c.TransferClient
+	}
+	if c.HTTPClient != nil {
+		return c.HTTPClient
+	}
+	return &http.Client{
+		Timeout:   defaultDownloadTimeout,
+		Transport: &http.Transport{ResponseHeaderTimeout: defaultResponseHeaderTimeout},
+	}
 }
 
 // ReadStagedState checks <appRootDir>/updates for staged_manifest.json and backup files.
@@ -413,6 +436,53 @@ func (c *Client) downloadBytes(ctx context.Context, rawURL string, maxBytes int6
 	return data, nil
 }
 
+func (c *Client) downloadToFile(ctx context.Context, rawURL, destPath string, maxBytes int64) (string, int64, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return "", 0, err
+	}
+	req.Header.Set("User-Agent", "Projecthoney-Desktop")
+	resp, err := c.transferHTTPClient().Do(req)
+	if err != nil {
+		return "", 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", 0, fmt.Errorf("download returned HTTP %d", resp.StatusCode)
+	}
+	if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
+		return "", 0, err
+	}
+	partPath := destPath + ".part"
+	out, err := os.OpenFile(partPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+	if err != nil {
+		return "", 0, err
+	}
+	hasher := sha256.New()
+	limited := io.LimitReader(resp.Body, maxBytes+1)
+	tee := io.TeeReader(limited, hasher)
+	buf := make([]byte, 64*1024)
+	written, copyErr := io.CopyBuffer(out, tee, buf)
+	closeErr := out.Close()
+	if copyErr != nil {
+		_ = os.Remove(partPath)
+		return "", 0, copyErr
+	}
+	if closeErr != nil {
+		_ = os.Remove(partPath)
+		return "", 0, closeErr
+	}
+	if written > maxBytes {
+		_ = os.Remove(partPath)
+		return "", 0, fmt.Errorf("download exceeded safety limit of %d bytes", maxBytes)
+	}
+	if err := os.Rename(partPath, destPath); err != nil {
+		_ = os.Remove(partPath)
+		return "", 0, err
+	}
+	return hex.EncodeToString(hasher.Sum(nil)), written, nil
+}
+
 // validateZipEntryPath rejects absolute paths, drive letters, backslashes escaping root, and "..".
 func validateZipEntryPath(rawName string) (string, error) {
 	if rawName == "" || strings.ContainsRune(rawName, '\x00') {
@@ -438,9 +508,10 @@ func validateZipEntryPath(rawName string) (string, error) {
 }
 
 // StageUpdate downloads the latest matching release archive and SHA256SUMS.txt,
-// strictly verifies SHA-256 before extraction, guards against zip-slip, snapshots
-// existing files into <appRootDir>/updates/backup/, preserves config.json, and
-// emits staged_manifest.json + apply-staged-update.bat.
+// streams the archive directly to disk with SHA-256 verification before extraction,
+// guards against zip-slip, snapshots existing files into <appRootDir>/updates/backup/
+// (plus updates/backup_config.json), preserves live config.json, and emits
+// staged_manifest.json + hardened apply-staged-update.bat.
 func (c *Client) StageUpdate(ctx context.Context, currentVersion, channel, appRootDir string) (StageResult, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -483,18 +554,23 @@ func (c *Client) StageUpdate(ctx context.Context, currentVersion, channel, appRo
 		return StageResult{}, fmt.Errorf("%s does not contain a SHA-256 entry for %s", ExpectedChecksumName, ExpectedAssetName)
 	}
 
-	zipBytes, err := c.downloadBytes(ctx, check.AssetURL, maxZipDownloadBytes)
+	updatesDir := filepath.Join(absRoot, updatesDirName)
+	downloadsDir := filepath.Join(updatesDir, downloadsSubdirName)
+	zipPath := filepath.Join(downloadsDir, verSeg+".zip")
+	actualHash, _, err := c.downloadToFile(ctx, check.AssetURL, zipPath, maxZipDownloadBytes)
 	if err != nil {
 		return StageResult{}, fmt.Errorf("download %s: %w", ExpectedAssetName, err)
 	}
-	if !VerifySHA256(zipBytes, expectedHash) {
+	if subtle.ConstantTimeCompare([]byte(strings.ToLower(actualHash)), []byte(strings.ToLower(expectedHash))) != 1 {
+		_ = os.Remove(zipPath)
 		return StageResult{}, fmt.Errorf("SHA-256 mismatch for %s (staging aborted)", ExpectedAssetName)
 	}
 
-	zr, err := zip.NewReader(bytes.NewReader(zipBytes), int64(len(zipBytes)))
+	zrc, err := zip.OpenReader(zipPath)
 	if err != nil {
 		return StageResult{}, fmt.Errorf("open verified zip archive: %w", err)
 	}
+	defer zrc.Close()
 
 	// Pass 1: validate EVERY zip entry before creating directories or writing files.
 	type validatedEntry struct {
@@ -502,9 +578,9 @@ func (c *Client) StageUpdate(ctx context.Context, currentVersion, channel, appRo
 		relPath string
 		isDir   bool
 	}
-	entries := make([]validatedEntry, 0, len(zr.File))
+	entries := make([]validatedEntry, 0, len(zrc.File))
 	var totalUncompressed uint64
-	for _, f := range zr.File {
+	for _, f := range zrc.File {
 		if f.Mode()&os.ModeSymlink != 0 {
 			return StageResult{}, fmt.Errorf("zip archive contains unsupported symlink entry %q", f.Name)
 		}
@@ -526,7 +602,6 @@ func (c *Client) StageUpdate(ctx context.Context, currentVersion, channel, appRo
 		entries = append(entries, validatedEntry{file: f, relPath: rel, isDir: isDir})
 	}
 
-	updatesDir := filepath.Join(absRoot, updatesDirName)
 	stagedDir := filepath.Join(updatesDir, stagedSubdirName, verSeg)
 	backupDir := filepath.Join(updatesDir, backupSubdirName)
 
@@ -575,7 +650,7 @@ func (c *Client) StageUpdate(ctx context.Context, currentVersion, channel, appRo
 		filesStaged++
 	}
 
-	// Snapshot existing files in appRootDir into updates/backup/ (skip config.json and updates/).
+	// Snapshot existing files in appRootDir into updates/backup/ (plus config.json safety copy in updates/backup_config.json).
 	filesBackedUp, err := backupExistingFiles(absRoot, backupDir)
 	if err != nil {
 		return StageResult{}, fmt.Errorf("backup existing files: %w", err)
@@ -620,7 +695,7 @@ func (c *Client) StageUpdate(ctx context.Context, currentVersion, channel, appRo
 		FilesBackedUp: filesBackedUp,
 		SkippedFiles:  skippedFiles,
 		StagedAt:      now,
-		Message:       fmt.Sprintf("Verified & staged v%s (%d files; config.json preserved). Run updates\\%s after closing the app.", verSeg, filesStaged, applyStagedScriptFile),
+		Message:       fmt.Sprintf("Verified & staged v%s (%d files; config.json backed up & preserved). Click Install & Restart or run updates\\%s.", verSeg, filesStaged, applyStagedScriptFile),
 	}, nil
 }
 
@@ -648,6 +723,9 @@ func backupExistingFiles(absRoot, backupDir string) (int, error) {
 	if err := os.MkdirAll(backupDir, 0o755); err != nil {
 		return 0, err
 	}
+	updatesDir := filepath.Dir(backupDir)
+	backedUpPaths := make([]string, 0, 16)
+	configSnapSaved := false
 	count := 0
 	err := filepath.WalkDir(absRoot, func(p string, d os.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -661,29 +739,41 @@ func backupExistingFiles(absRoot, backupDir string) (int, error) {
 			return nil
 		}
 		slashRel := filepath.ToSlash(rel)
-		// Skip updates/ tree completely so we never recurse into backup/staged.
+		// Skip updates/ tree completely so we never recurse into backup/staged/downloads.
 		if slashRel == updatesDirName || strings.HasPrefix(slashRel, updatesDirName+"/") {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		if d.IsDir() {
-			return nil
-		}
-		if !d.Type().IsRegular() {
+		if d.IsDir() || !d.Type().IsRegular() {
 			return nil
 		}
 		if strings.EqualFold(filepath.Base(p), "config.json") {
+			// Save an isolated safety snapshot without placing config.json inside RollbackUpdate's overwrite tree.
+			if err := copyFile(p, filepath.Join(updatesDir, backupConfigFile)); err == nil {
+				configSnapSaved = true
+			}
 			return nil
 		}
 		target := filepath.Join(backupDir, rel)
 		if err := copyFile(p, target); err != nil {
 			return err
 		}
+		backedUpPaths = append(backedUpPaths, slashRel)
 		count++
 		return nil
 	})
+	if err == nil {
+		manifest := map[string]any{
+			"created_at":         time.Now().UTC().Format(time.RFC3339),
+			"files_backed_up":    count,
+			"config_backup_file": backupConfigFile,
+			"config_snap_saved":  configSnapSaved,
+			"files":              backedUpPaths,
+		}
+		_ = writeJSONAtomic(filepath.Join(updatesDir, backupManifestFile), manifest)
+	}
 	return count, err
 }
 
@@ -825,20 +915,36 @@ func writeJSONAtomic(target string, v any) error {
 func buildApplyBatchScript(version string) string {
 	return strings.Join([]string{
 		"@echo off",
-		"setlocal",
+		"setlocal enableextensions",
 		"set \"APP_ROOT=%~dp0..\"",
 		"set \"STAGED=%~dp0staged\\" + version + "\"",
+		"set \"EXE_NAME=projecthoney-desktop-windows-amd64.exe\"",
 		"echo Projecthoney Desktop - Applying staged update v" + version + " (ARX)",
-		"echo Waiting briefly for Projecthoney Desktop to exit...",
-		"timeout /t 2 /nobreak >nul",
 		"if not exist \"%STAGED%\" (",
 		"  echo ERROR: Staged folder not found: %STAGED%",
 		"  exit /b 1",
 		")",
-		"robocopy \"%STAGED%\" \"%APP_ROOT%\" /E /XF config.json /XD updates /NFL /NDL /NJH /NJS >nul",
-		"echo Update applied. User config.json preserved.",
-		"echo Restart Projecthoney Desktop when ready.",
+		"set /a TRIES=0",
+		":wait_loop",
+		"tasklist /FI \"IMAGENAME eq %EXE_NAME%\" 2>nul | find /I \"%EXE_NAME%\" >nul",
+		"if not errorlevel 1 (",
+		"  set /a TRIES+=1",
+		"  if %TRIES% GEQ 20 (",
+		"    echo ERROR: Timed out waiting for %EXE_NAME% to close.",
+		"    exit /b 2",
+		"  )",
+		"  timeout /t 1 /nobreak >nul",
+		"  goto wait_loop",
+		")",
+		"robocopy \"%STAGED%\" \"%APP_ROOT%\" /E /R:5 /W:1 /XF config.json /XD updates profiles /NFL /NDL /NJH /NJS >nul",
+		"if %ERRORLEVEL% GEQ 8 (",
+		"  echo ERROR: File copy failed with robocopy exit code %ERRORLEVEL%.",
+		"  exit /b %ERRORLEVEL%",
+		")",
+		"echo Update applied. User config.json and profiles preserved.",
+		"if exist \"%APP_ROOT%\\%EXE_NAME%\" start \"\" \"%APP_ROOT%\\%EXE_NAME%\" --post-update-verify",
 		"endlocal",
+		"exit /b 0",
 		"",
 	}, "\r\n")
 }
