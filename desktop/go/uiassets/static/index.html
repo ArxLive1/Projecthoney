@@ -3,14 +3,53 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="dark">
 <meta name="author" content="ARX">
 <meta name="description" content="Projecthoney Desktop — External Roblox automation control center created and credited to ARX.">
 <title>Projecthoney Desktop — by ARX</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23141311'/%3E%3Cpolygon points='16,3.6 21.72,6.9 21.72,13.5 16,16.8 10.28,13.5 10.28,6.9' fill='%23e6a937'/%3E%3Cpolygon points='9.5,14.9 15.22,18.2 15.22,24.8 9.5,28.1 3.78,24.8 3.78,18.2' fill='%23e6a937' fill-opacity='0.22' stroke='%23e6a937' stroke-width='1.8' stroke-linejoin='round'/%3E%3Cpolygon points='22.5,14.9 28.22,18.2 28.22,24.8 22.5,28.1 16.78,24.8 16.78,18.2' fill='%23e6a937' fill-opacity='0.22' stroke='%23e6a937' stroke-width='1.8' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0e14'/%3E%3Cpolygon points='16,3.6 21.72,6.9 21.72,13.5 16,16.8 10.28,13.5 10.28,6.9' fill='%2322d3ee'/%3E%3Cpolygon points='9.5,14.9 15.22,18.2 15.22,24.8 9.5,28.1 3.78,24.8 3.78,18.2' fill='%23a3e635' fill-opacity='0.28' stroke='%23a3e635' stroke-width='1.8' stroke-linejoin='round'/%3E%3Cpolygon points='22.5,14.9 28.22,18.2 28.22,24.8 22.5,28.1 16.78,24.8 16.78,18.2' fill='%23c084fc' fill-opacity='0.28' stroke='%23c084fc' stroke-width='1.8' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
+<div id="link-start-splash" class="link-start-splash" data-phase="ready" role="dialog" aria-modal="true" aria-labelledby="splash-brand-title">
+<canvas id="link-start-canvas" class="link-start-canvas" aria-hidden="true"></canvas>
+<div class="splash-topbar">
+<span class="splash-sys-tag mono">PROJECTHONEY // NEURAL GATE v0.9.0-alpha</span>
+<div class="splash-top-controls">
+<button type="button" id="btn-splash-mute" class="splash-ctrl-btn mono" aria-pressed="false" aria-label="Toggle startup sound">SFX ON</button>
+<button type="button" id="btn-splash-skip" class="splash-ctrl-btn mono">Skip Intro <kbd>Esc</kbd></button>
+</div>
+</div>
+<div class="splash-center">
+<div id="splash-ready-stage" class="splash-ready-stage">
+<div class="splash-logo-ring" aria-hidden="true">
+<svg class="splash-logo-svg" viewBox="0 0 64 64" width="84" height="84">
+<polygon points="32,7 44,14 44,28 32,35 20,28 20,14" fill="currentColor" fill-opacity="0.95"/>
+<polygon points="19,30 31,37 31,51 19,58 7,51 7,37" fill="#a3e635" fill-opacity="0.24" stroke="#a3e635" stroke-width="2.6" stroke-linejoin="round"/>
+<polygon points="45,30 57,37 57,51 45,58 33,51 33,37" fill="#c084fc" fill-opacity="0.24" stroke="#c084fc" stroke-width="2.6" stroke-linejoin="round"/>
+</svg>
+</div>
+<h1 id="splash-brand-title" class="splash-title">Project Honey</h1>
+<p class="splash-subtitle mono">BEE SWARM NEURAL INTERFACE · CREATED BY ARX</p>
+<button type="button" id="btn-link-start" class="btn-link-start mono"><span class="splash-prompt">&gt;_ Start</span><span id="splash-start-dots" class="splash-dots" aria-hidden="true">..</span><span class="splash-cursor" aria-hidden="true">█</span></button>
+<p class="splash-hint mono">Click &gt;_ Start or press Space / Esc to skip intro</p>
+</div>
+<div id="link-start-flash" class="link-start-flash" hidden>
+<div class="link-start-flash-title">LINK START</div>
+<div class="link-start-flash-sub mono">// DIVING INTO PROJECTHONEY CORE</div>
+</div>
+<div id="splash-diag-panel" class="splash-diag-panel" hidden>
+<div class="splash-diag-head mono">
+<span>SYSTEM PRE-FLIGHT DIAGNOSTICS</span>
+<span id="splash-diag-pct">0%</span>
+</div>
+<div id="splash-diag-bar" class="splash-diag-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+<div id="splash-diag-fill" class="splash-diag-fill"></div>
+</div>
+<ul id="splash-diag-lines" class="splash-diag-lines mono" aria-live="polite"></ul>
+</div>
+</div>
+</div>
 <div class="app-bg-layer" id="app-bg-layer" aria-hidden="true" data-anim="none" data-has-img="false">
 <video class="app-bg-media" id="app-bg-video" muted loop playsinline hidden></video>
 <img class="app-bg-media" id="app-bg-img" alt="" hidden>
@@ -55,6 +94,7 @@
 <button type="button" role="tab" id="tab-btn-gather" data-panel="panel-gather" aria-selected="false">Gather &amp; Presets</button>
 <button type="button" role="tab" id="tab-btn-timers" data-panel="panel-timers" aria-selected="false">Timers &amp; Beesmas</button>
 <button type="button" role="tab" id="tab-btn-vision" data-panel="panel-vision" aria-selected="false">Vision &amp; AI</button>
+<button type="button" role="tab" id="tab-btn-bss-tools" data-panel="panel-bss-tools" aria-selected="false">BSS Tools</button>
 <button type="button" role="tab" id="tab-btn-settings" data-panel="panel-settings" aria-selected="false">Settings</button>
 <button type="button" role="tab" id="tab-btn-troubleshooting" data-panel="panel-troubleshooting" aria-selected="false">Self-Troubleshooter</button>
 </div>
@@ -132,7 +172,7 @@ Emergency Stop <kbd id="estop-key-badge">F3</kbd>
 <div class="ai-banner-head">
 <div class="status-badge-row">
 <h2 id="ai-banner-title" class="section-heading">Live AI Gather Telemetry</h2>
-<span class="hive-mode-badge" id="dash-hive-badge" data-hive="blue">BLUE HIVE AI</span>
+<span class="setup-mode-badge mono" id="dash-active-setup-pill">Pine · AI Gather</span>
 </div>
 <div class="telemetry-badges">
 <span class="pill" id="dash-sprinkler-pill" data-ok="false">Sprinkler: Pending</span>
@@ -296,11 +336,11 @@ Press <kbd id="dash-f1-hint">F1</kbd> to pause/resume, <kbd id="dash-f2-hint">F2
 <!-- TAB 2: GATHER & PRESETS -->
 <section role="tabpanel" id="panel-gather" aria-labelledby="tab-btn-gather" hidden="until-found">
 <div class="panel-inner">
-<section class="surface settings-toolbar" aria-label="Gather and preset actions">
+<section class="surface settings-toolbar" aria-label="Gather setup actions">
 <div>
-<h2 class="section-heading">Gather Configuration &amp; Hive Presets</h2>
+<h2 class="section-heading">Gather Setup &amp; Priority Queue</h2>
 <p class="helper-text">
-Manage presets, A* field routing, haste-compensated patterns, and utility tools.
+Choose a field and movement pattern. Selecting a field auto-loads its preset pattern, duration, and conversion threshold.
 <span id="gather-dirty-flag" class="dirty-badge" hidden>Unsaved changes</span>
 </p>
 </div>
@@ -309,270 +349,222 @@ Manage presets, A* field routing, haste-compensated patterns, and utility tools.
 </div>
 </section>
 <div class="status-banner" id="gather-feedback" role="status" aria-live="polite" hidden></div>
-<section class="surface" aria-labelledby="hive-ai-heading">
+
+<!-- Simple 2-Column Field & Pattern Selectors -->
+<div class="gather-columns">
+<section class="surface" aria-labelledby="col-field-heading">
 <div class="card-head">
-<h2 id="hive-ai-heading">1-Click Hive AI Mode</h2>
-<span class="muted">Instantly tunes field, AI priorities &amp; hive behavior</span>
+<h2 id="col-field-heading">1. Field</h2>
+<span class="pill mono" id="gather-field-pill" data-ok="true">Pine</span>
 </div>
-<div class="hive-cards-grid" id="hive-ai-cards">
-<button type="button" class="hive-card" data-hive="blue" data-active="true">
-<span class="hive-card-title">Blue Hive AI</span>
-<span class="hive-card-sub">Bubbles &amp; Balloons · Pine Tree</span>
+<div id="gather-field-column" class="col-option-list" role="radiogroup" aria-label="Target Field">
+<button type="button" role="radio" aria-checked="true" class="col-option-card" data-field="Pine Tree">
+<span class="col-option-title">Pine</span>
+<span class="col-option-meta mono">Preset: AI Gather · 25m · 80%</span>
 </button>
-<button type="button" class="hive-card" data-hive="red" data-active="false">
-<span class="hive-card-title">Red Hive AI</span>
-<span class="hive-card-sub">Scorch &amp; Precise Sniper · Pepper</span>
+<button type="button" role="radio" aria-checked="false" class="col-option-card" data-field="Sunflower">
+<span class="col-option-title">Sunflower</span>
+<span class="col-option-meta mono">Preset: Kettle · 25m · 50%</span>
 </button>
-<button type="button" class="hive-card" data-hive="white" data-active="false">
-<span class="hive-card-title">White Hive AI</span>
-<span class="hive-card-sub">Triangulate &amp; Marks · Spider</span>
+<button type="button" role="radio" aria-checked="false" class="col-option-card" data-field="Pineapple">
+<span class="col-option-title">Pineapple</span>
+<span class="col-option-meta mono">Preset: E-Law · 25m · 80%</span>
 </button>
-<button type="button" class="hive-card" data-hive="mixed" data-active="false">
-<span class="hive-card-title">Mixed Hive AI</span>
-<span class="hive-card-sub">All-Round &amp; Blooms · Mountain Top</span>
+<button type="button" role="radio" aria-checked="false" class="col-option-card" data-field="Stump">
+<span class="col-option-title">Stump</span>
+<span class="col-option-meta mono">Preset: Kettle · Unlimited · 50%</span>
 </button>
 </div>
 </section>
-<div class="two-col">
-<!-- Hive Presets Manager -->
-<section class="surface" aria-labelledby="presets-heading">
+
+<section class="surface" aria-labelledby="col-pattern-heading">
 <div class="card-head">
-<h2 id="presets-heading">Hive Presets Manager</h2>
-<span class="pill mono" id="preset-active-pill" data-ok="true">blue_pine_meta</span>
+<h2 id="col-pattern-heading">2. Movement Pattern</h2>
+<span class="pill mono" id="gather-pattern-pill" data-ok="true">AI Gather</span>
 </div>
-<label class="block-label" for="preset-select">
-<span>Selected Preset</span>
-<select id="preset-select"></select>
-</label>
-<dl class="kv-grid" id="preset-preview-grid">
-<div class="kv-item"><dt>Hive Color</dt><dd class="mono" id="preset-meta-color">blue</dd></div>
-<div class="kv-item"><dt>Field</dt><dd class="mono" id="preset-meta-field">Pine Tree</dd></div>
-<div class="kv-item"><dt>Pattern</dt><dd class="mono" id="preset-meta-pattern">ai_gather</dd></div>
-<div class="kv-item"><dt>Speed / Bees</dt><dd class="mono" id="preset-meta-speed-bees">31.0 · 50</dd></div>
-</dl>
-<label class="block-label" for="preset-name-input">
-<span>New / Renamed Preset Name</span>
-<input id="preset-name-input" type="text" placeholder="e.g. Pine Alt Custom">
-</label>
-<div class="toolbar-buttons">
-<button type="button" class="btn btn-primary" id="btn-preset-activate">Activate</button>
-<button type="button" class="btn" id="btn-preset-duplicate">Duplicate</button>
-<button type="button" class="btn" id="btn-preset-rename">Rename</button>
-<button type="button" class="btn btn-danger" id="btn-preset-delete">Delete</button>
-<button type="button" class="btn" id="btn-preset-json">Import / Export JSON</button>
-</div>
-</section>
-<!-- Field & No-Reset A* Pathfinder -->
-<section class="surface" aria-labelledby="pathfinder-heading">
-<div class="card-head">
-<h2 id="pathfinder-heading">Field &amp; No-Reset A* Pathfinder</h2>
-<span class="pill" id="route-status-pill" data-ok="true">Ready</span>
-</div>
-<form id="gather-route-form" class="form-stack">
-<label class="block-label" for="gather-field">
-<span>Target BSS Field (17 Fields)</span>
-<select id="gather-field"></select>
-</label>
-<label class="range-field" for="gather-bee-count">
-<span class="range-head">
-<span>Bee Count (Gate Check)</span>
-<span class="mono" id="gather-bee-count-val">45</span>
-</span>
-<input id="gather-bee-count" type="range" min="0" max="50" step="1" value="45">
-</label>
-<div class="form-actions">
-<button type="button" class="btn btn-primary" id="btn-plan-route">Preview Route</button>
-<span class="muted mono" id="route-cost-readout">Hive → Pine Tree</span>
-</div>
-</form>
-<p class="helper-text" id="route-summary">Click Preview Route to compute a no-reset A* path from Hive respecting bee-count gates.</p>
-<div class="chip-strip" id="route-steps">
-<span class="muted">No route previewed yet.</span>
+<div id="gather-pattern-column" class="col-option-list" role="radiogroup" aria-label="Movement Pattern">
+<button type="button" role="radio" aria-checked="true" class="col-option-card" data-pattern="ai_gather">
+<span class="col-option-title">AI Gather</span>
+<span class="col-option-meta mono">Vision token-to-token tracking</span>
+</button>
+<button type="button" role="radio" aria-checked="false" class="col-option-card" data-pattern="kettle">
+<span class="col-option-title">Kettle</span>
+<span class="col-option-meta mono">Tight anchored loop · locks loot/loop mode</span>
+</button>
+<button type="button" role="radio" aria-checked="false" class="col-option-card" data-pattern="e_lol">
+<span class="col-option-title">E-Law</span>
+<span class="col-option-meta mono">Wide sweeping E-Law pathing</span>
+</button>
 </div>
 </section>
 </div>
-<!-- Movement Pattern, AI Gather & Safe Python DSL -->
-<section class="surface" aria-labelledby="pattern-heading">
+
+<!-- Behavior Presets (Replaces Generic AI Toggles) -->
+<section class="surface" id="behavior-presets-card" aria-labelledby="behavior-presets-heading">
 <div class="card-head">
-<h2 id="pattern-heading">Movement Pattern, AI Gather &amp; Safe Python DSL</h2>
-<button type="button" class="btn" id="btn-validate-dsl">Validate DSL</button>
+<h2 id="behavior-presets-heading">Behavior Presets</h2>
+<span class="pill mono" id="behavior-active-pill" data-ok="true">Balanced</span>
 </div>
-<div class="three-field-row">
-<label class="block-label" for="gather-pattern">
-<span>Movement Pattern</span>
-<select id="gather-pattern">
-<option value="ai_gather">AI Gather — Smart Token-to-Token AI</option>
-<option value="e_lol">e_lol</option>
-<option value="corner_x_snake">corner_x_snake</option>
-<option value="super_cat">super_cat</option>
-<option value="fork">fork</option>
-<option value="kettle">kettle</option>
-<option value="stationary">stationary</option>
-<option value="lines">lines</option>
-<option value="slimline">slimline</option>
-</select>
-</label>
-<label class="block-label" for="gather-pattern-width">
-<span>Pattern Width</span>
-<input id="gather-pattern-width" type="number" min="1" max="20" step="1" value="5">
-</label>
-<label class="block-label" for="gather-move-speed">
-<span>Base Move Speed (studs/sec)</span>
-<input id="gather-move-speed" type="number" min="1" max="100" step="0.5" value="28.0">
-</label>
+<div id="behavior-preset-grid" class="behavior-preset-grid" role="radiogroup" aria-label="Behavior Presets">
+<button type="button" role="radio" aria-checked="true" class="behavior-preset-btn" data-behavior-preset="balanced">
+<span class="behavior-preset-title">Balanced</span>
+<span class="behavior-preset-sub mono">Token chaining + hazard dodge</span>
+<span class="behavior-lock-pill mono" hidden>Disabled</span>
+</button>
+<button type="button" role="radio" aria-checked="false" class="behavior-preset-btn" data-behavior-preset="loot_priority">
+<span class="behavior-preset-title">Loop / Loot Priority</span>
+<span class="behavior-preset-sub mono">Chase drops &amp; loop priority</span>
+<span class="behavior-lock-pill mono" hidden>Disabled for Kettle</span>
+</button>
+<button type="button" role="radio" aria-checked="false" class="behavior-preset-btn" data-behavior-preset="token_hunter">
+<span class="behavior-preset-title">Token Hunter</span>
+<span class="behavior-preset-sub mono">Duped tokens &amp; bubble chains</span>
+<span class="behavior-lock-pill mono" hidden>Disabled for Kettle</span>
+</button>
+<button type="button" role="radio" aria-checked="false" class="behavior-preset-btn" data-behavior-preset="eco_calm">
+<span class="behavior-preset-title">Eco Calm</span>
+<span class="behavior-preset-sub mono">Low-CPU gentle movement</span>
+<span class="behavior-lock-pill mono" hidden>Disabled</span>
+</button>
 </div>
-<div class="three-switch-row">
-<label class="switch-row" for="gather-haste-comp">
-<span class="switch-label-col">
-<span>Haste Compensation</span>
-<span class="switch-desc">Adjusts walk timing for active Haste stacks.</span>
-</span>
-<input id="gather-haste-comp" type="checkbox" switch checked>
-</label>
-<label class="switch-row" for="cfg-mouse-gather">
-<span class="switch-label-col">
-<span>Hold Left Mouse to Gather</span>
-<span class="switch-desc">Keeps swinging your dipper while moving.</span>
-</span>
-<input id="cfg-mouse-gather" type="checkbox" switch checked>
-</label>
-<label class="switch-row" for="cfg-seek-tokens">
-<span class="switch-label-col">
-<span>Seek Detected Tokens</span>
-<span class="switch-desc">Steers toward live vision detections.</span>
-</span>
-<input id="cfg-seek-tokens" type="checkbox" switch checked>
-</label>
+<p class="helper-text mono" id="pattern-compat-note">All behavior presets are compatible with AI Gather.</p>
+</section>
+
+<!-- Gather Duration & Backpack Conversion Threshold -->
+<section class="surface" id="gather-limits-card" aria-labelledby="gather-limits-heading">
+<div class="card-head">
+<h2 id="gather-limits-heading">Gather Duration &amp; Conversion</h2>
+<span class="muted mono">Simple cycle limits</span>
 </div>
-<span class="field-caption">AI Gather Behavior Toggles</span>
-<div class="quick-switches-grid">
-<label class="switch-row" for="ai-eco-mode">
-<span class="switch-label-col"><span>Eco Mode</span><span class="switch-desc">Gentler movement to reduce CPU/power usage.</span></span>
-<input id="ai-eco-mode" type="checkbox" switch>
-</label>
-<label class="switch-row" for="ai-loot-mode">
-<span class="switch-label-col"><span>Loot Priority Mode</span><span class="switch-desc">Chases rare drops and sprouts ahead of pollen.</span></span>
-<input id="ai-loot-mode" type="checkbox" switch>
-</label>
-<label class="switch-row" for="ai-duped-priority">
-<span class="switch-label-col"><span>Duped Token Priority</span><span class="switch-desc">Prioritizes high-value duplicated ability tokens.</span></span>
-<input id="ai-duped-priority" type="checkbox" switch checked>
-</label>
-<label class="switch-row" for="ai-precise-hold">
-<span class="switch-label-col"><span>Red Precise Target Hold</span><span class="switch-desc">Holds steady inside Precise targets to crit.</span></span>
-<input id="ai-precise-hold" type="checkbox" switch checked>
-</label>
-<label class="switch-row" for="ai-bubble-mark-chain">
-<span class="switch-label-col"><span>Bubble &amp; Mark Chain</span><span class="switch-desc">Links nearby bubbles and mark rings smoothly.</span></span>
-<input id="ai-bubble-mark-chain" type="checkbox" switch checked>
-</label>
-<label class="switch-row" for="ai-hazard-dodge">
-<span class="switch-label-col"><span>Hazard Spike Dodge</span><span class="switch-desc">Avoids crimson hazard zones and spikes.</span></span>
-<input id="ai-hazard-dodge" type="checkbox" switch checked>
-</label>
-<label class="switch-row" for="ai-auto-sprinkler">
-<span class="switch-label-col"><span>Auto-Place Sprinkler</span><span class="switch-desc">Drops your sprinkler on the field at start.</span></span>
-<input id="ai-auto-sprinkler" type="checkbox" switch checked>
-</label>
-<label class="switch-row" for="ai-drift-comp">
-<span class="switch-label-col"><span>Drift Compensation</span><span class="switch-desc">Walks back to your chosen field anchor.</span></span>
-<input id="ai-drift-comp" type="checkbox" switch checked>
-</label>
-<label class="switch-row" for="ai-auto-convert">
-<span class="switch-label-col"><span>Auto-Convert Bag</span><span class="switch-desc">Triggers convert when bag fill hits threshold.</span></span>
-<input id="ai-auto-convert" type="checkbox" switch checked>
+<div class="two-field-row">
+<div class="limit-control-box">
+<div class="range-head">
+<span class="limit-label">Gather Duration</span>
+<span class="pill mono" id="gather-duration-readout" data-ok="true">25m</span>
+</div>
+<div class="chip-strip limit-chips" id="gather-duration-chips" role="group" aria-label="Gather duration presets">
+<button type="button" class="btn btn-sm limit-chip" data-duration="unlimited">Unlimited</button>
+<button type="button" class="btn btn-sm limit-chip" data-duration="15">15m</button>
+<button type="button" class="btn btn-sm limit-chip" data-duration="25">25m</button>
+<button type="button" class="btn btn-sm limit-chip" data-duration="45">45m</button>
+<button type="button" class="btn btn-sm limit-chip" data-duration="60">60m</button>
+</div>
+<label class="block-label" for="gather-mins">
+<span>Custom Minutes (1–60)</span>
+<input id="gather-mins" type="number" min="1" max="60" step="1" value="25">
 </label>
 </div>
-<div class="three-field-row">
+<div class="limit-control-box">
+<div class="range-head">
+<span class="limit-label">Backpack Convert Threshold</span>
+<span class="pill mono" id="backpack-pct-readout" data-ok="true">Return at 80%</span>
+</div>
+<div class="chip-strip limit-chips" id="backpack-pct-chips" role="group" aria-label="Backpack conversion presets">
+<button type="button" class="btn btn-sm limit-chip" data-pct="50">50%</button>
+<button type="button" class="btn btn-sm limit-chip" data-pct="75">75%</button>
+<button type="button" class="btn btn-sm limit-chip" data-pct="80">80%</button>
+<button type="button" class="btn btn-sm limit-chip" data-pct="95">95%</button>
+<button type="button" class="btn btn-sm limit-chip" data-pct="100">100%</button>
+</div>
+<div class="limit-slider-row">
+<input id="ai-backpack-pct-range" type="range" min="50" max="100" step="1" value="80" aria-label="Backpack conversion threshold slider">
+<input id="ai-backpack-pct" class="limit-num-input mono" type="number" min="50" max="100" step="1" value="80" aria-label="Backpack conversion threshold percent">
+</div>
+</div>
+</div>
+</section>
+
+<!-- Drag-and-Drop Priority Queue -->
+<section class="surface" id="priority-queue-card" aria-labelledby="priority-heading">
+<div class="card-head">
+<div>
+<h2 id="priority-heading">Task Priority Queue</h2>
+<p class="helper-text">Top = Priority #1 · Drag grip or use arrows · Set % trigger &amp; deprioritize when full.</p>
+</div>
+<span class="pill mono" id="priority-top-pill" data-ok="true">#1 Planters</span>
+</div>
+<p id="priority-status" role="status" class="visually-hidden"></p>
+<ol id="task-priority-list" class="priority-list" aria-label="Task execution priority order"></ol>
+</section>
+
+<!-- Compact Cycle & Treat Controls -->
+<section class="surface" id="gather-cycle-tools-card" aria-labelledby="cycle-tools-heading">
+<div class="card-head">
+<h2 id="cycle-tools-heading">Cycle &amp; Quick Treat Actions</h2>
+<span class="muted mono">Hive return, sprinkler &amp; treat dispenser</span>
+</div>
+<div class="four-field-row">
 <label class="block-label" for="gather-hive-slot">
 <span>Hive Slot (1–6)</span>
 <select id="gather-hive-slot">
-<option value="1">Slot 1 (Closest to Red Cannon)</option>
+<option value="1">Slot 1 (Red Cannon)</option>
 <option value="2">Slot 2</option>
 <option value="3">Slot 3</option>
 <option value="4">Slot 4</option>
 <option value="5">Slot 5</option>
-<option value="6">Slot 6 (Closest to Brown Bear)</option>
+<option value="6">Slot 6 (Brown Bear)</option>
 </select>
 </label>
 <label class="block-label" for="gather-return-mode">
-<span>Return to Hive Mode</span>
+<span>Return Mode</span>
 <select id="gather-return-mode">
-<option value="reset">Reset to Hive (Fastest)</option>
-<option value="walk">Walk Back (No Reset)</option>
+<option value="reset">Reset to Hive</option>
+<option value="walk">Walk Back</option>
 </select>
 </label>
-<label class="block-label" for="gather-mins">
-<span>Gather Time Before Convert (min)</span>
-<input id="gather-mins" type="number" min="1" max="60" step="1" value="10">
-</label>
-</div>
-<div class="two-field-row">
 <label class="block-label" for="ai-sprinkler-type">
 <span>Sprinkler Type</span>
 <select id="ai-sprinkler-type">
-<option value="auto">Auto (Detect)</option>
-<option value="supreme">Supreme Saturator (1)</option>
-<option value="diamond">Diamond Drenchers (4)</option>
-<option value="golden">Golden Gushers (3)</option>
-<option value="silver">Silver Soakers (2)</option>
-<option value="basic">Basic Sprinkler (1)</option>
+<option value="auto">Auto</option>
+<option value="supreme">Supreme Saturator</option>
+<option value="diamond">Diamond Drenchers</option>
+<option value="golden">Golden Gushers</option>
+<option value="silver">Silver Soakers</option>
+<option value="basic">Basic Sprinkler</option>
 </select>
 </label>
 <label class="block-label" for="cfg-left-click-mode">
-<span>Left-Click Gather Mode</span>
+<span>Left-Click Mode</span>
 <select id="cfg-left-click-mode">
-<option value="hold_reengage">Hold + Auto Re-Engage</option>
+<option value="hold_reengage">Hold + Re-Engage</option>
 <option value="rapid_click">Rapid Left-Click</option>
 <option value="off">Off</option>
 </select>
 </label>
 </div>
-<div class="three-field-row">
-<label class="block-label" for="ai-sprinkler-slot">
-<span>Sprinkler Hotbar Slot (1–7)</span>
-<input id="ai-sprinkler-slot" type="number" min="1" max="7" step="1" value="1">
+<div class="treat-compact-bar">
+<label class="block-label treat-amt-label" for="tool-buy-treats-amount">
+<span>Auto-Buy Treats (1–10M)</span>
+<input id="tool-buy-treats-amount" type="number" min="1" max="10000000" step="1" value="1000">
 </label>
-<label class="block-label" for="ai-field-anchor">
-<span>Field Anchor Position</span>
-<select id="ai-field-anchor">
-<option value="center">center</option>
-<option value="top_left">top_left</option>
-<option value="top_right">top_right</option>
-<option value="bottom_left">bottom_left</option>
-<option value="bottom_right">bottom_right</option>
-</select>
-</label>
-<label class="block-label" for="ai-max-drift">
-<span>Max Drift Studs (4–60)</span>
-<input id="ai-max-drift" type="number" min="4" max="60" step="1" value="18">
-</label>
+<div class="chip-strip limit-chips" id="buy-treats-chips" role="group" aria-label="Quick treat amounts">
+<button type="button" class="btn btn-sm" data-treat-qty="1000">1k</button>
+<button type="button" class="btn btn-sm" data-treat-qty="10000">10k</button>
+<button type="button" class="btn btn-sm" data-treat-qty="100000">100k</button>
 </div>
-<div class="two-field-row">
-<label class="block-label" for="ai-backpack-pct">
-<span>Backpack Convert Threshold % (50–100)</span>
-<input id="ai-backpack-pct" type="number" min="50" max="100" step="1" value="95">
+<label class="switch-row compact-inline-switch" for="tool-buy-treats-enabled">
+<span>Auto</span>
+<input id="tool-buy-treats-enabled" type="checkbox" switch aria-label="Enable Auto-Buy Treats">
 </label>
-<label class="block-label" for="cfg-target-priority">
-<span>Token Target Priority Order (comma-separated)</span>
-<input id="cfg-target-priority" type="text" value="token_link, ability_token, rare_drop, beesmas_snowflake, pollen_bubble, hazard">
+<label class="switch-row compact-inline-switch" for="tool-buy-treats-walk">
+<span>Walk</span>
+<input id="tool-buy-treats-walk" type="checkbox" switch checked>
 </label>
+<label class="switch-row compact-inline-switch" for="tool-buy-treats-feed">
+<span>Feed</span>
+<input id="tool-buy-treats-feed" type="checkbox" switch>
+</label>
+<button type="button" class="btn btn-primary" id="btn-buy-treats-now">Buy Custom Treats</button>
 </div>
-<span class="field-caption">Token Category Priority Toggles (8 Categories)</span>
-<div class="cat-switch-grid" id="token-categories-grid"></div>
-<span class="field-caption">Hotbar Auto-Use Toys (5 Opt-In Timers)</span>
-<div class="toys-grid" id="hotbar-toys-grid"></div>
-<label class="block-label" for="gather-pattern-dsl">
-<span>Custom Pattern DSL (AST-Safe Python: <code>step(key, duration_ms, hold_mouse=True)</code>, <code>turn(direction, count)</code>, bounded <code>for</code> loops)</span>
-<textarea id="gather-pattern-dsl" class="code-area" rows="4" spellcheck="false" placeholder="for i in range(4):&#10;    step('W', 350, True)&#10;    turn('right', 1)"></textarea>
-</label>
-<div class="status-banner" id="dsl-validation-msg" role="status" aria-live="polite" hidden></div>
-</section>
-<!-- BSS Utility Tools -->
+<p class="helper-text mono" id="tool-buy-treats-result">Ready — buys any custom amount at Treat Dispenser.</p>
+
+<details class="local-reset-box extra-tools-details" id="gather-extra-tools-details">
+<summary>Extra Utilities (Auto-Jelly, Auto Feed, Memory Match, Toys &amp; Pattern DSL)</summary>
+<div class="local-reset-body">
 <div class="two-col">
 <section class="surface" aria-labelledby="tool-jelly-heading">
 <div class="card-head">
-<h2 id="tool-jelly-heading">Auto-Jelly</h2>
+<h3 id="tool-jelly-heading" class="section-heading">Auto-Jelly</h3>
 <input id="tool-jelly-enabled" type="checkbox" switch aria-label="Enable Auto-Jelly">
 </div>
 <label class="block-label" for="tool-jelly-target">
@@ -589,12 +581,12 @@ Manage presets, A* field routing, haste-compensated patterns, and utility tools.
 <span>Pause on Hive Combo Warning</span>
 <input id="tool-jelly-pause-combo" type="checkbox" switch checked>
 </label>
-<button type="button" class="btn" id="btn-test-jelly">Test Hive Combo Check</button>
+<button type="button" class="btn btn-sm" id="btn-test-jelly">Test Hive Combo Check</button>
 <p class="helper-text mono" id="tool-jelly-result">Idle — combo guard armed.</p>
 </section>
 <section class="surface" aria-labelledby="tool-feed-heading">
 <div class="card-head">
-<h2 id="tool-feed-heading">Auto Feed Bee</h2>
+<h3 id="tool-feed-heading" class="section-heading">Auto Feed Bee</h3>
 <input id="tool-feed-enabled" type="checkbox" switch aria-label="Enable Auto Feed Bee">
 </div>
 <div class="two-field-row">
@@ -621,46 +613,41 @@ Manage presets, A* field routing, haste-compensated patterns, and utility tools.
 <span>Grid View Menu Mode</span>
 <input id="tool-feed-grid-view" type="checkbox" switch checked>
 </label>
-<button type="button" class="btn" id="btn-plan-feed">Plan Feed Steps</button>
+<button type="button" class="btn btn-sm" id="btn-plan-feed">Plan Feed Steps</button>
 <p class="helper-text mono" id="tool-feed-result">Includes mandatory close-bee-menu post-step.</p>
 </section>
-<section class="surface" aria-labelledby="tool-buy-treats-heading">
-<div class="card-head">
-<h2 id="tool-buy-treats-heading">Auto-Buy Treats (Custom Amount)</h2>
-<input id="tool-buy-treats-enabled" type="checkbox" switch aria-label="Enable Auto-Buy Treats">
 </div>
-<label class="block-label" for="tool-buy-treats-amount">
-<span>Custom Amount (1–10,000,000)</span>
-<input id="tool-buy-treats-amount" type="number" min="1" max="10000000" step="1" value="1000">
-</label>
-<div class="chip-strip" id="buy-treats-chips" role="group" aria-label="Quick treat amounts">
-<button type="button" class="btn btn-sm" data-treat-qty="1000">1k</button>
-<button type="button" class="btn btn-sm" data-treat-qty="10000">10k</button>
-<button type="button" class="btn btn-sm" data-treat-qty="100000">100k</button>
-</div>
-<label class="switch-row" for="tool-buy-treats-walk">
-<span>Auto-Walk to Treat Shop</span>
-<input id="tool-buy-treats-walk" type="checkbox" switch checked>
-</label>
-<label class="switch-row" for="tool-buy-treats-feed">
-<span>Auto-Feed After Buying</span>
-<input id="tool-buy-treats-feed" type="checkbox" switch>
-</label>
-<button type="button" class="btn btn-primary" id="btn-buy-treats-now">Buy Custom Treats Now</button>
-<p class="helper-text mono" id="tool-buy-treats-result">Ready — buys any custom amount at Treat Dispenser.</p>
-</section>
 <section class="surface" aria-labelledby="tool-mm-heading">
 <div class="card-head">
-<h2 id="tool-mm-heading">Memory Match Solver</h2>
+<h3 id="tool-mm-heading" class="section-heading">Memory Match Solver</h3>
 <input id="tool-mm-enabled" type="checkbox" switch checked aria-label="Enable Memory Match Solver">
 </div>
-<p class="helper-text">
-Fast local OpenCV 8×8 perceptual dHash/color matcher for 4×4 Memory Match boards. Zero external API calls.
-</p>
-<button type="button" class="btn btn-primary" id="btn-solve-mm">Solve Current Board</button>
-<p class="helper-text mono" id="tool-mm-result">No scan triggered yet.</p>
-</section>
+<div class="form-actions">
+<button type="button" class="btn btn-sm btn-primary" id="btn-solve-mm">Solve Current Board</button>
+<span class="helper-text mono" id="tool-mm-result">No scan triggered yet.</span>
 </div>
+</section>
+<div class="surface">
+<div class="card-head">
+<h3 class="section-heading">Sprinkler Slot &amp; Hotbar Auto-Use Toys</h3>
+<label class="inline-num-label" for="ai-sprinkler-slot">
+<span class="mono">Sprinkler Slot (1–7)</span>
+<input id="ai-sprinkler-slot" type="number" min="1" max="7" step="1" value="1">
+</label>
+</div>
+<div class="toys-grid" id="hotbar-toys-grid"></div>
+</div>
+<div class="surface">
+<div class="card-head">
+<h3 class="section-heading">Custom Pattern DSL (AST-Safe Python)</h3>
+<button type="button" class="btn btn-sm" id="btn-validate-dsl">Validate DSL</button>
+</div>
+<textarea id="gather-pattern-dsl" class="code-area" rows="3" spellcheck="false" placeholder="for i in range(4):&#10;    step('W', 350, True)&#10;    turn('right', 1)"></textarea>
+<div class="status-banner" id="dsl-validation-msg" role="status" aria-live="polite" hidden></div>
+</div>
+</div>
+</details>
+</section>
 </div>
 </section>
 <!-- TAB 3: TIMERS & BEESMAS -->
@@ -668,9 +655,9 @@ Fast local OpenCV 8×8 perceptual dHash/color matcher for 4×4 Memory Match boar
 <div class="panel-inner">
 <section class="surface settings-toolbar" aria-label="Timers and Beesmas actions">
 <div>
-<h2 class="section-heading">Task Priority, Planters, Quests &amp; Beesmas 2026</h2>
+<h2 class="section-heading">Planters, Quests &amp; Beesmas 2026</h2>
 <p class="helper-text">
-Reorder automation tasks and tune Smart Planters+ v2, Quests v2, Blooms, and holiday stations.
+Tune Smart Planters+ v2, Quests v2, Blooms, and holiday stations. Task order is managed in the Gather tab Priority Queue.
 <span id="timers-dirty-flag" class="dirty-badge" hidden>Unsaved changes</span>
 </p>
 </div>
@@ -681,14 +668,16 @@ Reorder automation tasks and tune Smart Planters+ v2, Quests v2, Blooms, and hol
 </section>
 <div class="status-banner" id="timers-feedback" role="status" aria-live="polite" hidden></div>
 <div class="two-col">
-<!-- Task Priority Queue -->
-<section class="surface" aria-labelledby="priority-heading">
+<!-- Priority Queue Link Summary Card -->
+<section class="surface" id="timers-priority-link-card" aria-labelledby="timers-prio-link-heading">
 <div class="card-head">
-<h2 id="priority-heading">Task Priority Queue</h2>
-<span class="muted">Top task runs first when ready</span>
+<h2 id="timers-prio-link-heading">Task Execution Order</h2>
+<span class="pill mono" data-ok="true">Priority Queue</span>
 </div>
-<p id="priority-status" role="status" class="visually-hidden"></p>
-<ol id="task-priority-list" class="priority-list" aria-label="Task execution priority order"></ol>
+<p class="helper-text mono" id="timers-priority-summary">1. Planters · 2. Beesmas &amp; Blooms · 3. Quests</p>
+<div class="form-actions">
+<button type="button" class="btn btn-primary btn-sm" id="btn-jump-priority-queue">Reorder in Gather Tab →</button>
+</div>
 </section>
 <!-- Quests v2 -->
 <section class="surface" aria-labelledby="quests-heading">
@@ -1022,6 +1011,209 @@ Reorder automation tasks and tune Smart Planters+ v2, Quests v2, Blooms, and hol
 </table>
 </div>
 </section>
+</div>
+</section>
+<!-- TAB: BSS TOOLS -->
+<section role="tabpanel" id="panel-bss-tools" aria-labelledby="tab-btn-bss-tools" hidden="until-found">
+<div class="panel-inner">
+<section class="surface settings-toolbar" aria-label="BSS Tools navigation">
+<div>
+<h2 class="section-heading">BSS Tools — Hive Builder &amp; Calculators</h2>
+<p class="helper-text">Offline-ready Bee Swarm Simulator utilities modeled on bss-tools.com, plus optional live embed and link-out.</p>
+</div>
+<div class="toolbar-buttons">
+<a class="btn btn-sm" id="btn-bss-open-external" href="https://bss-tools.com/" target="_blank" rel="noopener noreferrer">Open bss-tools.com ↗</a>
+<button type="button" class="btn btn-sm" id="btn-bss-copy-url">Copy Link</button>
+</div>
+</section>
+<div class="anim-cat-pills bss-subtabs" id="bss-subtabs" role="group" aria-label="BSS Tools views">
+<button type="button" class="anim-pill active" data-bss-view="hive" aria-pressed="true">Hive Builder (50)</button>
+<button type="button" class="anim-pill" data-bss-view="bond" aria-pressed="false">Bond &amp; Treat Calc</button>
+<button type="button" class="anim-pill" data-bss-view="recipes" aria-pressed="false">Blender Recipes</button>
+<button type="button" class="anim-pill" data-bss-view="live" aria-pressed="false">Live bss-tools.com</button>
+</div>
+<div class="status-banner" id="bss-feedback" role="status" aria-live="polite" hidden></div>
+
+<!-- Sub-view 1: 50-Slot Interactive Hive Builder -->
+<div id="bss-view-hive" class="bss-subview">
+<div class="bss-hive-layout">
+<section class="surface" aria-labelledby="bss-hive-heading">
+<div class="card-head">
+<h3 id="bss-hive-heading" class="section-heading">50-Slot Hive Grid (5 × 10)</h3>
+<span class="pill mono" id="bss-hive-count-pill" data-ok="true">0 / 50 Bees</span>
+</div>
+<p class="helper-text">Click a slot to paint the active bee brush. Right-click (or enable Erase) to clear a slot.</p>
+<div id="bss-hive-grid" class="bss-hive-grid" role="grid" aria-label="50-slot Bee Swarm Simulator hive grid"></div>
+</section>
+<section class="surface" aria-labelledby="bss-palette-heading">
+<div class="card-head">
+<h3 id="bss-palette-heading" class="section-heading">Bee Brush &amp; Templates</h3>
+<span class="pill mono" id="bss-selected-bee-pill" data-ok="true">Buoyant Bee</span>
+</div>
+<div class="bss-brush-controls">
+<label class="switch-row compact-inline-switch" for="bss-brush-gifted">
+<span>Gifted ★</span>
+<input id="bss-brush-gifted" type="checkbox" switch checked>
+</label>
+<label class="inline-num-label" for="bss-brush-level">
+<span class="mono">Lvl (1–25)</span>
+<input id="bss-brush-level" type="number" min="1" max="25" step="1" value="18">
+</label>
+<button type="button" class="btn btn-sm" id="btn-bss-erase-mode" aria-pressed="false">Erase Mode</button>
+</div>
+<div class="anim-cat-pills" id="bss-bee-filters" role="group" aria-label="Filter bees">
+<button type="button" class="anim-pill active" data-bee-filter="all" aria-pressed="true">All</button>
+<button type="button" class="anim-pill" data-bee-filter="Mythic" aria-pressed="false">Mythic</button>
+<button type="button" class="anim-pill" data-bee-filter="Event" aria-pressed="false">Event</button>
+<button type="button" class="anim-pill" data-bee-filter="Legendary" aria-pressed="false">Legendary</button>
+<button type="button" class="anim-pill" data-bee-filter="blue" aria-pressed="false">Blue</button>
+<button type="button" class="anim-pill" data-bee-filter="red" aria-pressed="false">Red</button>
+<button type="button" class="anim-pill" data-bee-filter="colorless" aria-pressed="false">Colorless</button>
+</div>
+<div id="bss-bee-palette" class="bss-bee-palette" role="listbox" aria-label="Available bees"></div>
+<span class="field-caption">Meta Hive Templates</span>
+<div class="toolbar-buttons">
+<button type="button" class="btn btn-sm" data-hive-template="blue_pine_50">Blue Pine 50</button>
+<button type="button" class="btn btn-sm" data-hive-template="red_scorch_50">Red Scorch 50</button>
+<button type="button" class="btn btn-sm" data-hive-template="white_vector_50">White Vector 50</button>
+<button type="button" class="btn btn-sm" id="btn-bss-hive-copy">Copy JSON</button>
+<button type="button" class="btn btn-sm btn-danger" id="btn-bss-hive-clear">Clear Hive</button>
+</div>
+</section>
+</div>
+<section class="surface" id="bss-hive-summary" aria-labelledby="bss-summary-heading">
+<div class="card-head">
+<h3 id="bss-summary-heading" class="section-heading">Hive Composition &amp; Gifted Bonuses</h3>
+<span class="muted mono" id="bss-hive-avg-level">Avg Level: —</span>
+</div>
+<div class="kpi-strip bss-summary-kpis">
+<div class="kpi-cell"><span class="kpi-label">Total</span><span class="kpi-value mono" id="bss-stat-total">0 / 50</span></div>
+<div class="kpi-cell"><span class="kpi-label">Gifted</span><span class="kpi-value mono" id="bss-stat-gifted">0</span></div>
+<div class="kpi-cell"><span class="kpi-label">Blue / Red / White</span><span class="kpi-value mono" id="bss-stat-colors">0 / 0 / 0</span></div>
+<div class="kpi-cell"><span class="kpi-label">Avg Level</span><span class="kpi-value mono" id="bss-stat-avg-lvl">0.0</span></div>
+</div>
+<span class="field-caption">Active Gifted Hive Bonuses</span>
+<div class="chip-strip" id="bss-gifted-bonuses"><span class="muted">Paint gifted bees to preview active hive bonuses.</span></div>
+</section>
+</div>
+
+<!-- Sub-view 2: Bond & Treat Cost Calculator -->
+<div id="bss-view-bond" class="bss-subview" hidden>
+<section class="surface" aria-labelledby="bss-bond-heading">
+<div class="card-head">
+<h3 id="bss-bond-heading" class="section-heading">Bond &amp; Treat Cost Calculator</h3>
+<span class="muted mono">Exact BSS 1–25 Bond Table</span>
+</div>
+<div class="three-field-row">
+<label class="block-label" for="bss-bond-from">
+<span>From Level (1–24)</span>
+<input id="bss-bond-from" type="number" min="1" max="24" step="1" value="10">
+</label>
+<label class="block-label" for="bss-bond-to">
+<span>To Level (2–25)</span>
+<input id="bss-bond-to" type="number" min="2" max="25" step="1" value="12">
+</label>
+<label class="block-label" for="bss-bond-bees">
+<span>Bee Count (1–50)</span>
+<input id="bss-bond-bees" type="number" min="1" max="50" step="1" value="1">
+</label>
+</div>
+<div class="three-field-row">
+<label class="block-label" for="bss-bond-current">
+<span>Current Bond Progress</span>
+<input id="bss-bond-current" type="number" min="0" step="100" value="0">
+</label>
+<label class="block-label" for="bss-bond-treat">
+<span>Treat Type</span>
+<select id="bss-bond-treat">
+<option value="treat">Treat (10 Bond · 10k Honey)</option>
+<option value="fav_fruit">Favorite Fruit (50 Bond)</option>
+<option value="fruit">Standard Fruit (25 Bond)</option>
+<option value="bitterberry">Bitterberry (100 Bond)</option>
+<option value="moon_charm">Moon Charm (250 Bond)</option>
+<option value="neonberry">Neonberry (500 Bond)</option>
+<option value="atomic_treat">Atomic Treat (5,000 Bond)</option>
+</select>
+</label>
+<label class="block-label" for="bss-bond-bonus">
+<span>Bond From Treats %</span>
+<input id="bss-bond-bonus" type="number" min="100" max="300" step="1" value="100">
+</label>
+</div>
+<div class="toolbar-buttons">
+<button type="button" class="btn btn-sm bss-bonus-chip" data-bonus-add="20" aria-pressed="false">+20% Gifted Puppy</button>
+<button type="button" class="btn btn-sm bss-bonus-chip" data-bonus-add="10" aria-pressed="false">+10% Moon Amulet</button>
+<button type="button" class="btn btn-sm bss-bonus-chip" data-bonus-add="10" aria-pressed="false">+10% Reindeer Antlers</button>
+</div>
+<div class="kpi-strip bss-summary-kpis">
+<div class="kpi-cell"><span class="kpi-label">Bond Needed</span><span class="kpi-value mono" id="bss-out-bond-needed">0</span></div>
+<div class="kpi-cell"><span class="kpi-label">Bond / Treat</span><span class="kpi-value mono" id="bss-out-bond-per-treat">10</span></div>
+<div class="kpi-cell"><span class="kpi-label">Treats Needed</span><span class="kpi-value mono" id="bss-out-treats-needed">0</span></div>
+<div class="kpi-cell"><span class="kpi-label">Honey Cost</span><span class="kpi-value mono" id="bss-out-honey-cost">—</span></div>
+</div>
+<div class="form-actions">
+<button type="button" class="btn btn-primary" id="btn-bss-send-treats">Send to Auto-Buy Treats</button>
+<span class="helper-text mono">Clamped to Auto-Buy Treats max (10,000,000).</span>
+</div>
+</section>
+</div>
+
+<!-- Sub-view 3: Blender Recipe Calculator -->
+<div id="bss-view-recipes" class="bss-subview" hidden>
+<section class="surface" aria-labelledby="bss-recipes-heading">
+<div class="card-head">
+<h3 id="bss-recipes-heading" class="section-heading">Blender Recipe Calculator</h3>
+<span class="muted mono">17 Canonical Crafting Items</span>
+</div>
+<div class="three-field-row">
+<label class="block-label" for="bss-recipe-item">
+<span>Crafting Item</span>
+<select id="bss-recipe-item"></select>
+</label>
+<label class="block-label" for="bss-recipe-qty">
+<span>Quantity (1–1,000)</span>
+<input id="bss-recipe-qty" type="number" min="1" max="1000" step="1" value="1">
+</label>
+<label class="switch-row" for="bss-recipe-expand">
+<span>Expand Sub-Recipes to Raw</span>
+<input id="bss-recipe-expand" type="checkbox" switch checked>
+</label>
+</div>
+<div class="kpi-strip bss-summary-kpis">
+<div class="kpi-cell"><span class="kpi-label">Blender Time</span><span class="kpi-value mono" id="bss-recipe-time">5m</span></div>
+<div class="kpi-cell"><span class="kpi-label">Ticket Speed-Up</span><span class="kpi-value mono" id="bss-recipe-tickets">1</span></div>
+</div>
+<div class="two-col">
+<div class="surface">
+<span class="field-caption">Direct Recipe Ingredients</span>
+<ul id="bss-recipe-ingredients" class="bss-ingredient-list mono"></ul>
+</div>
+<div class="surface">
+<span class="field-caption">Raw Material Totals</span>
+<ul id="bss-recipe-raw" class="bss-ingredient-list mono"></ul>
+</div>
+</div>
+</section>
+</div>
+
+<!-- Sub-view 4: Optional Live bss-tools.com Embed & Fallback -->
+<div id="bss-view-live" class="bss-subview" hidden>
+<section class="surface" aria-labelledby="bss-live-heading">
+<div class="card-head">
+<h3 id="bss-live-heading" class="section-heading">Live bss-tools.com Preview</h3>
+<span class="pill mono" id="bss-live-status" data-ok="warn">Offline-First (Lazy Load)</span>
+</div>
+<p class="helper-text">bss-tools.com allows framing when online, but Projecthoney defaults to fast offline local tools so WebView2 works without internet. Load the live site below only if you want it.</p>
+<div class="toolbar-buttons">
+<button type="button" class="btn btn-primary btn-sm" id="btn-bss-load-iframe">Load Live bss-tools.com Embed</button>
+<button type="button" class="btn btn-sm" id="btn-bss-back-local">Switch Back to Offline Local Tools</button>
+<a class="btn btn-sm" href="https://bss-tools.com/tools/hive-builder" target="_blank" rel="noopener noreferrer">Hive Builder ↗</a>
+<a class="btn btn-sm" href="https://bss-tools.com/tools/bond-calculator" target="_blank" rel="noopener noreferrer">Bond Calc ↗</a>
+<a class="btn btn-sm" href="https://bss-tools.com/tools/recipe-calculator" target="_blank" rel="noopener noreferrer">Recipes ↗</a>
+</div>
+<iframe id="bss-live-iframe" class="bss-live-iframe" title="bss-tools.com live embed" sandbox="allow-scripts allow-same-origin allow-forms allow-popups" hidden></iframe>
+</section>
+</div>
 </div>
 </section>
 <!-- TAB 5: SETTINGS -->
