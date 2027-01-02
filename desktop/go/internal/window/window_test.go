@@ -54,6 +54,32 @@ func TestMatchesRobloxWindow(t *testing.T) {
 	}
 }
 
+func TestIsExcludedProcessAndGenericHosts(t *testing.T) {
+	titles := []string{"Roblox"}
+	procs := []string{"RobloxPlayerBeta.exe", "Windows10Universal.exe"}
+
+	for _, excluded := range []string{"chrome.exe", "msedge.exe", `C:\Program Files\Mozilla Firefox\firefox.exe`} {
+		if !IsExcludedProcess(excluded) {
+			t.Fatalf("expected IsExcludedProcess(%q) to be true", excluded)
+		}
+		if MatchesRobloxWindow("Roblox", excluded, titles, procs) {
+			t.Fatalf("expected excluded browser process %q to be rejected even with exact title Roblox", excluded)
+		}
+	}
+	if IsExcludedProcess("RobloxPlayerBeta.exe") {
+		t.Fatalf("expected RobloxPlayerBeta.exe not to be excluded")
+	}
+	if !MatchesRobloxWindow("Roblox", "ApplicationFrameHost.exe", titles, procs) {
+		t.Fatalf("expected ApplicationFrameHost.exe titled Roblox to match")
+	}
+	if MatchesRobloxWindow("Settings", "ApplicationFrameHost.exe", titles, procs) {
+		t.Fatalf("expected non-Roblox ApplicationFrameHost.exe window to be rejected")
+	}
+	if !MatchesRobloxWindow("Roblox", "RobloxPlayerLauncher.exe", titles, procs) {
+		t.Fatalf("expected RobloxPlayerLauncher.exe titled Roblox to match")
+	}
+}
+
 func TestMatchesSession(t *testing.T) {
 	cases := []struct {
 		name           string

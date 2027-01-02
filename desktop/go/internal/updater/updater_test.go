@@ -360,3 +360,116 @@ func TestParseAndVerifySHA256(t *testing.T) {
 		t.Fatalf("expected VerifySHA256 false for invalid digest")
 	}
 }
+
+func TestApplyUpdateAndTransactionSwapRollback(t *testing.T) {
+	appRoot := t.TempDir()
+	if err := os.WriteFile(filepath.Join(appRoot, "config.json"), []byte(`{"user":"preserve-me"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(appRoot, "app.bin"), []byte("v1-app"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Fake binary script that exits non-zero during --post-update-verify to exercise crash rollback.
+	fakeExeName := "projecthoney-desktop-linux-amd64"
+	if err := os.WriteFile(filepath.Join(appRoot, fakeExeName), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	newZip := buildZipBytes(t, map[string]string{
+		"app.bin":     "v2-app",
+		"config.json": `{"user":"clobber"}`,
+	})
+	sumHex := sha256Hex(newZip)
+	var srvURL string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/ArxLive1/Projecthoney/releases":
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode([]githubRelease{
+				{
+					TagName:    "v0.9.1-alpha",
+					Name:       "Projecthoney v0.9.1-alpha",
+					Body:       "Auto-updater transaction test",
+					Prerelease: true,
+					Assets: []githubAsset{
+						{Name: ExpectedAssetName, BrowserDownloadURL: srvURL + "/dl/" + ExpectedAssetName},
+						{Name: ExpectedChecksumName, BrowserDownloadURL: srvURL + "/dl/" + ExpectedChecksumName},
+					},
+				},
+			})
+		case "/dl/" + ExpectedChecksumName:
+			_, _ = w.Write([]byte(sumHex + "  " + ExpectedAssetName + "\n"))
+		case "/dl/" + ExpectedAssetName:
+			_, _ = w.Write(newZip)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	srvURL = srv.URL
+
+	client := NewClient(srv.URL)
+	ares, err := client.ApplyUpdate(context.Background(), "0.9.0-alpha", "alpha", appRoot, false)
+	if err != nil {
+		t.Fatalf("ApplyUpdate(detach=false) failed: %v", err)
+	}
+	if !ares.OK || ares.Mode != "prepared" || ares.ShouldExit || ares.Version != "0.9.1-alpha" {
+		t.Fatalf("unexpected ApplyResult: %+v", ares)
+	}
+	// Verify backup_config.json written outside backup/ overwrite tree.
+	bcfg, err := os.ReadFile(filepath.Join(appRoot, updatesDirName, backupConfigFile))
+	if err != nil || string(bcfg) != `{"user":"preserve-me"}` {
+		t.Fatalf("expected backup_config.json preserved, got %q err=%v", string(bcfg), err)
+	}
+
+	// Execute swap without relaunch -> commits cleanly and preserves live config.json.
+	if err := runUpdateTransactionWithOpts(ares.TXPath, false); err != nil {
+		t.Fatalf("runUpdateTransactionWithOpts(relaunch=false) failed: %v", err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(appRoot, "app.bin")); string(got) != "v2-app" {
+		t.Fatalf("expected swapped app.bin=v2-app, got %q", string(got))
+	}
+	if got, _ := os.ReadFile(filepath.Join(appRoot, "config.json")); string(got) != `{"user":"preserve-me"}` {
+		t.Fatalf("expected live config.json preserved, got %q", string(got))
+	}
+	tx, err := readTransaction(ares.TXPath)
+	if err != nil || tx.Phase != "committed" {
+		t.Fatalf("expected tx phase committed, got %+v err=%v", tx, err)
+	}
+
+	// Prepare a second transaction whose relaunched binary crashes before commit -> auto-rollback!
+	crashStaged := filepath.Join(appRoot, updatesDirName, "staged_crash")
+	if err := os.MkdirAll(crashStaged, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(crashStaged, "app.bin"), []byte("v3-broken"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(crashStaged, fakeExeName), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	crashTXPath := filepath.Join(appRoot, updatesDirName, "crash_tx.json")
+	if err := writeTransaction(crashTXPath, UpdateTransaction{
+		Version:    "0.9.2-alpha",
+		AppRootDir: appRoot,
+		StagedDir:  crashStaged,
+		ExeName:    fakeExeName,
+		Phase:      "prepared",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := runUpdateTransactionWithOpts(crashTXPath, true); err == nil {
+		t.Fatalf("expected crash during --post-update-verify to return error and roll back")
+	}
+	if got, _ := os.ReadFile(filepath.Join(appRoot, "app.bin")); string(got) != "v2-app" {
+		t.Fatalf("expected app.bin rolled back to v2-app, got %q", string(got))
+	}
+	if got, _ := os.ReadFile(filepath.Join(appRoot, "config.json")); string(got) != `{"user":"preserve-me"}` {
+		t.Fatalf("expected config.json preserved across crash rollback, got %q", string(got))
+	}
+	crashTX, err := readTransaction(crashTXPath)
+	if err != nil || crashTX.Phase != "rolled_back" {
+		t.Fatalf("expected crash tx phase rolled_back, got %+v err=%v", crashTX, err)
+	}
+}
+

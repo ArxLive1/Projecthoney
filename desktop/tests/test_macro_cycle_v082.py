@@ -214,15 +214,15 @@ def test_plan_field_travel_legs_ground_and_cannon_glide() -> None:
 
 
 def test_plan_return_to_hive_legs_reset_and_walk() -> None:
-    reset_legs = plan_return_to_hive_legs("Pine Tree", hive_slot=2, mode="reset", effective_movespeed=28.0)
-    assert reset_legs[0]["mode"] == "reset"
-    assert [t["key"] for t in reset_legs[0]["tap_keys"]] == ["Escape", "r", "Return"]
-    assert reset_legs[1]["duration_sec"] == pytest.approx(4.2)
-    assert reset_legs[2]["mode"] == "walk"
+    coerced_legs = plan_return_to_hive_legs("Pine Tree", hive_slot=2, mode="reset", effective_movespeed=28.0)
+    assert all(t["key"] not in ("Escape", "r", "Return") for leg in coerced_legs for t in leg["tap_keys"])
+    assert any(leg["label"] == "walk_straight_back_from_pine_tree" for leg in coerced_legs)
+    assert any(leg["label"] == "turn_around_180" and leg["mode"] == "turn" for leg in coerced_legs)
+    assert any(leg["label"] == "use_cannon_return_to_hive" and leg["mode"] == "cannon" for leg in coerced_legs)
 
     walk_west = plan_return_to_hive_legs("Pine Tree", hive_slot=1, mode="walk", effective_movespeed=28.0)
     walk_east = plan_return_to_hive_legs("Pepper", hive_slot=6, mode="walk", effective_movespeed=28.0)
-    assert all(leg["mode"] == "walk" for leg in walk_west)
+    assert all(t["key"] not in ("Escape", "r", "Return") for leg in walk_west + walk_east for t in leg["tap_keys"])
     assert any(leg["move_keys"] == ["d"] and leg["label"] == "return_east_to_hive_row" for leg in walk_west)
     assert any(leg["move_keys"] == ["a"] and leg["label"] == "return_west_to_hive_row" for leg in walk_east)
     assert any(leg["label"].startswith("scan_hive_pad") for leg in walk_west)
@@ -247,11 +247,12 @@ def test_macro_cycle_full_six_stage_loop_and_suppress_gating() -> None:
             "automation": {
                 "hive_slot": 1,
                 "convert_return_mode": "reset",
-                "gather_mins": 10,
+                "gather_secs": 5,
                 "sprinkler_type": "supreme",
             }
         }
     )
+    assert mc.convert_return_mode == "cannon"
 
     hub_frame = _make_blank_frame((95, 95, 100))
     field_mist = _make_field_frame(water_mist=True, hotbar_bgr=(235, 235, 50), slot=1)
@@ -283,14 +284,16 @@ def test_macro_cycle_full_six_stage_loop_and_suppress_gating() -> None:
     assert g_g["suppress_gather_click"] is False
     assert g_g["locked_label"] == "pop_star_bubble"
 
-    # 5. Bag full triggers return_to_hive (clicks suppressed!)
+    # 5. Bag full triggers no-reset return_to_hive (clicks suppressed!)
     g_ret0 = mc.step(field_mist, [], state="running", bag_fill_pct=96.0, primary_field="Mushroom", now=3.0)
     assert g_ret0["macro_phase"] == "return_to_hive"
     assert g_ret0["suppress_gather_click"] is True
 
-    # Reset sequence emits Escape/r/Return
+    # Straight-back return sequence NEVER emits Escape/r/Return
     g_ret1 = mc.step(field_mist, [], state="running", bag_fill_pct=96.0, primary_field="Mushroom", now=3.2)
-    assert [t["key"] for t in g_ret1["tap_keys"]] == ["Escape", "r", "Return"]
+    assert g_ret1["action_step"] == "macro_return:walk_straight_back_from_mushroom"
+    assert g_ret1["move_keys"] == ["s"]
+    assert all(t["key"] not in ("Escape", "r", "Return") for t in g_ret1["tap_keys"])
 
     # Seeing [E] make_honey prompt jumps straight to make_honey
     g_mh0 = mc.step(honey_prompt, [], state="running", bag_fill_pct=96.0, primary_field="Mushroom", now=4.0)
@@ -314,7 +317,7 @@ def test_macro_border_nudge_sprinkler_replace_diamond_and_unknown_fallback() -> 
     ai = AIGatherController()
     ai.update_from_config({"automation": {"auto_sprinkler": True, "sprinkler_slot": 1, "auto_convert_bag": True}})
     mc = MacroCycleController(ai)
-    mc.update_from_config({"automation": {"sprinkler_type": "diamond"}})
+    mc.update_from_config({"automation": {"sprinkler_type": "diamond", "gather_secs": 120}})
 
     left_field_no_mist = _make_field_frame(left_only=True, water_mist=False, hotbar_bgr=(245, 110, 20), slot=1)
     t = 10.0
@@ -351,8 +354,13 @@ def test_macro_border_nudge_sprinkler_replace_diamond_and_unknown_fallback() -> 
 def test_auto_buy_treats_plan_and_one_shot_execution() -> None:
     bad = plan_auto_buy_treats(0)
     assert bad["ok"] is False
-    over = plan_auto_buy_treats(10_000_001)
+    over = plan_auto_buy_treats(1_000_000_000_000_001)
     assert over["ok"] is False
+
+    trillion = plan_auto_buy_treats("1T", walk_from_hive=False, feed_after=False)
+    assert trillion["ok"] is True
+    assert trillion["amount"] == 1_000_000_000_000
+    assert trillion["total_honey_cost"] == 1_000_000_000_000 * 10_000
 
     big = plan_auto_buy_treats(137500, walk_from_hive=False, feed_after=False)
     assert big["ok"] is True

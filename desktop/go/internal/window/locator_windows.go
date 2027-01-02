@@ -49,6 +49,7 @@ var (
 	procGetClassNameW              = user32DLL.NewProc("GetClassNameW")
 	procGetWindowThreadProcessId   = user32DLL.NewProc("GetWindowThreadProcessId")
 	procGetClientRect              = user32DLL.NewProc("GetClientRect")
+	procGetWindowRect              = user32DLL.NewProc("GetWindowRect")
 	procClientToScreen             = user32DLL.NewProc("ClientToScreen")
 	procGetForegroundWindow        = user32DLL.NewProc("GetForegroundWindow")
 	procGetDpiForWindow            = user32DLL.NewProc("GetDpiForWindow")
@@ -177,16 +178,28 @@ func getProcessInfo(hwnd uintptr) (procName string, pid uint32, sessionID uint32
 
 func getClientRectScreen(hwnd uintptr) (x, y, w, h int, ok bool) {
 	var rc winRect
-	r1, _, _ := procGetClientRect.Call(hwnd, uintptr(unsafe.Pointer(&rc)))
-	if r1 == 0 {
-		return 0, 0, 0, 0, false
+	if r1, _, _ := procGetClientRect.Call(hwnd, uintptr(unsafe.Pointer(&rc))); r1 != 0 {
+		pt := winPoint{X: 0, Y: 0}
+		if r2, _, _ := procClientToScreen.Call(hwnd, uintptr(unsafe.Pointer(&pt))); r2 != 0 {
+			cw := int(rc.Right - rc.Left)
+			ch := int(rc.Bottom - rc.Top)
+			if cw > 0 && ch > 0 {
+				return int(pt.X), int(pt.Y), cw, ch, true
+			}
+		}
 	}
-	pt := winPoint{X: 0, Y: 0}
-	r2, _, _ := procClientToScreen.Call(hwnd, uintptr(unsafe.Pointer(&pt)))
-	if r2 == 0 {
-		return 0, 0, 0, 0, false
+	// Fallback for borderless fullscreen / UWP windows where GetClientRect returns 0x0.
+	if procGetWindowRect.Find() == nil {
+		var wrc winRect
+		if r3, _, _ := procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&wrc))); r3 != 0 {
+			ww := int(wrc.Right - wrc.Left)
+			wh := int(wrc.Bottom - wrc.Top)
+			if ww > 0 && wh > 0 {
+				return int(wrc.Left), int(wrc.Top), ww, wh, true
+			}
+		}
 	}
-	return int(pt.X), int(pt.Y), int(rc.Right - rc.Left), int(rc.Bottom - rc.Top), true
+	return 0, 0, 0, 0, false
 }
 
 func getDPIForWindow(hwnd uintptr) int {
@@ -248,15 +261,21 @@ func enumWindowsCallback(hwnd, _ uintptr) uintptr {
 	if isFocused {
 		score += 100
 	}
-	if cw*ch > 0 {
+	area := cw * ch
+	if area > 0 {
 		score += 5
+		areaBonus := area / 100000
+		if areaBonus > 30 {
+			areaBonus = 30
+		}
+		score += areaBonus
 	}
 	if score > activeSearch.bestScore {
 		activeSearch.best = info
 		activeSearch.bestHWND = hwnd
 		activeSearch.bestScore = score
 	}
-	if isFocused && !isMin {
+	if isFocused && !isMin && area > 0 {
 		return 0
 	}
 	return 1

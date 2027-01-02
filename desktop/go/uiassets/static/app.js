@@ -222,7 +222,7 @@
       live_preview_enabled: true,
       capture_source: 'roblox',
       capture_mode: 'auto',
-      hud_calibration_overlay: false,
+      hud_calibration_overlay: true,
     },
     screen_regions: {
       active_capture: { label: 'Full Roblox Client Area', enabled: true, x: 0.0, y: 0.0, w: 1.0, h: 1.0 },
@@ -233,8 +233,8 @@
     automation: {
       field: 'Pine Tree',
       hive_slot: 1,
-      convert_return_mode: 'reset',
-      gather_mins: 10,
+      convert_return_mode: 'cannon',
+      gather_secs: 5,
       bee_count: 45,
       pattern: 'ai_gather',
       hive_color: 'blue',
@@ -453,10 +453,10 @@
 
   // Canonical Columnar Gather & Behavior Preset Definitions (shared contract with Tab 2)
   const FIELD_PRESETS = {
-    'Pine Tree': { id: 'Pine Tree', label: 'Pine', pattern: 'ai_gather', behavior: 'balanced', durationMode: 'timed', gatherMins: 25, backpackPct: 80 },
-    Sunflower: { id: 'Sunflower', label: 'Sunflower', pattern: 'kettle', behavior: 'eco_calm', durationMode: 'timed', gatherMins: 25, backpackPct: 50 },
-    Pineapple: { id: 'Pineapple', label: 'Pineapple', pattern: 'e_lol', behavior: 'balanced', durationMode: 'timed', gatherMins: 25, backpackPct: 80 },
-    Stump: { id: 'Stump', label: 'Stump', pattern: 'kettle', behavior: 'eco_calm', durationMode: 'unlimited', gatherMins: 60, backpackPct: 50 },
+    'Pine Tree': { id: 'Pine Tree', label: 'Pine', pattern: 'ai_gather', behavior: 'balanced', durationMode: 'timed', gatherSecs: 1500, backpackPct: 80 },
+    Sunflower: { id: 'Sunflower', label: 'Sunflower', pattern: 'kettle', behavior: 'eco_calm', durationMode: 'timed', gatherSecs: 1500, backpackPct: 50 },
+    Pineapple: { id: 'Pineapple', label: 'Pineapple', pattern: 'e_lol', behavior: 'balanced', durationMode: 'timed', gatherSecs: 1500, backpackPct: 80 },
+    Stump: { id: 'Stump', label: 'Stump', pattern: 'kettle', behavior: 'eco_calm', durationMode: 'unlimited', gatherSecs: 86400, backpackPct: 50 },
   };
   const PATTERN_DEFS = {
     ai_gather: { id: 'ai_gather', label: 'AI Gather', incompatiblePresets: [] },
@@ -651,6 +651,55 @@
     const n = Number(val);
     if (!Number.isFinite(n)) return min;
     return Math.min(max, Math.max(min, n));
+  }
+
+  const MAX_AUTO_BUY_AMOUNT = 1000000000000000n;
+  const SHORTHAND_POWERS = {
+    '': 0,
+    k: 3, thousand: 3,
+    m: 6, mil: 6, million: 6,
+    b: 9, bil: 9, billion: 9,
+    t: 12, tril: 12, trillion: 12,
+    qa: 15, q: 15, quad: 15, quadrillion: 15,
+  };
+
+  function parseShorthandAmount(raw) {
+    if (raw === null || raw === undefined || typeof raw === 'boolean') return null;
+    const text = String(raw).trim();
+    if (!text || text.startsWith('-')) return null;
+    const match = text.match(/^\s*\+?((?:\d{1,3}(?:,\d{3})+|\d+(?:_\d+)*)(?:\.\d*)?|\.\d+)(?:[eE]([+-]?\d+))?\s*([a-zA-Z]*)\s*$/);
+    if (!match) return null;
+    let numPart = match[1];
+    if (numPart.includes(',') && !/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(numPart)) return null;
+    numPart = numPart.replace(/[,_]/g, '');
+    const expPart = match[2] ? parseInt(match[2], 10) : 0;
+    const suffix = (match[3] || '').toLowerCase();
+    if (!(suffix in SHORTHAND_POWERS)) return null;
+    const totalPow = expPart + SHORTHAND_POWERS[suffix];
+    const [intDigits = '0', fracDigits = ''] = numPart.split('.');
+    const combined = (intDigits + fracDigits).replace(/^0+/, '') || '0';
+    if (combined === '0') return null;
+    const netPow = totalPow - fracDigits.length;
+    let result;
+    if (netPow >= 0) {
+      if (combined.length + netPow > 18) return null;
+      result = BigInt(combined) * (10n ** BigInt(netPow));
+    } else {
+      const cut = -netPow;
+      if (cut > combined.length) return null;
+      const tail = combined.slice(combined.length - cut);
+      if (/[^0]/.test(tail)) return null;
+      const head = combined.slice(0, combined.length - cut) || '0';
+      result = BigInt(head);
+    }
+    if (result < 1n || result > MAX_AUTO_BUY_AMOUNT) return null;
+    return Number(result);
+  }
+
+  function formatDurationSecs(secs) {
+    const s = Math.round(clamp(secs ?? 5, 1, 86400));
+    if (s >= 60 && s % 60 === 0) return `${s / 60}m`;
+    return `${s}s`;
   }
 
   function clearChildren(el) {
@@ -2876,7 +2925,7 @@
       const mdlEl = byId('vis-model-path');
       if (mdlEl) mdlEl.value = cfg.vision.model_path || 'models/yolov8n_bss.onnx';
       setSwitchChecked(byId('vis-hybrid-switch'), cfg.vision.hybrid_cv_fallback);
-      setSwitchChecked(byId('vis-hud-cal-switch'), cfg.vision.hud_calibration_overlay);
+      setSwitchChecked(byId('vis-hud-cal-switch'), cfg.vision.hud_calibration_overlay !== false);
       setSwitchChecked(byId('vis-overlay-switch'), cfg.vision.overlay_enabled);
       setSwitchChecked(byId('vis-live-preview-switch'), cfg.vision.live_preview_enabled !== false);
     }
@@ -2902,7 +2951,7 @@
       setSwitchChecked(byId('tool-feed-grid-view'), tools.auto_feed_grid_view);
       setSwitchChecked(byId('tool-buy-treats-enabled'), Boolean(tools.auto_buy_treats_enabled));
       const btAmt = byId('tool-buy-treats-amount');
-      if (btAmt) btAmt.value = String(Math.round(clamp(tools.auto_buy_treats_amount ?? 1000, 1, 10000000)));
+      if (btAmt) btAmt.value = String(tools.auto_buy_treats_amount ?? 1000);
       setSwitchChecked(byId('tool-buy-treats-walk'), tools.auto_buy_treats_walk !== false);
       setSwitchChecked(byId('tool-buy-treats-feed'), Boolean(tools.auto_buy_treats_feed_after));
       setSwitchChecked(byId('tool-mm-enabled'), tools.memory_match_enabled);
@@ -3075,10 +3124,11 @@
     cfg.automation.move_speed = clamp(cfg.automation.move_speed ?? 28.0, 1, 200);
     cfg.automation.hive_color = ['blue', 'red', 'white', 'mixed'].includes(cfg.automation.hive_color) ? cfg.automation.hive_color : 'blue';
     cfg.automation.hive_slot = Math.round(clamp(byId('gather-hive-slot')?.value ?? cfg.automation.hive_slot ?? 1, 1, 6));
-    cfg.automation.convert_return_mode = byId('gather-return-mode')?.value === 'walk' ? 'walk' : 'reset';
-    cfg.automation.gather_mins = gatherDurationMode === 'unlimited'
-      ? 60
-      : Math.round(clamp(byId('gather-mins')?.value ?? cfg.automation.gather_mins ?? 25, 1, 60));
+    cfg.automation.convert_return_mode = byId('gather-return-mode')?.value === 'walk' ? 'walk' : 'cannon';
+    cfg.automation.gather_secs = gatherDurationMode === 'unlimited'
+      ? 86400
+      : Math.round(clamp(byId('gather-mins')?.value ?? cfg.automation.gather_secs ?? 5, 1, 86400));
+    delete cfg.automation.gather_mins;
     cfg.automation.haste_compensation = cfg.automation.haste_compensation !== false;
     cfg.automation.mouse_hold_gather = cfg.automation.mouse_hold_gather !== false;
     cfg.automation.left_click_mode = byId('cfg-left-click-mode')?.value || cfg.automation.left_click_mode || 'hold_reengage';
@@ -3121,7 +3171,7 @@
       auto_feed_amount: Math.round(clamp(byId('tool-feed-amount')?.value ?? 50, 1, 10000)),
       auto_feed_grid_view: Boolean(byId('tool-feed-grid-view')?.checked),
       auto_buy_treats_enabled: Boolean(byId('tool-buy-treats-enabled')?.checked),
-      auto_buy_treats_amount: Math.round(clamp(byId('tool-buy-treats-amount')?.value ?? 1000, 1, 10000000)),
+      auto_buy_treats_amount: parseShorthandAmount(byId('tool-buy-treats-amount')?.value) ?? 1000,
       auto_buy_treats_walk: Boolean(byId('tool-buy-treats-walk')?.checked),
       auto_buy_treats_feed_after: Boolean(byId('tool-buy-treats-feed')?.checked),
       memory_match_enabled: Boolean(byId('tool-mm-enabled')?.checked),
@@ -3306,6 +3356,24 @@
     } catch (err) {
       setText('update-result-msg', `Stage failed: ${err.message}`);
       showBanner('settings-feedback', `Stage failed: ${err.message}`, 'error');
+    }
+  }
+
+  async function applyUpdateNow() {
+    const channel = byId('cfg-update-channel')?.value || 'alpha';
+    setText('update-result-msg', 'Verifying staged update & launching updater…');
+    try {
+      const res = await apiFetch('/api/updates/apply', {
+        method: 'POST',
+        body: JSON.stringify({ channel }),
+      });
+      const ver = res?.version || latestUpdateInfo?.latest_version || '';
+      if (ver) setText('upd-staged-ver', ver);
+      setText('update-result-msg', res?.message || `Applying update ${ver}; app will restart automatically.`);
+      showBanner('settings-feedback', res?.message || `Applying update ${ver}…`, 'ok');
+    } catch (err) {
+      setText('update-result-msg', `Install failed: ${err.message}`);
+      showBanner('settings-feedback', `Install failed: ${err.message}`, 'error');
     }
   }
 
@@ -4435,21 +4503,22 @@
     }
   }
 
-  function setGatherDuration(mode, mins, { autoSave = true } = {}) {
+  function setGatherDuration(mode, secs, { autoSave = true } = {}) {
     const nextMode = mode === 'unlimited' ? 'unlimited' : 'timed';
-    const nextMins = Math.round(clamp(mins ?? 25, 1, 60));
+    const nextSecs = nextMode === 'unlimited' ? 86400 : Math.round(clamp(secs ?? 5, 1, 86400));
     gatherDurationMode = nextMode;
     try { localStorage.setItem('ph_gather_duration_mode', gatherDurationMode); } catch { /* ignore */ }
 
     const minsInput = byId('gather-mins');
-    if (minsInput) minsInput.value = String(nextMode === 'unlimited' ? 60 : nextMins);
-    currentConfig.automation.gather_mins = nextMode === 'unlimited' ? 60 : nextMins;
+    if (minsInput) minsInput.value = String(nextSecs);
+    currentConfig.automation.gather_secs = nextSecs;
+    delete currentConfig.automation.gather_mins;
 
-    setText('gather-duration-readout', nextMode === 'unlimited' ? 'Unlimited' : `${nextMins}m`);
+    setText('gather-duration-readout', nextMode === 'unlimited' ? 'Unlimited' : formatDurationSecs(nextSecs));
     document.querySelectorAll('#gather-duration-chips .limit-chip').forEach((chip) => {
       const dv = chip.dataset.duration;
       const active = (nextMode === 'unlimited' && dv === 'unlimited') ||
-        (nextMode === 'timed' && Number(dv) === nextMins);
+        (nextMode === 'timed' && Number(dv) === nextSecs);
       chip.setAttribute('aria-pressed', String(active));
     });
 
@@ -4457,7 +4526,7 @@
       setDirtyFlag('gather', true);
       emitAppEvent('ph:gather-limits-change', {
         durationMode: gatherDurationMode,
-        gatherMins: currentConfig.automation.gather_mins,
+        gatherSecs: nextSecs,
         backpackPct: currentConfig.automation.backpack_convert_pct,
       });
       scheduleAutoSaveConfig('gather');
@@ -4480,7 +4549,7 @@
       setDirtyFlag('gather', true);
       emitAppEvent('ph:gather-limits-change', {
         durationMode: gatherDurationMode,
-        gatherMins: currentConfig.automation.gather_mins,
+        gatherSecs: currentConfig.automation.gather_secs,
         backpackPct: v,
       });
       scheduleAutoSaveConfig('gather');
@@ -4543,7 +4612,7 @@
       try { localStorage.setItem('ph_behavior_preset', activeBehaviorPreset); } catch { /* ignore */ }
       Object.assign(currentConfig.automation, (BEHAVIOR_PRESETS[preset.behavior] || BEHAVIOR_PRESETS.balanced).flags);
       selectGatherPattern(preset.pattern, { autoSave: false });
-      setGatherDuration(preset.durationMode, preset.gatherMins, { autoSave: false });
+      setGatherDuration(preset.durationMode, preset.gatherSecs, { autoSave: false });
       setBackpackThreshold(preset.backpackPct, { autoSave: false });
     }
     updateDashSetupPill();
@@ -4551,7 +4620,7 @@
     if (autoSave) {
       setDirtyFlag('gather', true);
       emitAppEvent('ph:field-select', { field: preset.id, label: preset.label, pattern: currentConfig.automation.pattern, presetApplied: applyPreset });
-      showBanner('gather-feedback', `Loaded ${preset.label} preset (${PATTERN_DEFS[preset.pattern].label}, ${preset.durationMode === 'unlimited' ? 'Unlimited' : `${preset.gatherMins}m`}, convert ${preset.backpackPct}%).`, 'ok');
+      showBanner('gather-feedback', `Loaded ${preset.label} preset (${PATTERN_DEFS[preset.pattern].label}, ${preset.durationMode === 'unlimited' ? 'Unlimited' : formatDurationSecs(preset.gatherSecs)}, convert ${preset.backpackPct}%).`, 'ok');
       scheduleAutoSaveConfig('gather');
     }
   }
@@ -4570,14 +4639,16 @@
       btn.setAttribute('aria-checked', String(btn.dataset.pattern === patternId));
     });
     syncPatternBehaviorConstraints(patternId);
-    setGatherDuration(gatherDurationMode, auto.gather_mins ?? 25, { autoSave: false });
+    const gSecs = auto.gather_secs ?? (auto.gather_mins ? auto.gather_mins * 60 : 5);
+    if (gSecs < 86400 && gatherDurationMode === 'unlimited') gatherDurationMode = 'timed';
+    setGatherDuration(gatherDurationMode, gSecs, { autoSave: false });
     setBackpackThreshold(auto.backpack_convert_pct ?? 80, { autoSave: false });
     updateDashSetupPill();
 
     const hsEl = byId('gather-hive-slot');
     if (hsEl) hsEl.value = String(clamp(auto.hive_slot ?? 1, 1, 6));
     const rmEl = byId('gather-return-mode');
-    if (rmEl) rmEl.value = auto.convert_return_mode === 'walk' ? 'walk' : 'reset';
+    if (rmEl) rmEl.value = auto.convert_return_mode === 'walk' ? 'walk' : 'cannon';
     const stEl = byId('ai-sprinkler-type');
     if (stEl) stEl.value = ['auto', 'supreme', 'diamond', 'golden', 'silver', 'basic'].includes(auto.sprinkler_type) ? auto.sprinkler_type : 'auto';
     const lcmEl = byId('cfg-left-click-mode');
@@ -5306,11 +5377,17 @@
     });
     byId('btn-bss-send-treats')?.addEventListener('click', () => {
       const { treatsNeeded } = updateBssBondCalc();
+      const clampedTreats = Math.round(clamp(treatsNeeded || 1000, 1, Number(MAX_AUTO_BUY_AMOUNT)));
       const amtEl = byId('tool-buy-treats-amount');
-      if (amtEl) amtEl.value = String(Math.round(clamp(treatsNeeded || 1000, 1, 10000000)));
+      if (amtEl) {
+        amtEl.value = String(clampedTreats);
+        amtEl.removeAttribute('aria-invalid');
+        setDirtyFlag('gather', true);
+        scheduleAutoSaveConfig('gather');
+      }
       const gatherTab = byId('tab-btn-gather');
       if (gatherTab) selectTab(gatherTab, { focus: false, scroll: true });
-      showBanner('gather-feedback', `Sent ${Math.min(10000000, Math.max(1, treatsNeeded)).toLocaleString()} treats from BSS Tools to Auto-Buy Treats.`, 'ok');
+      showBanner('gather-feedback', `Sent ${clampedTreats.toLocaleString()} treats from BSS Tools to Auto-Buy Treats.`, 'ok');
     });
     ['bss-recipe-item', 'bss-recipe-qty', 'bss-recipe-expand'].forEach((id) => {
       byId(id)?.addEventListener('input', updateBssRecipeCalc);
@@ -5393,7 +5470,7 @@
     byId('gather-duration-chips')?.addEventListener('click', (e) => {
       const chip = e.target instanceof Element ? e.target.closest('button[data-duration]') : null;
       if (!chip) return;
-      if (chip.dataset.duration === 'unlimited') setGatherDuration('unlimited', 60, { autoSave: true });
+      if (chip.dataset.duration === 'unlimited') setGatherDuration('unlimited', 86400, { autoSave: true });
       else setGatherDuration('timed', Number(chip.dataset.duration), { autoSave: true });
     });
     byId('gather-mins')?.addEventListener('change', (e) => {
@@ -5542,13 +5619,26 @@
       if (!chip) return;
       const amtEl = byId('tool-buy-treats-amount');
       if (amtEl) {
-        amtEl.value = String(Math.round(clamp(chip.dataset.treatQty ?? 1000, 1, 10000000)));
+        amtEl.value = String(chip.dataset.treatQty || '1000');
+        amtEl.removeAttribute('aria-invalid');
         setDirtyFlag('gather', true);
         scheduleAutoSaveConfig('gather');
       }
     });
+    byId('tool-buy-treats-amount')?.addEventListener('input', (e) => {
+      if (e.target instanceof Element) e.target.removeAttribute('aria-invalid');
+    });
     byId('btn-buy-treats-now')?.addEventListener('click', async () => {
-      const amount = Math.round(clamp(byId('tool-buy-treats-amount')?.value ?? 1000, 1, 10000000));
+      const amtEl = byId('tool-buy-treats-amount');
+      const parsed = parseShorthandAmount(amtEl?.value);
+      if (parsed === null) {
+        amtEl?.setAttribute('aria-invalid', 'true');
+        amtEl?.focus();
+        setText('tool-buy-treats-result', 'Invalid treat amount. Enter a whole quantity between 1 and 1,000T (e.g., 100k, 1.25M, 1T, 10T).');
+        return;
+      }
+      amtEl?.removeAttribute('aria-invalid');
+      const amount = parsed;
       const walk_from_hive = Boolean(byId('tool-buy-treats-walk')?.checked);
       const feed_after = Boolean(byId('tool-buy-treats-feed')?.checked);
       try {
@@ -5813,6 +5903,8 @@
     byId('btn-check-updates')?.addEventListener('click', checkUpdatesNow);
     byId('btn-stage-update')?.addEventListener('click', stageUpdateNow);
     byId('btn-stage-update-bar')?.addEventListener('click', stageUpdateNow);
+    byId('btn-apply-update')?.addEventListener('click', applyUpdateNow);
+    byId('btn-apply-update-bar')?.addEventListener('click', applyUpdateNow);
     byId('btn-rollback-update')?.addEventListener('click', rollbackUpdateNow);
     byId('btn-dismiss-update-bar')?.addEventListener('click', () => {
       const ver = latestUpdateInfo?.latest_version || '';

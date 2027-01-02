@@ -106,6 +106,7 @@
 </div>
 <div class="sub-actions">
 <button type="button" class="btn btn-sm btn-primary" id="btn-stage-update-bar">Stage Update</button>
+<button type="button" class="btn btn-sm" id="btn-apply-update-bar">Install &amp; Restart</button>
 <button type="button" class="btn btn-sm" id="btn-dismiss-update-bar">Dismiss</button>
 </div>
 </div>
@@ -444,14 +445,15 @@ Choose a field and movement pattern. Selecting a field auto-loads its preset pat
 </div>
 <div class="chip-strip limit-chips" id="gather-duration-chips" role="group" aria-label="Gather duration presets">
 <button type="button" class="btn btn-sm limit-chip" data-duration="unlimited">Unlimited</button>
-<button type="button" class="btn btn-sm limit-chip" data-duration="15">15m</button>
-<button type="button" class="btn btn-sm limit-chip" data-duration="25">25m</button>
-<button type="button" class="btn btn-sm limit-chip" data-duration="45">45m</button>
-<button type="button" class="btn btn-sm limit-chip" data-duration="60">60m</button>
+<button type="button" class="btn btn-sm limit-chip" data-duration="5">5s</button>
+<button type="button" class="btn btn-sm limit-chip" data-duration="900">15m</button>
+<button type="button" class="btn btn-sm limit-chip" data-duration="1500">25m</button>
+<button type="button" class="btn btn-sm limit-chip" data-duration="2700">45m</button>
+<button type="button" class="btn btn-sm limit-chip" data-duration="3600">60m</button>
 </div>
 <label class="block-label" for="gather-mins">
-<span>Custom Minutes (1–60)</span>
-<input id="gather-mins" type="number" min="1" max="60" step="1" value="25">
+<span>Custom Seconds (1–86400)</span>
+<input id="gather-mins" type="number" min="1" max="86400" step="1" value="5">
 </label>
 </div>
 <div class="limit-control-box">
@@ -506,10 +508,10 @@ Choose a field and movement pattern. Selecting a field auto-loads its preset pat
 </select>
 </label>
 <label class="block-label" for="gather-return-mode">
-<span>Return Mode</span>
+<span>Return to Hive Mode</span>
 <select id="gather-return-mode">
-<option value="reset">Reset to Hive</option>
-<option value="walk">Walk Back</option>
+<option value="cannon">Cannon Return (No Reset)</option>
+<option value="walk">Walk &amp; Cannon Back (No Reset)</option>
 </select>
 </label>
 <label class="block-label" for="ai-sprinkler-type">
@@ -534,13 +536,15 @@ Choose a field and movement pattern. Selecting a field auto-loads its preset pat
 </div>
 <div class="treat-compact-bar">
 <label class="block-label treat-amt-label" for="tool-buy-treats-amount">
-<span>Auto-Buy Treats (1–10M)</span>
-<input id="tool-buy-treats-amount" type="number" min="1" max="10000000" step="1" value="1000">
+<span>Auto-Buy Treats (1 – 1,000T)</span>
+<input id="tool-buy-treats-amount" type="text" inputmode="text" autocorrect="off" autocapitalize="none" spellcheck="false" value="1000" placeholder="e.g. 1.25M, 1T, 25T">
 </label>
 <div class="chip-strip limit-chips" id="buy-treats-chips" role="group" aria-label="Quick treat amounts">
-<button type="button" class="btn btn-sm" data-treat-qty="1000">1k</button>
-<button type="button" class="btn btn-sm" data-treat-qty="10000">10k</button>
-<button type="button" class="btn btn-sm" data-treat-qty="100000">100k</button>
+<button type="button" class="btn btn-sm" data-treat-qty="100k">100k</button>
+<button type="button" class="btn btn-sm" data-treat-qty="1.25M">1.25M</button>
+<button type="button" class="btn btn-sm" data-treat-qty="1B">1B</button>
+<button type="button" class="btn btn-sm" data-treat-qty="1T">1T</button>
+<button type="button" class="btn btn-sm" data-treat-qty="10T">10T</button>
 </div>
 <label class="switch-row compact-inline-switch" for="tool-buy-treats-enabled">
 <span>Auto</span>
@@ -940,7 +944,7 @@ Tune Smart Planters+ v2, Quests v2, Blooms, and holiday stations. Task order is 
 </label>
 <label class="switch-row" for="vis-hud-cal-switch">
 <span class="switch-label-col"><span>HUD Calibration Overlay</span><span class="switch-desc">Draws field/HUD ROI boxes on the live overlay.</span></span>
-<input id="vis-hud-cal-switch" type="checkbox" switch>
+<input id="vis-hud-cal-switch" type="checkbox" switch checked>
 </label>
 <label class="switch-row" for="vis-overlay-switch">
 <span class="switch-label-col"><span>Transparent Click-Through Overlay</span><span class="switch-desc">Pure Win32 topmost boxes over Roblox (hotkey F2).</span></span>
@@ -1347,6 +1351,7 @@ GitHub Releases checker &amp; local SHA-256 staging for <code>ArxLive1/Projectho
 <div class="toolbar-buttons">
 <button type="button" class="btn btn-primary" id="btn-check-updates">Check for Updates</button>
 <button type="button" class="btn" id="btn-stage-update">Download &amp; Stage Locally</button>
+<button type="button" class="btn" id="btn-apply-update">Install &amp; Restart</button>
 <button type="button" class="btn" id="btn-rollback-update">Rollback Last Update</button>
 </div>
 <dl class="kv-grid">

@@ -18,7 +18,7 @@ const (
 	defaultQueueCap  = 16
 	defaultTickEvery = 50 * time.Millisecond
 	targetFreshTTL   = 2 * time.Second
-	maxPendingTaps   = 16
+	maxPendingTaps   = 64
 	maxPendingClicks = 16
 	minTapMS         = 20
 	maxTapMS         = 120
@@ -852,11 +852,17 @@ func (c *Controller) stepOnce(now time.Time) {
 			if stepLabel == "" {
 				stepLabel = "ai_gather:active"
 			}
-			if strings.HasPrefix(strings.ToLower(stepLabel), "ai_hold:") {
-				// Precise sniper hold: keep movement keys empty while swinging dipper.
-			} else if len(guidance.MoveKeys) > 0 {
+			if len(guidance.MoveKeys) > 0 && !isIntentionalHoldStep(stepLabel, guidance.MacroPhase) {
 				for _, raw := range guidance.MoveKeys {
 					addKey(desiredKeys, normalizeMoveKey(raw, cfg.Keybinds))
+				}
+			} else if isIntentionalHoldStep(stepLabel, guidance.MacroPhase) {
+				// Never apply movement keys during a vision_lost safety hold.
+				if !strings.Contains(strings.ToLower(stepLabel), "vision_lost") {
+					// Intentional hold / macro phase: keep movement keys empty unless explicitly requested.
+					for _, raw := range guidance.MoveKeys {
+						addKey(desiredKeys, normalizeMoveKey(raw, cfg.Keybinds))
+					}
 				}
 			} else if cfg.Automation.SeekDetectedTokens && freshTarget {
 				stepLabel, lastTargetLabel = c.applyTargetSteering(desiredKeys, target, cfg.Keybinds)
@@ -1034,3 +1040,17 @@ func addKey(m map[string]bool, key string) {
 		m[k] = true
 	}
 }
+
+func isIntentionalHoldStep(actionStep, macroPhase string) bool {
+	step := strings.ToLower(strings.TrimSpace(actionStep))
+	phase := strings.ToLower(strings.TrimSpace(macroPhase))
+	if strings.HasPrefix(step, "ai_hold:") ||
+		strings.HasPrefix(step, "macro_") ||
+		strings.Contains(step, "vision_lost") ||
+		step == "ai_convert_bag" ||
+		step == "idle" {
+		return true
+	}
+	return phase != "" && phase != "gather" && phase != "gathering"
+}
+

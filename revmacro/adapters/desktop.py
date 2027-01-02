@@ -104,6 +104,19 @@ class DesktopHardwareAdapter(MacroAdapter):
             return False
 
     def capture_frame(self) -> np.ndarray:
+        if self.monitor_region is None:
+            try:
+                from desktop.vision.capture import RobloxWindowCapture  # noqa: PLC0415
+
+                if not hasattr(self, "_roblox_capture") or self._roblox_capture is None:
+                    self._roblox_capture = RobloxWindowCapture()
+                frame_bgr, rect = self._roblox_capture.capture()
+                if frame_bgr is not None and rect.found and rect.client_w > 0 and rect.client_h > 0:
+                    self._last_error = None
+                    return np.ascontiguousarray(frame_bgr[:, :, ::-1])
+            except Exception:
+                pass
+
         sct = self._ensure_mss()
         if sct is None:
             # Return blank frame if running headless without display server

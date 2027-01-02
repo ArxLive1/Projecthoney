@@ -41,11 +41,48 @@ jobs:
           CGO_ENABLED: "0"
         run: |
           New-Item -ItemType Directory -Force -Path desktop\dist | Out-Null
-          go -C desktop/go build -ldflags="-H=windowsgui -s -w" -o ../dist/Projecthoney-Desktop.exe ./cmd/projecthoney-desktop
+          go -C desktop/go build -trimpath -buildvcs=false -ldflags="-H=windowsgui -s -w" -o ../dist/Projecthoney-Desktop.exe ./cmd/projecthoney-desktop
 
       - name: Build standalone vision worker (PyInstaller)
         shell: pwsh
         run: python desktop/scripts/build_pyinstaller_vision.py
+
+      - name: Optional Authenticode signing (when WINDOWS_CERT_PFX_BASE64 secret is configured)
+        if: env.WINDOWS_CERT_PFX_BASE64 != ''
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $pfxPath = Join-Path $env:RUNNER_TEMP "projecthoney-codesign.pfx"
+          try {
+            $pfxBytes = [System.Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64)
+            [System.IO.File]::WriteAllBytes($pfxPath, $pfxBytes)
+            $signtool = Get-ChildItem -Path "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Filter "signtool.exe" -Recurse -ErrorAction SilentlyContinue |
+              Where-Object { $_.FullName -match '\\x64\\' } |
+              Sort-Object FullName -Descending |
+              Select-Object -First 1 -ExpandProperty FullName
+            if (-not $signtool) {
+              throw "signtool.exe not found on runner"
+            }
+            $targets = @(
+              "desktop\dist\Projecthoney-Desktop.exe",
+              "desktop\dist\projecthoney-vision.exe"
+            )
+            foreach ($exe in $targets) {
+              if (Test-Path $exe) {
+                & $signtool sign /f $pfxPath /p $env:WINDOWS_CERT_PASSWORD /fd SHA256 /tr "http://timestamp.digicert.com" /td SHA256 $exe
+                if ($LASTEXITCODE -ne 0) {
+                  throw "signtool failed for $exe (exit $LASTEXITCODE)"
+                }
+              }
+            }
+          } finally {
+            if (Test-Path $pfxPath) {
+              Remove-Item -Force $pfxPath
+            }
+          }
 
       - name: Stage Windows desktop package
         shell: pwsh

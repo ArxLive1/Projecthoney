@@ -4,11 +4,16 @@
 package ui
 
 import (
+	"archive/zip"
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/ArxLive1/Projecthoney/desktop/go/internal/updater"
 )
 
 func doJSONReq(t *testing.T, handler http.Handler, method, target, body string) *httptest.ResponseRecorder {
@@ -179,6 +184,7 @@ func TestServerDiagnosticsAndAuthLockGuard(t *testing.T) {
 		{http.MethodPost, "/api/diagnostics/autofix", `{"fix_id":"fix_all"}`},
 		{http.MethodPost, "/api/auth/toggle-startup-lock", `{"lock_on_startup":false}`},
 		{http.MethodPost, "/api/updates/stage", `{"channel":"alpha"}`},
+		{http.MethodPost, "/api/updates/apply", `{"channel":"alpha","detach":false}`},
 		{http.MethodPost, "/api/updates/rollback", ""},
 		{http.MethodPost, "/api/ui/background", `{"data_uri":"data:image/jpeg;base64,/9j/"}`},
 		{http.MethodPost, "/api/ui/sprites", `{"sprites":["data:image/png;base64,AQID"]}`},
@@ -430,3 +436,67 @@ func TestServerDiagnosticsBundleDecodeOpenURLAndRelaunch(t *testing.T) {
 		t.Fatalf("expected 423 on locked /api/ui/open-url, got %d", rec.Code)
 	}
 }
+
+func TestServerApplyUpdatePrepared(t *testing.T) {
+	srv, _ := newTestBridgeServer(t)
+
+	var zbuf bytes.Buffer
+	zw := zip.NewWriter(&zbuf)
+	fw, err := zw.Create("app.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fw.Write([]byte("new-release-payload")); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	zipBytes := zbuf.Bytes()
+	sum := sha256.Sum256(zipBytes)
+	sumHex := hex.EncodeToString(sum[:])
+
+	var baseURL string
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/ArxLive1/Projecthoney/releases":
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{
+					"tag_name":   "v0.9.5-alpha",
+					"name":       "Projecthoney v0.9.5-alpha",
+					"body":       "Critical updater release",
+					"prerelease": true,
+					"assets": []map[string]string{
+						{"name": updater.ExpectedAssetName, "browser_download_url": baseURL + "/dl/" + updater.ExpectedAssetName},
+						{"name": updater.ExpectedChecksumName, "browser_download_url": baseURL + "/dl/" + updater.ExpectedChecksumName},
+					},
+				},
+			})
+		case "/dl/" + updater.ExpectedChecksumName:
+			_, _ = w.Write([]byte(sumHex + "  " + updater.ExpectedAssetName + "\n"))
+		case "/dl/" + updater.ExpectedAssetName:
+			_, _ = w.Write(zipBytes)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer gh.Close()
+	baseURL = gh.URL
+
+	srv.SetUpdaterBaseURL(gh.URL)
+	h := srv.Handler()
+
+	rec := doJSONReq(t, h, http.MethodPost, "/api/updates/apply", `{"channel":"alpha","detach":false}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/updates/apply failed (%d): %s", rec.Code, rec.Body.String())
+	}
+	var resp updater.ApplyResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode apply response: %v", err)
+	}
+	if !resp.OK || resp.Mode != "prepared" || resp.Version != "0.9.5-alpha" || resp.ShouldExit || resp.TXPath == "" {
+		t.Fatalf("unexpected ApplyResult from /api/updates/apply: %+v", resp)
+	}
+}
+

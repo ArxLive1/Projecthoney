@@ -52,7 +52,7 @@
     "live_preview_enabled": true,
     "capture_source": "roblox",
     "capture_mode": "auto",
-    "hud_calibration_overlay": false
+    "hud_calibration_overlay": true
   },
   "screen_regions": {
     "active_capture": {
@@ -94,8 +94,8 @@
     "pattern": "ai_gather",
     "hive_color": "blue",
     "hive_slot": 1,
-    "convert_return_mode": "reset",
-    "gather_mins": 10,
+    "convert_return_mode": "cannon",
+    "gather_secs": 5,
     "pattern_width": 5,
     "move_speed": 28.0,
     "haste_compensation": true,

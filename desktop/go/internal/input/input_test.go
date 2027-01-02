@@ -464,3 +464,59 @@ func TestAIGatherFallbackSmoothSweepDuration(t *testing.T) {
 		t.Fatalf("expected smooth ai_gather sweep lane >= 12 ticks, got %d", sameCount)
 	}
 }
+
+func TestControllerHighCapacityTapBurstAndIntentionalHold(t *testing.T) {
+	if maxPendingTaps < 64 {
+		t.Fatalf("expected maxPendingTaps >= 64, got %d", maxPendingTaps)
+	}
+	cfg := config.Default()
+	cfg.Automation.Pattern = "ai_gather"
+	spy := &spyBackend{Backend: NewBackend()}
+	ctrl := NewController(spy, cfg)
+	ctrl.SetState("running", false)
+
+	// 14-tap burst (matching a 1T treat-purchase sequence) must not truncate.
+	taps := make([]KeyTap, 14)
+	for i := range taps {
+		taps[i] = KeyTap{Key: "1", MS: 30}
+	}
+	now := time.Now()
+	enqueueFreshGuidance(ctrl, now, AIGuidance{
+		Mode:       "ai_gather",
+		ActionStep: "buy_treats:1T",
+		MacroPhase: "gathering",
+		TapKeys:    taps,
+	})
+	ctrl.stepOnce(now)
+	ctrl.mu.Lock()
+	queued := len(ctrl.pendingTaps)
+	ctrl.mu.Unlock()
+	if queued != 13 {
+		t.Fatalf("expected 13 remaining pending taps after firing 1 of 14, got %d", queued)
+	}
+
+	// isIntentionalHoldStep prevents fallthrough into random movement during macro_orient and macro_vision_lost.
+	if !isIntentionalHoldStep("macro_orient", "orient") {
+		t.Fatalf("expected macro_orient to be an intentional hold step")
+	}
+	if !isIntentionalHoldStep("macro_vision_lost", "gathering") {
+		t.Fatalf("expected macro_vision_lost to be an intentional hold step")
+	}
+	if isIntentionalHoldStep("ai_seek:token_link", "gathering") {
+		t.Fatalf("expected ai_seek:token_link in gathering phase not to be an intentional hold step")
+	}
+	enqueueFreshGuidance(ctrl, now.Add(50*time.Millisecond), AIGuidance{
+		Mode:       "ai_gather",
+		ActionStep: "macro_vision_lost",
+		MacroPhase: "gathering",
+		MoveKeys:   []string{"W"},
+	})
+	ctrl.stepOnce(now.Add(50 * time.Millisecond))
+	st := ctrl.Stats()
+	for _, k := range st.HeldKeys {
+		if k == "W" || k == "A" || k == "S" || k == "D" {
+			t.Fatalf("expected zero WASD movement during macro_vision_lost hold, got %v", st.HeldKeys)
+		}
+	}
+}
+

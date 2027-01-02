@@ -163,8 +163,8 @@ _MOCK_HANDLER_JS = r"""
     window: { title_keywords: ["Roblox"], process_names: ["RobloxPlayerBeta.exe"], current_session_only: true },
     safety: { emergency_stop_hotkey: "F3", pause_hotkey: "F1", overlay_toggle_hotkey: "F2", pause_on_focus_loss: true, auto_resume_on_focus: true, disconnect_grace_sec: 15, auto_reconnect: true, shift_lock_guard: true, close_menus_before_travel: true },
     hotkeys: { start_pause: "F1", overlay_toggle: "F2", emergency_stop: "F3", toggle_hud_cal: "F4" },
-    vision: { capture_source: "synthetic", capture_mode: "auto", target_fps: 20, model_path: "models/yolov8n_bss.onnx", confidence_threshold: 0.4, iou_threshold: 0.45, hybrid_cv_fallback: true, overlay_enabled: true, overlay_opacity: 0.85, hud_calibration_overlay: false, live_preview_enabled: true },
-    automation: { field: "Pine Tree", pattern: "ai_gather", hive_color: "blue", hive_slot: 1, convert_return_mode: "reset", gather_mins: 10, bee_count: 50, move_speed: 31.0, haste_compensation: true, gather_duration_sec: 480, max_bag_pct: 95, auto_convert_bag: true, auto_sprinkler: true, sprinkler_type: "auto", sprinkler_slot: 1, left_click_mode: "hold_reengage", drift_compensation: true, field_anchor: "center", max_drift_studs: 16, mouse_hold_gather: true, seek_detected_tokens: true, eco_mode: false, loot_priority: true, duped_token_priority: true, bubble_mark_chain: true, hazard_dodge: true, token_priorities: {}, hotbar_toys: [] },
+    vision: { capture_source: "synthetic", capture_mode: "auto", target_fps: 20, model_path: "models/yolov8n_bss.onnx", confidence_threshold: 0.4, iou_threshold: 0.45, hybrid_cv_fallback: true, overlay_enabled: true, overlay_opacity: 0.85, hud_calibration_overlay: true, live_preview_enabled: true },
+    automation: { field: "Pine Tree", pattern: "ai_gather", hive_color: "blue", hive_slot: 1, convert_return_mode: "cannon", gather_secs: 5, bee_count: 50, move_speed: 31.0, haste_compensation: true, gather_duration_sec: 480, max_bag_pct: 95, auto_convert_bag: true, auto_sprinkler: true, sprinkler_type: "auto", sprinkler_slot: 1, left_click_mode: "hold_reengage", drift_compensation: true, field_anchor: "center", max_drift_studs: 16, mouse_hold_gather: true, seek_detected_tokens: true, eco_mode: false, loot_priority: true, duped_token_priority: true, bubble_mark_chain: true, hazard_dodge: true, token_priorities: {}, hotbar_toys: [] },
     gameplay: {
       tools: {
         auto_buy_treats_enabled: false,
@@ -338,6 +338,9 @@ _MOCK_HANDLER_JS = r"""
       state.update_status.staged_version = "0.9.0-alpha";
       state.update_status.can_rollback = true;
       return { ok: true, version: "0.9.0-alpha", message: "Staged v0.9.0-alpha locally." };
+    }
+    if (url === "/api/updates/apply") {
+      return { ok: true, version: state.update_status.staged_version || "0.9.0-alpha", message: "Applying update 0.9.0-alpha; app will restart automatically." };
     }
     if (url === "/api/updates/rollback") {
       return { ok: true, restored_files: 3, message: "Rolled back 3 files." };
@@ -635,6 +638,7 @@ def test_ui_clicks_under_live_telemetry(tmp_path: Path, viewport: tuple[int, int
                 _assert_bg_layer_pointer_events_none(page)
                 _assert_hit_and_click(page, "#btn-sync-wiki")
                 _assert_hit_and_click(page, "#btn-stage-update")
+                _assert_hit_and_click(page, "#btn-apply-update")
                 _assert_hit_and_click(page, "#btn-rollback-update")
                 _assert_hit_and_click(page, "#btn-remote-dash-apply")
 
@@ -649,6 +653,7 @@ def test_ui_clicks_under_live_telemetry(tmp_path: Path, viewport: tuple[int, int
                 assert "/api/emergency-stop:POST" in calls
                 assert "/api/wikisync/sync:POST" in calls
                 assert "/api/updates/stage:POST" in calls
+                assert "/api/updates/apply:POST" in calls
                 assert "/api/updates/rollback:POST" in calls
                 assert "/api/remote/toggle:POST" in calls
                 assert "/api/diagnostics/run:GET" in calls
@@ -1383,11 +1388,11 @@ def test_v082_revolution_controls_treats_and_font_vibes(tmp_path: Path, viewport
                 auto_cfg = cfg_posts[-1]["body"]["automation"]
                 assert auto_cfg["hive_slot"] == 3
                 assert auto_cfg["convert_return_mode"] == "walk"
-                assert auto_cfg["gather_mins"] == 15
+                assert auto_cfg["gather_secs"] == 15
                 assert auto_cfg["sprinkler_type"] == "supreme"
                 assert auto_cfg["left_click_mode"] == "rapid_click"
 
-                # 2) Custom Auto-Buy Treats dispatches /api/gameplay/action buy_treats with amount 2500
+                # 2) Custom Auto-Buy Treats dispatches /api/gameplay/action buy_treats with amount 2500 and shorthand 1.25M
                 page.evaluate("window.__calls = []")
                 page.fill("#tool-buy-treats-amount", "2500")
                 _assert_hit_and_click(page, "#btn-buy-treats-now")
@@ -1401,6 +1406,20 @@ def test_v082_revolution_controls_treats_and_font_vibes(tmp_path: Path, viewport
                 assert len(buy_calls) == 1
                 assert buy_calls[0]["body"]["action"] == "buy_treats"
                 assert buy_calls[0]["body"]["payload"]["amount"] == 2500
+
+                page.evaluate("window.__calls = []")
+                page.fill("#tool-buy-treats-amount", "1.25M")
+                _assert_hit_and_click(page, "#btn-buy-treats-now")
+                page.wait_for_function(
+                    "() => window.__calls.some(c => c.url === '/api/gameplay/action' && c.method === 'POST')",
+                    timeout=5000,
+                )
+                shorthand_calls = page.evaluate(
+                    "window.__calls.filter(c => c.url === '/api/gameplay/action' && c.method === 'POST')"
+                )
+                assert len(shorthand_calls) == 1
+                assert shorthand_calls[0]["body"]["action"] == "buy_treats"
+                assert shorthand_calls[0]["body"]["payload"]["amount"] == 1_250_000
 
                 # 3) Font vibes apply non-Segoe UI stacks for playful_round and cyber_display, and Reset restores clean_sans
                 _assert_hit_and_click(page, "#tab-btn-settings")
@@ -1453,7 +1472,8 @@ def test_minimalistic_gather_columns_presets_and_drag_priority_queue(tmp_path: P
                 _assert_hit_and_click(page, '#gather-field-column .col-option-card[data-field="Sunflower"]')
                 assert page.locator('#gather-pattern-column .col-option-card[data-pattern="kettle"]').get_attribute("aria-checked") == "true"
                 assert page.locator("#ai-backpack-pct").input_value() == "50"
-                assert page.locator("#gather-mins").input_value() == "25"
+                assert page.locator("#gather-mins").input_value() == "1500"
+                assert page.locator("#gather-duration-readout").text_content() == "25m"
                 assert page.locator('#behavior-preset-grid button[data-behavior-preset="loot_priority"]').is_disabled()
                 assert page.locator('#behavior-preset-grid button[data-behavior-preset="token_hunter"]').is_disabled()
 

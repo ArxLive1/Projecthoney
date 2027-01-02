@@ -15,7 +15,7 @@ echo "[Projecthoney Desktop] Building Linux amd64 binary (headless IPC + pipe mo
 (
   cd "${GO_DIR}"
   GOOS=linux GOARCH=amd64 CGO_ENABLED=0 \
-    go build -trimpath -ldflags="-s -w" \
+    go build -trimpath -buildvcs=false -ldflags="-s -w" \
     -o "${DIST_DIR}/projecthoney-desktop-linux-amd64" \
     ./cmd/projecthoney-desktop
 )
@@ -25,7 +25,7 @@ echo "[Projecthoney Desktop] Building Windows amd64 native WebView2 GUI binary (
 (
   cd "${GO_DIR}"
   GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
-    go build -trimpath -ldflags="-H=windowsgui -s -w" \
+    go build -trimpath -buildvcs=false -ldflags="-H=windowsgui -s -w" \
     -o "${DIST_DIR}/Projecthoney-Desktop.exe" \
     ./cmd/projecthoney-desktop
 )

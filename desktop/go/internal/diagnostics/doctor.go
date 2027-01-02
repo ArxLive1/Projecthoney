@@ -933,7 +933,7 @@ func BuildTroubleshootBundle(in Input, macroState, stateReason string, inputStat
 		"field":               cfg.Automation.Field,
 		"hive_slot":           cfg.Automation.HiveSlot,
 		"convert_return_mode": cfg.Automation.ConvertReturnMode,
-		"gather_mins":         cfg.Automation.GatherMins,
+		"gather_secs":         cfg.Automation.GatherSecs,
 		"pattern":             cfg.Automation.Pattern,
 		"hive_color":          cfg.Automation.HiveColor,
 		"auto_sprinkler":      cfg.Automation.AutoSprinkler,

@@ -87,6 +87,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/updates/check", s.handleCheckUpdates)
 	s.mux.HandleFunc("POST /api/updates/check", s.handleCheckUpdates)
 	s.mux.HandleFunc("POST /api/updates/stage", s.handleStageUpdate)
+	s.mux.HandleFunc("POST /api/updates/apply", s.handleApplyUpdate)
 	s.mux.HandleFunc("POST /api/updates/rollback", s.handleRollbackUpdate)
 	s.mux.HandleFunc("GET /api/wikisync/status", s.handleWikiSyncStatus)
 	s.mux.HandleFunc("POST /api/wikisync/sync", s.handleWikiSyncRun)
@@ -686,6 +687,66 @@ func (s *Server) handleStageUpdate(w http.ResponseWriter, r *http.Request) {
 	st["ok"] = true
 	s.hub.SetUpdateStatus(st)
 	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleApplyUpdate(w http.ResponseWriter, r *http.Request) {
+	if !s.requireUnlocked(w) {
+		return
+	}
+	var req struct {
+		Channel string `json:"channel"`
+		Detach  *bool  `json:"detach"`
+	}
+	if r.Body != nil {
+		dec := json.NewDecoder(io.LimitReader(r.Body, 64<<10))
+		if err := dec.Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+			writeError(w, http.StatusBadRequest, "invalid JSON payload")
+			return
+		}
+	}
+	cfg := s.hub.Config()
+	channel := strings.ToLower(strings.TrimSpace(req.Channel))
+	if channel == "" {
+		channel = strings.ToLower(strings.TrimSpace(cfg.Updates.Channel))
+	}
+	if channel == "" {
+		channel = "alpha"
+	}
+	detach := true
+	if req.Detach != nil {
+		detach = *req.Detach
+	}
+	curVersion := cfg.App.Version
+	if strings.TrimSpace(curVersion) == "" {
+		curVersion = config.DefaultVersion
+	}
+	client := s.updater
+	if client == nil {
+		client = updater.NewClient(updater.DefaultBaseURL)
+	}
+	res, err := client.ApplyUpdate(r.Context(), curVersion, channel, s.hub.AppRootDir(), detach)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.hub.AddLog("info", res.Message)
+	st := s.hub.Status().UpdateStatus
+	if st == nil {
+		st = map[string]any{}
+	}
+	st["staged_version"] = res.Version
+	st["can_rollback"] = true
+	st["message"] = res.Message
+	st["ok"] = true
+	s.hub.SetUpdateStatus(st)
+	writeJSON(w, http.StatusOK, res)
+	if res.ShouldExit {
+		go func() {
+			time.Sleep(450 * time.Millisecond)
+			s.hub.BroadcastShutdown()
+			s.hub.RequestShutdown()
+		}()
+	}
 }
 
 func (s *Server) handleRollbackUpdate(w http.ResponseWriter, _ *http.Request) {
